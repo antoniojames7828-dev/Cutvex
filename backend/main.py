@@ -1,7 +1,9 @@
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse
 from schemas import GenerateRequest, ReviseRequest, CutVexTimeline
 from agent import create_initial_timeline, revise_timeline
+from renderer import render_timeline_to_mp4
 
 app = FastAPI(title="CutVex AI Director API", version="1.0.0")
 
@@ -31,4 +33,14 @@ async def revise_video_project(req: ReviseRequest):
     return await revise_timeline(
         timeline=req.current_timeline,
         feedback=req.feedback
+    )
+
+@app.post("/api/v1/export")
+async def export_video_project(timeline: CutVexTimeline):
+    """Compiles the timeline into a downloadable MP4 video when the user is happy."""
+    mp4_path = await render_timeline_to_mp4(timeline)
+    return FileResponse(
+        path=mp4_path,
+        media_type="video/mp4",
+        filename=f"{timeline.project_id}_cutvex.mp4"
     )
