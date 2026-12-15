@@ -1,7 +1,7 @@
 name: cutvex_editor
 description: CutVex AI Video & Ad Editor for iOS and Android
 publish_to: 'none'
-version: 2.0.0+2
+version: 3.0.0+3
 
 environment:
   sdk: '>=3.3.0 <4.0.0'
@@ -13,6 +13,7 @@ dependencies:
   video_player: ^2.9.1
   path_provider: ^2.1.4
   gal: ^2.3.0
+  image_picker: ^1.1.2
 
 dev_dependencies:
   flutter_test:
