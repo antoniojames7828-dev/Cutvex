@@ -1,9 +1,11 @@
 import uuid
 import subprocess
 import httpx
+import imageio_ffmpeg
 from pathlib import Path
 from schemas import CutVexTimeline
 
+FFMPEG_BIN = imageio_ffmpeg.get_ffmpeg_exe()
 RENDER_DIR = Path("renders")
 RENDER_DIR.mkdir(exist_ok=True)
 
@@ -47,7 +49,7 @@ async def render_timeline_to_mp4(timeline: CutVexTimeline) -> str:
         await download_asset(clip.asset_url, raw_path)
 
         cmd = [
-            "ffmpeg", "-y", "-i", str(raw_path),
+            FFMPEG_BIN, "-y", "-i", str(raw_path),
             "-t", str(clip.duration),
             "-vf", f"scale={w}:{h}:force_original_aspect_ratio=increase,crop={w}:{h},fps=30",
             "-c:v", "libx264", "-preset", "fast", "-an",
@@ -61,7 +63,7 @@ async def render_timeline_to_mp4(timeline: CutVexTimeline) -> str:
     stitched_video = work_dir / "stitched.mp4"
 
     subprocess.run(
-        ["ffmpeg", "-y", "-f", "concat", "-safe", "0", "-i", str(concat_list), "-c", "copy", str(stitched_video)],
+        [FFMPEG_BIN, "-y", "-f", "concat", "-safe", "0", "-i", str(concat_list), "-c", "copy", str(stitched_video)],
         check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL
     )
 
@@ -73,7 +75,7 @@ async def render_timeline_to_mp4(timeline: CutVexTimeline) -> str:
         captioned_path = work_dir / "captioned.mp4"
         subprocess.run(
             [
-                "ffmpeg", "-y", "-i", str(stitched_video),
+                FFMPEG_BIN, "-y", "-i", str(stitched_video),
                 "-vf", f"subtitles={srt_path}:force_style='Alignment=10,FontSize=24,PrimaryColour=&H0000FFFF,OutlineColour=&H00000000,BorderStyle=1,Outline=2,Bold=1'",
                 "-c:a", "copy", str(captioned_path)
             ],
@@ -90,7 +92,7 @@ async def render_timeline_to_mp4(timeline: CutVexTimeline) -> str:
 
         subprocess.run(
             [
-                "ffmpeg", "-y",
+                FFMPEG_BIN, "-y",
                 "-i", str(video_with_subs),
                 "-i", str(audio_path),
                 "-c:v", "copy", "-c:a", "aac", "-shortest",
