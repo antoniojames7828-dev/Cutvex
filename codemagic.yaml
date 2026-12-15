@@ -1,0 +1,16 @@
+workflows:
+  cutvex-android-apk:
+    name: CutVex Android APK
+    max_build_duration: 30
+    scripts:
+      - name: Initialize Flutter Android project
+        script: |
+          cd mobile
+          flutter create --platforms=android .
+          flutter pub get
+      - name: Build release APK
+        script: |
+          cd mobile
+          flutter build apk --release
+    artifacts:
+      - mobile/build/app/outputs/flutter-apk/*.apk
