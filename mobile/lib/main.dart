@@ -380,7 +380,7 @@ class _CutVexStudioScreenState extends State<CutVexStudioScreen> {
     super.dispose();
   }
 
-  @override\
+  @override
   Widget build(BuildContext context) {
     final currentClip = _clips.isNotEmpty ? _clips[_selectedClipIndex] : null;
 
