@@ -36,7 +36,7 @@ class CutVexEditorScreen extends StatefulWidget {
 
 class _CutVexEditorScreenState extends State<CutVexEditorScreen> {
   // Replace with your live cloud backend URL once deployed (e.g. https://onrender.com)
-    final String apiBaseUrl = 'http://10.0.2.2:8000/api/v1';
+   final String apiBaseUrl = 'https://cutvex.onrender.com/api/v1';
   final TextEditingController _promptController = TextEditingController();
   VideoPlayerController? _videoController;
 
