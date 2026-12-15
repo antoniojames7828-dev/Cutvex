@@ -2,7 +2,7 @@ from pydantic import BaseModel, Field
 from typing import List, Optional, Literal
 
 class Transition(BaseModel):
-    type: Literal["none", "crossfade", "whip_pan", "zoom_in", "glitch"] = "crossfade"
+    type: Literal["none", "mix", "black_fade", "slow_fade", "slide_zoom", "whip_pan", "crossfade", "glitch"] = "crossfade"
     duration: float = 0.3
 
 class VideoClip(BaseModel):
@@ -12,6 +12,8 @@ class VideoClip(BaseModel):
     asset_url: str
     start: float
     duration: float
+    filter: str = "Normal"
+    remove_bg: bool = False
     transition_out: Transition = Field(default_factory=Transition)
 
 class AudioTrack(BaseModel):
@@ -35,6 +37,8 @@ class CutVexTimeline(BaseModel):
     version: int = 1
     title: str
     aspect_ratio: Literal["9:16", "16:9", "1:1"] = "9:16"
+    resolution: Literal["720p", "1080p", "2k", "4k"] = "1080p"
+    fps: int = 30
     video_tracks: List[VideoClip]
     audio_tracks: List[AudioTrack]
     captions: List[CaptionWord]
