@@ -278,27 +278,6 @@ class _CutVexStudioScreenState extends State<CutVexStudioScreen> {
       } catch (_) {}
     }
   }
- FcNativeVideoThumbnail()(EditorClip clip) async {
-    if (!clip.isLocal) return;
-    final frameCount = clip.duration.round().clamp(3, 10);
-    clip.thumbnails = List<Uint8List?>.filled(frameCount, null);
-
-    for (int i = 0; i < frameCount; i++) {
-      final timeMs = ((clip.duration * 1000 / frameCount) * i).toInt();
-      try {
-        final bytes = await VideoThumbnail.thumbnailData(
-          video: clip.sourcePath,
-          imageFormat: ImageFormat.JPEG,
-          timeMs: timeMs,
-          maxWidth: 120,
-          quality: 50,
-        );
-        if (mounted) {
-          setState(() => clip.thumbnails[i] = bytes);
-        }
-      } catch (_) {}
-    }
-  }
 
   Future<void> _loadClipPreview(int index) async {
     if (index < 0 || index >= _clips.length) return;
