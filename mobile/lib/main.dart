@@ -273,10 +273,44 @@ class _CutVexStudioScreenState extends State<CutVexStudioScreen> {
     }
   }
 
-  Future<void> _loadClipPreview(int index) async {
+   bool _isUserScrollingTimeline = false;
+
+  void _onVideoTick() {
+    final vc = _videoController;
+    if (vc == null || !vc.value.isInitialized || !mounted) return;
+
+    final posSec = vc.value.position.inMilliseconds / 1000.0;
+    final currentClip = _clips[_selectedClipIndex];
+
+    if (vc.value.isPlaying && posSec >= currentClip.duration - 0.08) {
+      if (_selectedClipIndex < _clips.length - 1) {
+        _loadClipPreview(_selectedClipIndex + 1, autoPlay: true);
+        return;
+      } else {
+        vc.pause();
+        vc.seekTo(Duration.zero);
+      }
+    }
+
+    if (!_isUserScrollingTimeline && _timelineScrollController.hasClients) {
+      double prevSec = 0.0;
+      for (int i = 0; i < _selectedClipIndex; i++) {
+        prevSec += _clips[i].duration;
+      }
+      final targetOffset = (prevSec + posSec) * 52.0;
+      _timelineScrollController.jumpTo(
+        targetOffset.clamp(
+            0.0, _timelineScrollController.position.maxScrollExtent),
+      );
+    }
+    setState(() {});
+  }
+
+  Future<void> _loadClipPreview(int index, {bool autoPlay = false}) async {
     if (index < 0 || index >= _clips.length) return;
     final clip = _clips[index];
     final oldController = _videoController;
+    oldController?.removeListener(_onVideoTick);
 
     final controller = clip.isLocal
         ? VideoPlayerController.file(File(clip.sourcePath))
@@ -284,11 +318,13 @@ class _CutVexStudioScreenState extends State<CutVexStudioScreen> {
 
     await controller.initialize();
     await controller.setPlaybackSpeed(clip.speed);
-    await controller.setLooping(true);
+    await controller.setLooping(false);
 
     if (clip.isLocal && controller.value.duration.inMilliseconds > 0) {
       clip.duration = controller.value.duration.inMilliseconds / 1000.0;
     }
+
+    controller.addListener(_onVideoTick);
 
     if (!mounted) {
       controller.dispose();
@@ -299,6 +335,7 @@ class _CutVexStudioScreenState extends State<CutVexStudioScreen> {
       _selectedClipIndex = index;
       _videoController = controller;
     });
+    if (autoPlay) await controller.play();
     await oldController?.dispose();
     if (clip.thumbnails.isEmpty) {
       _generateFilmstrip(clip);
@@ -1268,7 +1305,9 @@ class _CutVexStudioScreenState extends State<CutVexStudioScreen> {
                           final clipWidth =
                               (clip.duration * 52.0).clamp(56.0, 1800.0);
 
-                          return Row(
+                                                    return Stack(
+                            clipBehavior: Clip.none,
+                            alignment: Alignment.centerRight,
                             children: [
                               GestureDetector(
                                 onTap: () => _loadClipPreview(index),
@@ -1278,12 +1317,12 @@ class _CutVexStudioScreenState extends State<CutVexStudioScreen> {
                                   clipBehavior: Clip.antiAlias,
                                   decoration: BoxDecoration(
                                     color: const Color(0xFF1F1F28),
-                                    borderRadius: BorderRadius.circular(8),
+                                    borderRadius: BorderRadius.circular(6),
                                     border: Border.all(
                                       color: isSelected
                                           ? const Color(0xFF00E5FF)
                                           : Colors.white24,
-                                      width: isSelected ? 2 : 1,
+                                      width: isSelected ? 2 : 0.8,
                                     ),
                                   ),
                                   child: Stack(
@@ -1326,32 +1365,37 @@ class _CutVexStudioScreenState extends State<CutVexStudioScreen> {
                                 ),
                               ),
                               if (index < _clips.length - 1)
-                                GestureDetector(
-                                  onTap: () => _openTransitionSheet(index),
-                                  child: Container(
-                                    width: 24,
-                                    height: 24,
-                                    margin: const EdgeInsets.symmetric(
-                                        horizontal: 2),
-                                    decoration: BoxDecoration(
-                                      color: clip.transitionOut != 'none'
-                                          ? const Color(0xFF00E5FF)
-                                          : Colors.white,
-                                      borderRadius: BorderRadius.circular(6),
-                                    ),
-                                    child: Icon(
-                                      clip.transitionOut != 'none'
-                                          ? Icons.auto_awesome
-                                          : Icons.compare_arrows,
-                                      size: 15,
-                                      color: Colors.black,
+                                Positioned(
+                                  right: -12,
+                                  child: GestureDetector(
+                                    onTap: () => _openTransitionSheet(index),
+                                    child: Container(
+                                      width: 24,
+                                      height: 24,
+                                      decoration: BoxDecoration(
+                                        color: clip.transitionOut != 'none'
+                                            ? const Color(0xFF00E5FF)
+                                            : Colors.white,
+                                        borderRadius: BorderRadius.circular(6),
+                                        boxShadow: const [
+                                          BoxShadow(
+                                              color: Colors.black54,
+                                              blurRadius: 4)
+                                        ],
+                                      ),
+                                      child: Icon(
+                                        clip.transitionOut != 'none'
+                                            ? Icons.auto_awesome
+                                            : Icons.compare_arrows,
+                                        size: 15,
+                                        color: Colors.black,
+                                      ),
                                     ),
                                   ),
                                 ),
                             ],
                           );
-                        },
-                      ),
+
                       IgnorePointer(
                         child: Container(
                           width: 2.5,
@@ -1690,16 +1734,26 @@ class _CapCutMediaGallerySheetState extends State<_CapCutMediaGallerySheet> {
                     padding: const EdgeInsets.symmetric(
                         horizontal: 24, vertical: 12),
                   ),
-                  onPressed: _selected.isEmpty
+                                    onPressed: _selected.isEmpty
                       ? null
                       : () async {
                           final List<File> files = [];
+                          final dir = await getTemporaryDirectory();
                           for (final a in _selected) {
-                            final f = await a.file;
+                            File? f = await a.file ?? await a.originFile;
+                            if (f == null) {
+                              final bytes = await a.originBytes;
+                              if (bytes != null) {
+                                final ext = a.type == AssetType.video ? 'mp4' : 'png';
+                                f = File('${dir.path}/media_${a.id.hashCode}.$ext');
+                                await f.writeAsBytes(bytes);
+                              }
+                            }
                             if (f != null) files.add(f);
                           }
                           if (context.mounted) Navigator.pop(context, files);
                         },
+
                   child: Text(
                     _selected.isEmpty ? 'Add' : 'Add (${_selected.length})',
                     style: const TextStyle(fontWeight: FontWeight.bold),
