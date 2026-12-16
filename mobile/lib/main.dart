@@ -8,9 +8,8 @@ import 'package:path_provider/path_provider.dart';
 import 'package:photo_manager/photo_manager.dart';
 import 'package:video_player/video_player.dart';
 import 'package:fc_native_video_thumbnail/fc_native_video_thumbnail.dart';
-
+import 'package:fc_native_video_thumbnail/fc_video_thumbnail_time.dart';
 void main() => runApp(const CutVexApp());
-
 class CutVexApp extends StatelessWidget {
   const CutVexApp({super.key});
 
