@@ -261,11 +261,12 @@ class _CutVexStudioScreenState extends State<CutVexStudioScreen> {
       try {
         final bytes = await plugin.saveThumbnailToBytes(
           srcFile: clip.sourcePath,
-          width: 120,
+                   width: 120,
           height: 120,
           quality: 60,
-          at: FcVideoThumbnailTime(timeSec, .seconds),        );
+        );
         if (bytes != null && mounted) {
+
           setState(() => clip.thumbnails[i] = bytes);
         }
       } catch (_) {}
