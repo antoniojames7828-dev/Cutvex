@@ -1393,10 +1393,13 @@ class _CutVexStudioScreenState extends State<CutVexStudioScreen> {
                                     ),
                                   ),
                                 ),
-                            ],
+                             ],
                           );
-
+                        },
+                      ),
                       IgnorePointer(
+
+
                         child: Container(
                           width: 2.5,
                           height: 66,
@@ -1405,7 +1408,6 @@ class _CutVexStudioScreenState extends State<CutVexStudioScreen> {
                             borderRadius: BorderRadius.circular(2),
                           ),
                         ),
-                      ),
                     ],
                   ),
                 ),
