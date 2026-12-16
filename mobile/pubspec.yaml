@@ -15,8 +15,7 @@ dependencies:
   gal: ^2.3.0
   image_picker: ^1.1.2
   photo_manager: ^3.6.0
-  fc_native_video_thumbnail: ^0.17.2
-
+  fc_native_video_thumbnail: ^4.0.0
 dev_dependencies:
   flutter_test:
     sdk: flutter
