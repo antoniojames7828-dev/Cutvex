@@ -251,28 +251,23 @@ class _CutVexStudioScreenState extends State<CutVexStudioScreen> {
     }
   }
 
-   Future<void> _generateFilmstrip(EditorClip clip) async {
+    Future<void> _generateFilmstrip(EditorClip clip) async {
     if (!clip.isLocal) return;
     final frameCount = clip.duration.round().clamp(3, 10);
     clip.thumbnails = List<Uint8List?>.filled(frameCount, null);
     final plugin = FcNativeVideoThumbnail();
-    final tempDir = await getTemporaryDirectory();
 
     for (int i = 0; i < frameCount; i++) {
       final timeSec = ((clip.duration / frameCount) * i).round();
-      final outPath = '${tempDir.path}/thumb_${clip.id}_$i.jpg';
       try {
-        final ok = await plugin.getVideoThumbnail(
+        final bytes = await plugin.saveThumbnailToBytes(
           srcFile: clip.sourcePath,
-          destFile: outPath,
           width: 120,
           height: 120,
-          format: 'jpeg',
           quality: 60,
-          timeMs: timeSec * 1000,
+          at: FcVideoThumbnailTime(timeSec, FcVideoThumbnailTimeUnit.seconds),
         );
-        if (ok && mounted) {
-          final bytes = await File(outPath).readAsBytes();
+        if (bytes != null && mounted) {
           setState(() => clip.thumbnails[i] = bytes);
         }
       } catch (_) {}
