@@ -8,7 +8,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:photo_manager/photo_manager.dart';
 import 'package:video_player/video_player.dart';
 import 'package:fc_native_video_thumbnail/fc_native_video_thumbnail.dart';
-import 'package:fc_native_video_thumbnail/fc_video_thumbnail_time.dart';
+import 'package:fc_native_video_thumbnail/fc_native_video_thumbnail.dart';
 void main() => runApp(const CutVexApp());
 class CutVexApp extends StatelessWidget {
   const CutVexApp({super.key});
@@ -264,8 +264,7 @@ class _CutVexStudioScreenState extends State<CutVexStudioScreen> {
           width: 120,
           height: 120,
           quality: 60,
-          at: FcVideoThumbnailTime(timeSec, FcVideoThumbnailTimeUnit.seconds),
-        );
+          at: FcVideoThumbnailTime(timeSec, .seconds),        );
         if (bytes != null && mounted) {
           setState(() => clip.thumbnails[i] = bytes);
         }
