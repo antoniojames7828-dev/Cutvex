@@ -269,7 +269,7 @@ class _CutVexStudioScreenState extends State<CutVexStudioScreen> {
           height: 120,
           format: 'jpeg',
           quality: 60,
-          timeSeconds: timeSec,
+          timeMs: timeSec * 1000,
         );
         if (ok && mounted) {
           final bytes = await File(outPath).readAsBytes();
