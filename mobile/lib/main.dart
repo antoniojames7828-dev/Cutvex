@@ -1397,21 +1397,21 @@ class _CutVexStudioScreenState extends State<CutVexStudioScreen> {
                           );
                         },
                       ),
-                      IgnorePointer(
+                                         IgnorePointer(
+                     child: Container(
+                       width: 2.5,
+                       height: 66,
+                       decoration: BoxDecoration(
+                         color: Colors.white,
+                                  borderRadius: BorderRadius.circular(2),
+        ),
+      ),
+    ),
+  ],
+),
+),
+const SizedBox(height: 8),
 
-
-                        child: Container(
-                          width: 2.5,
-                          height: 66,
-                          decoration: BoxDecoration(
-                            color: Colors.white,
-                            borderRadius: BorderRadius.circular(2),
-                          ),
-                        ),
-                    ],
-                  ),
-                ),
-                const SizedBox(height: 8),
                 Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 16),
                   child: Row(
