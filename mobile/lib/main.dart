@@ -270,69 +270,132 @@ class _CutVexStudioScreenState extends State<CutVexStudioScreen> {
     return prevSec + posSec;
   }
 
-  void _saveUndoSnapshot() {
+   void _saveUndoSnapshot() {
     _undoStack.add(_clips.map((c) => c.clone()).toList());
     _redoStack.clear();
   }
 
-  void _undo() {
-    if (_undoStack.isEmpty) return;
-    setState(() {
-      _redoStack.add(_clips.map((c) => c.clone()).toList());
-      _clips
-        ..clear()
-        ..addAll(_undoStack.removeLast());
-      _selectedClipIndex =
-          _clips.isEmpty ? 0 : _selectedClipIndex.clamp(0, _clips.length - 1);
-    });
-    if (_clips.isNotEmpty) _loadClipPreview(_selectedClipIndex);
-  }
+  bool _isUserScrollingTimeline = false;
+  static const double _pxPerSec = 54.0;
 
-  void _redo() {
-    if (_redoStack.isEmpty) return;
-    setState(() {
-      _undoStack.add(_clips.map((c) => c.clone()).toList());
-      _clips
-        ..clear()
-        ..addAll(_redoStack.removeLast());
-      _selectedClipIndex =
-          _clips.isEmpty ? 0 : _selectedClipIndex.clamp(0, _clips.length - 1);
-    });
-    if (_clips.isNotEmpty) _loadClipPreview(_selectedClipIndex);
-  }
+  double get _totalTimelineSeconds =>
+      _clips.fold<double>(0.0, (sum, c) => sum + c.duration);
 
-  ColorFilter _buildColorFilter(EditorClip? clip) {
-    if (clip == null) {
-      return const ColorFilter.mode(Colors.transparent, BlendMode.dst);
+  double _clipStartOffset(int clipIndex) {
+    double sum = 0.0;
+    for (int i = 0; i < clipIndex && i < _clips.length; i++) {
+      sum += _clips[i].duration;
     }
-    switch (clip.filter) {
-      case 'B&W':
-        return const ColorFilter.matrix([
-          0.33, 0.33, 0.33, 0, 0,
-          0.33, 0.33, 0.33, 0, 0,
-          0.33, 0.33, 0.33, 0, 0,
-          0, 0, 0, 1, 0,
-        ]);
-      case 'Warm':
-        return const ColorFilter.matrix([
-          1.18, 0, 0, 0, 12,
-          0, 1.05, 0, 0, 5,
-          0, 0, 0.85, 0, 0,
-          0, 0, 0, 1, 0,
-        ]);
-      case 'Cinematic':
-        return const ColorFilter.matrix([
-          0.95, 0.05, 0.05, 0, -5,
-          0, 1.05, 0.05, 0, 0,
-          0.05, 0.1, 1.18, 0, 10,
-          0, 0, 0, 1, 0,
-        ]);
-      case 'Vivid':
-        return const ColorFilter.matrix([
-          1.25, 0, 0, 0, 0,
-          0, 1.25, 0, 0, 0,
-          0, 0, 1.25, 0, 0,
-          0, 0, 0, 1, 0,
+    return sum;
+  }
+
+  void _onVideoTick() {
+    final vc = _videoController;
+    if (vc == null || !vc.value.isInitialized || !mounted) return;
+    if (_isUserScrollingTimeline) return;
+
+    final posSec = vc.value.position.inMilliseconds / 1000.0;
+    final currentClip = _clips[_selectedClipIndex];
+
+    // Smoothly advance to the next clip when current clip reaches its end
+    if (vc.value.isPlaying && posSec >= currentClip.duration - 0.06) {
+      if (_selectedClipIndex < _clips.length - 1) {
+        _loadClipPreview(_selectedClipIndex + 1, autoPlay: true);
+        return;
+      } else {
+        vc.pause();
+        vc.seekTo(Duration.zero);
+        if (_timelineScrollController.hasClients) {
+          _timelineScrollController.jumpTo(0.0);
+        }
+        setState(() {});
+        return;
+      }
+    }
+
+    // Drive timeline scroll smoothly from global playback time
+    if (vc.value.isPlaying && _timelineScrollController.hasClients) {
+      final globalSec = _clipStartOffset(_selectedClipIndex) + posSec;
+      final targetPx = (globalSec * _pxPerSec)
+          .clamp(0.0, _timelineScrollController.position.maxScrollExtent);
+      _timelineScrollController.jumpTo(targetPx);
+    }
+    setState(() {});
+  }
+
+  Future<void> _onUserScrubTimeline(double scrollPx) async {
+    if (_clips.isEmpty) return;
+    final globalSec = (scrollPx / _pxPerSec).clamp(0.0, _totalTimelineSeconds);
+
+    // Find which clip belongs at globalSec
+    double cursor = 0.0;
+    int targetIdx = 0;
+    double localSec = 0.0;
+
+    for (int i = 0; i < _clips.length; i++) {
+      final end = cursor + _clips[i].duration;
+      if (globalSec <= end || i == _clips.length - 1) {
+        targetIdx = i;
+        localSec = (globalSec - cursor).clamp(0.0, _clips[i].duration);
+        break;
+      }
+      cursor = end;
+    }
+
+    if (targetIdx != _selectedClipIndex) {
+      await _loadClipPreview(targetIdx, autoPlay: false, initialSeekSec: localSec);
+    } else if (_videoController != null && _videoController!.value.isInitialized) {
+      await _videoController!
+          .seekTo(Duration(milliseconds: (localSec * 1000).toInt()));
+      setState(() {});
+    }
+  }
+
+  Future<void> _loadClipPreview(
+    int index, {
+    bool autoPlay = false,
+    double initialSeekSec = 0.0,
+  }) async {
+    if (index < 0 || index >= _clips.length) return;
+    final clip = _clips[index];
+    final oldController = _videoController;
+    oldController?.removeListener(_onVideoTick);
+
+    final controller = clip.isLocal
+        ? VideoPlayerController.file(File(clip.sourcePath))
+        : VideoPlayerController.networkUrl(Uri.parse(clip.sourcePath));
+
+    await controller.initialize();
+    await controller.setPlaybackSpeed(clip.speed);
+    await controller.setLooping(false);
+
+    if (clip.isLocal && controller.value.duration.inMilliseconds > 0) {
+      clip.duration = controller.value.duration.inMilliseconds / 1000.0;
+    }
+
+    if (initialSeekSec > 0) {
+      await controller
+          .seekTo(Duration(milliseconds: (initialSeekSec * 1000).toInt()));
+    }
+
+    controller.addListener(_onVideoTick);
+
+    if (!mounted) {
+      controller.dispose();
+      return;
+    }
+
+    setState(() {
+      _selectedClipIndex = index;
+      _videoController = controller;
+    });
+    if (autoPlay) await controller.play();
+    await oldController?.dispose();
+    if (clip.thumbnails.isEmpty) {
+      _generateFilmstrip(clip);
+    }
+  }
+
         ]);
       default:
         final b = clip.brightness * 50;
@@ -1196,213 +1259,96 @@ class _CutVexStudioScreenState extends State<CutVexStudioScreen> {
                       },
                       child: Column(
                         children: [
-                          CircleAvatar(
-                            radius: 24,
-                            backgroundColor: active
-                                ? const Color(0xFF00E5FF)
-                                : const Color(0xFF262630),
-                            child: Icon(Icons.auto_fix_high,
-                                color: active ? Colors.black : Colors.white),
+                                              CircleAvatar(
+                         radius: 24,
+                         backgroundColor: active
+                             ? const Color(0xFF00E5FF)
+                             : const Color(0xFF262630),
+                         child: Icon(Icons.auto_fix_high,
+                             color: active ? Colors.black : Colors.white),
+                       ),
+                       const SizedBox(height: 6),
+                                            Text(
+                            f,
+                            style: TextStyle(
+                              fontSize: 12,
+                              color: active
+                                  ? const Color(0xFF00E5FF)
+                                  : Colors.white70,
+                            ),
                           ),
-                          const SizedBox(height: 6),
-                          Text(f,
-                              style: TextStyle(
-                                  fontSize: 12,
-                                  color: active
-                                      ? const Color(0xFF00E5FF)
-                                      : Colors.white70)),
                         ],
                       ),
-                    );
-                  },
-                ),
-              ),
-              const SizedBox(height: 12),
-              const Text('Brightness', style: TextStyle(color: Colors.white70)),
-              Slider(
-                value: clip.brightness,
-                min: -1.0,
-                max: 1.0,
-                activeColor: const Color(0xFF00E5FF),
-                onChanged: (v) {
-                  setSheetState(() => clip.brightness = v);
-                  setState(() {});
+                    ),
+                  );
                 },
-              ),
-              const Text('Contrast', style: TextStyle(color: Colors.white70)),
-              Slider(
-                value: clip.contrast,
-                min: 0.5,
-                max: 1.8,
-                activeColor: const Color(0xFF00E5FF),
-                onChanged: (v) {
-                  setSheetState(() => clip.contrast = v);
-                  setState(() {});
-                },
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-
-  void _openCaptionsSheet() {
-    _overlayTextController.text = _overlayText;
-    showModalBottomSheet(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: const Color(0xFF16161B),
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-      ),
-      builder: (ctx) => Padding(
-        padding: EdgeInsets.fromLTRB(
-            20, 20, 20, MediaQuery.of(ctx).viewInsets.bottom + 24),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Text('Text & Voice Captions',
-                style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold)),
-            const SizedBox(height: 12),
-            TextField(
-              controller: _overlayTextController,
-              decoration: InputDecoration(
-                hintText: 'Type text overlay or voiceover caption...',
-                filled: true,
-                fillColor: const Color(0xFF24242C),
-                border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(12),
-                  borderSide: BorderSide.none,
-                ),
               ),
             ),
-            const SizedBox(height: 16),
-            SizedBox(
-              width: double.infinity,
-              child: ElevatedButton(
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: const Color(0xFF00E5FF),
-                  foregroundColor: Colors.black,
-                ),
-                onPressed: () {
-                  setState(() {
-                    _overlayText = _overlayTextController.text.trim();
-                  });
-                  Navigator.pop(ctx);
-                },
-                child: const Text('Apply Text',
-                    style: TextStyle(fontWeight: FontWeight.bold)),
-              ),
+            const SizedBox(height: 12),
+                     const Text('Brightness', style: TextStyle(color: Colors.white70)),
+            Slider(
+              value: clip.brightness,
+              min: -1.0,
+              max: 1.0,
+              activeColor: const Color(0xFF00E5FF),
+              onChanged: (v) {
+                setSheetState(() => clip.brightness = v);
+                setState(() {});
+              },
+            ),
+            const Text('Contrast', style: TextStyle(color: Colors.white70)),
+            Slider(
+              value: clip.contrast,
+              min: 0.5,
+              max: 1.5,
+              activeColor: const Color(0xFF00E5FF),
+              onChanged: (v) {
+                setSheetState(() => clip.contrast = v);
+                setState(() {});
+              },
+            ),
+            const Text('Saturation', style: TextStyle(color: Colors.white70)),
+            Slider(
+              value: clip.saturation,
+              min: 0.0,
+              max: 2.0,
+              activeColor: const Color(0xFF00E5FF),
+              onChanged: (v) {
+                setSheetState(() => clip.saturation = v);
+                setState(() {});
+              },
             ),
           ],
         ),
       ),
-    );
-  }
+    ),
+  );
+}
 
-  void _openAiCoPilotSheet() {
-    showModalBottomSheet(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: const Color(0xFF16161B),
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+@override
+Widget build(BuildContext context) {
+  return Scaffold(
+    backgroundColor: const Color(0xFF0E0E12),
+    appBar: AppBar(
+      backgroundColor: const Color(0xFF14141A),
+      elevation: 0,
+      title: const Text(
+        'CutVex',
+        style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18),
       ),
-      builder: (ctx) => Padding(
-        padding: EdgeInsets.fromLTRB(
-            20, 20, 20, MediaQuery.of(ctx).viewInsets.bottom + 24),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Text('Create with AI Co-Pilot',
-                style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold)),
-            const SizedBox(height: 12),
-            TextField(
-              controller: _aiPromptController,
-              maxLines: 3,
-              decoration: InputDecoration(
-                hintText: 'Describe your video scene or ad concept...',
-                filled: true,
-                fillColor: const Color(0xFF24242C),
-                border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(12),
-                  borderSide: BorderSide.none,
-                ),
-              ),
+      actions: [
+        GestureDetector(
+          onTap: _openResolutionSheet,
+          child: Container(
+            margin: const EdgeInsets.symmetric(vertical: 10, horizontal: 4),
+            padding: const EdgeInsets.symmetric(horizontal: 10),
+            decoration: BoxDecoration(
+              color: const Color(0xFF22222A),
+              borderRadius: BorderRadius.circular(8),
             ),
-            const SizedBox(height: 16),
-            SizedBox(
-              width: double.infinity,
-              height: 46,
-              child: ElevatedButton(
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: const Color(0xFF00E5FF),
-                  foregroundColor: Colors.black,
-                ),
-                onPressed: _generateWithAiCoPilot,
-                child: const Text('Generate Scene',
-                    style: TextStyle(fontWeight: FontWeight.bold)),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
+            alignment: Alignment.center,
+            child: Row(
 
-  String _formatTimer(Duration d) {
-    final m = d.inMinutes.remainder(60).toString().padLeft(2, '0');
-    final s = d.inSeconds.remainder(60).toString().padLeft(2, '0');
-    return '$m:$s';
-  }
-  @override
-  Widget build(BuildContext context) {
-    final activeClip = _clips.isNotEmpty ? _clips[_selectedClipIndex] : null;
-    final totalSec = _clips.fold<double>(0.0, (sum, c) => sum + c.duration);
-    final currentPos =
-        Duration(milliseconds: (_globalPlayheadSec * 1000).toInt());
-    final hasKf = _hasKeyframeNearPlayhead;
-
-    return Scaffold(
-      appBar: AppBar(
-        backgroundColor: const Color(0xFF0A0A0E),
-        elevation: 0,
-        title: const Text('CutVex',
-            style: TextStyle(fontWeight: FontWeight.bold, fontSize: 19)),
-        actions: [
-          GestureDetector(
-            onTap: _openAspectRatioSheet,
-            child: Container(
-              margin: const EdgeInsets.symmetric(vertical: 10, horizontal: 4),
-              padding: const EdgeInsets.symmetric(horizontal: 8),
-              decoration: BoxDecoration(
-                color: const Color(0xFF1C1C24),
-                borderRadius: BorderRadius.circular(8),
-                border: Border.all(color: Colors.white12),
-              ),
-              child: Center(
-                child: Text(_aspectRatio,
-                    style: const TextStyle(
-                        fontSize: 11,
-                        fontWeight: FontWeight.bold,
-                        color: Color(0xFF00E5FF))),
-              ),
-            ),
-          ),
-          GestureDetector(
-            onTap: _openExportModal,
-            child: Container(
-              margin: const EdgeInsets.symmetric(vertical: 10, horizontal: 4),
-              padding: const EdgeInsets.symmetric(horizontal: 10),
-              decoration: BoxDecoration(
-                color: const Color(0xFF1C1C24),
-                borderRadius: BorderRadius.circular(8),
-                border: Border.all(color: Colors.white12),
-              ),
-              child: Row(
                 children: [
                   Text(_exportResolution.toUpperCase(),
                       style: const TextStyle(
@@ -1801,130 +1747,144 @@ class _CutVexStudioScreenState extends State<CutVexStudioScreen> {
               ],
             ),
           ),
-          Container(
-            color: const Color(0xFF111116),
-            padding: const EdgeInsets.symmetric(vertical: 8),
-            child: Stack(
-              alignment: Alignment.center,
-              children: [
-                NotificationListener<ScrollNotification>(
-                  onNotification: (notification) {
-                    if (notification is ScrollStartNotification &&
-                        notification.dragDetails != null) {
-                      _isUserScrollingTimeline = true;
-                    } else if (notification is ScrollEndNotification) {
-                      _isUserScrollingTimeline = false;
-                    }
-                    return false;
-                  },
-                  child: SingleChildScrollView(
-                    controller: _timelineScrollController,
-                    scrollDirection: Axis.horizontal,
-                    padding: EdgeInsets.symmetric(
-                        horizontal: MediaQuery.of(context).size.width / 2),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        SizedBox(
-                          height: 54,
-                          child: _buildMainClipTrack(),
-                        ),
-                        if (_pipOverlay != null) ...[
-                          const SizedBox(height: 6),
-                          _buildPipOverlayTrack(_pipOverlay!),
-                        ],
-                        const SizedBox(height: 6),
-                        GestureDetector(
-                          onTap: () =>
-                              _showSnack('Audio track synced with timeline'),
-                          child: Container(
-                            width: math.max(
-                                240.0,
-                                (_clips.isEmpty ? 5.0 : totalSec) * 52.0),
-                            height: 28,
-                            padding:
-                                const EdgeInsets.symmetric(horizontal: 10),
-                            decoration: BoxDecoration(
-                              color: const Color(0xFF16212E),
-                              borderRadius: BorderRadius.circular(6),
-                              border: Border.all(
-                                  color: const Color(0xFF00E5FF)
-                                      .withOpacity(0.35)),
-                            ),
-                            child: const Row(
-                              children: [
-                                Icon(Icons.music_note,
-                                    size: 14, color: Color(0xFF00E5FF)),
-                                SizedBox(width: 6),
-                                Text(
-                                  '+ Add audio',
-                                  style: TextStyle(
-                                      color: Color(0xFF00E5FF),
-                                      fontSize: 11,
-                                      fontWeight: FontWeight.w600),
-                                ),
-                              ],
-                            ),
+                    Container(
+              color: const Color(0xFF111116),
+              padding: const EdgeInsets.symmetric(vertical: 6),
+              child: Stack(
+                alignment: Alignment.center,
+                children: [
+                  NotificationListener<ScrollNotification>(
+                    onNotification: (notification) {
+                      if (notification is ScrollStartNotification &&
+                          notification.dragDetails != null) {
+                        _isUserScrollingTimeline = true;
+                      } else if (notification is ScrollEndNotification) {
+                        _isUserScrollingTimeline = false;
+                      }
+                      return false;
+                    },
+                    child: SingleChildScrollView(
+                      controller: _timelineScrollController,
+                      scrollDirection: Axis.horizontal,
+                      padding: EdgeInsets.symmetric(
+                        horizontal: MediaQuery.of(context).size.width / 2,
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          SizedBox(
+                            height: 54,
+                            child: _buildMainClipTrack(),
                           ),
-                        ),
-                        const SizedBox(height: 5),
-                        GestureDetector(
-                          onTap: _openCaptionsSheet,
-                          child: Container(
-                            width: math.max(
+                          if (_pipOverlay != null)
+                            _buildPipOverlayTrack(_pipOverlay!),
+                          GestureDetector(
+                            onTap: () =>
+                                _showSnack('Audio track synced with timeline'),
+                            child: Container(
+                              width: math.max(
                                 240.0,
-                                (_clips.isEmpty ? 5.0 : totalSec) * 52.0),
-                            height: 28,
-                            padding:
-                                const EdgeInsets.symmetric(horizontal: 10),
-                            decoration: BoxDecoration(
-                              color: const Color(0xFF282014),
-                              borderRadius: BorderRadius.circular(6),
-                              border: Border.all(
-                                  color: Colors.amber.withOpacity(0.45)),
-                            ),
-                            child: Row(
-                              children: [
-                                const Text('T',
-                                    style: TextStyle(
-                                        color: Colors.amber,
-                                        fontWeight: FontWeight.bold,
-                                        fontSize: 13)),
-                                const SizedBox(width: 8),
-                                Expanded(
-                                  child: Text(
-                                    _overlayText.isEmpty
-                                        ? '+ Add text / Voice Captions'
-                                        : _overlayText,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: const TextStyle(
-                                        color: Colors.amber,
-                                        fontSize: 11,
-                                        fontWeight: FontWeight.w600),
+                                (_clips.isEmpty ? 5.0 : totalSec) * 52.0,
+                              ),
+                              height: 28,
+                              padding:
+                                  const EdgeInsets.symmetric(horizontal: 10),
+                              decoration: const BoxDecoration(
+                                color: Color(0xFF16212E),
+                                border: Border(
+                                  top: BorderSide(
+                                    color: Color(0x3300E5FF),
+                                    width: 0.5,
                                   ),
                                 ),
-                              ],
+                              ),
+                              child: const Row(
+                                children: [
+                                  Icon(
+                                    Icons.music_note,
+                                    size: 14,
+                                    color: Color(0xFF00E5FF),
+                                  ),
+                                  SizedBox(width: 6),
+                                  Text(
+                                    '+ Add audio',
+                                    style: TextStyle(
+                                      color: Color(0xFF00E5FF),
+                                      fontSize: 11,
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
+                                ],
+                              ),
                             ),
                           ),
-                        ),
-                      ],
+                          GestureDetector(
+                            onTap: _openTextOverlaySheet,
+                            child: Container(
+                              width: math.max(
+                                240.0,
+                                (_clips.isEmpty ? 5.0 : totalSec) * 52.0,
+                              ),
+                              height: 28,
+                              padding:
+                                  const EdgeInsets.symmetric(horizontal: 10),
+                              decoration: const BoxDecoration(
+                                color: Color(0xFF282014),
+                                border: Border(
+                                  top: BorderSide(
+                                    color: Color(0x44FFC107),
+                                    width: 0.5,
+                                  ),
+                                ),
+                              ),
+                              child: Row(
+                                children: [
+                                  const Text(
+                                    'T',
+                                    style: TextStyle(
+                                      color: Colors.amber,
+                                      fontWeight: FontWeight.bold,
+                                      fontSize: 13,
+                                    ),
+                                  ),
+                                  const SizedBox(width: 8),
+                                  Expanded(
+                                    child: Text(
+                                      _overlayText.isEmpty
+                                          ? '+ Add text / Voice Captions'
+                                          : _overlayText,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: const TextStyle(
+                                        color: Colors.amber,
+                                        fontSize: 11,
+                                        fontWeight: FontWeight.w600,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
                   ),
-                ),
-                IgnorePointer(
-                  child: Container(
-                    width: 2.5,
-                    height: _pipOverlay != null ? 168 : 124,
-                    decoration: BoxDecoration(
-                      color: Colors.white,
-                      borderRadius: BorderRadius.circular(2),
+                  IgnorePointer(
+                    child: Container(
+                      width: 2.5,
+                      height: _pipOverlay != null ? 148 : 114,
+                      decoration: BoxDecoration(
+                        color: Colors.white,
+                        borderRadius: BorderRadius.circular(2),
+                      ),
                     ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
-          ),
+
           Container(
             height: 66,
             color: const Color(0xFF0A0A0E),
