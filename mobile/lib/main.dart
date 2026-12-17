@@ -396,6 +396,35 @@ class _CutVexStudioScreenState extends State<CutVexStudioScreen> {
     }
   }
 
+       ColorFilter _buildColorFilter(EditorClip clip) {
+    switch (clip.filter) {
+      case 'Cinematic':
+        return const ColorFilter.matrix([
+          1.1, 0.0, 0.05, 0, -10,
+          0.0, 1.05, 0.05, 0, -5,
+          0.05, 0.1, 1.15, 0, 5,
+          0, 0, 0, 1, 0,
+        ]);
+      case 'Warm':
+        return const ColorFilter.matrix([
+          1.15, 0, 0, 0, 12,
+          0, 1.05, 0, 0, 5,
+          0, 0, 0.9, 0, -10,
+          0, 0, 0, 1, 0,
+        ]);
+      case 'Vivid':
+        return const ColorFilter.matrix([
+          1.25, -0.05, -0.05, 0, 0,
+          -0.05, 1.25, -0.05, 0, 0,
+          -0.05, -0.05, 1.25, 0, 0,
+          0, 0, 0, 1, 0,
+        ]);
+      case 'B&W':
+        return const ColorFilter.matrix([
+          0.33, 0.59, 0.11, 0, 0,
+          0.33, 0.59, 0.11, 0, 0,
+          0.33, 0.59, 0.11, 0, 0,
+          0, 0, 0, 1, 0,
         ]);
       default:
         final b = clip.brightness * 50;
@@ -408,6 +437,7 @@ class _CutVexStudioScreenState extends State<CutVexStudioScreen> {
         ]);
     }
   }
+
 
   Future<void> _generateFilmstrip(EditorClip clip) async {
     if (!clip.isLocal) return;
