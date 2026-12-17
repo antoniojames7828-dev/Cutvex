@@ -1,6 +1,8 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math' as math;
 import 'dart:typed_data';
+import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:gal/gal.dart';
 import 'package:http/http.dart' as http;
@@ -8,8 +10,9 @@ import 'package:path_provider/path_provider.dart';
 import 'package:photo_manager/photo_manager.dart';
 import 'package:video_player/video_player.dart';
 import 'package:fc_native_video_thumbnail/fc_native_video_thumbnail.dart';
-import 'package:fc_native_video_thumbnail/fc_native_video_thumbnail.dart';
+
 void main() => runApp(const CutVexApp());
+
 class CutVexApp extends StatelessWidget {
   const CutVexApp({super.key});
 
@@ -32,15 +35,74 @@ class CutVexApp extends StatelessWidget {
 
 class KeyframePoint {
   double timeSec;
+  double normX;
+  double normY;
   double scale;
-  double offsetX;
-  double offsetY;
+  double rotation;
+
   KeyframePoint({
     required this.timeSec,
-    this.scale = 1.0,
-    this.offsetX = 0,
-    this.offsetY = 0,
+    this.normX = 0.5,
+    this.normY = 0.45,
+    this.scale = 0.42,
+    this.rotation = 0.0,
   });
+
+  KeyframePoint clone() => KeyframePoint(
+        timeSec: timeSec,
+        normX: normX,
+        normY: normY,
+        scale: scale,
+        rotation: rotation,
+      );
+
+  Map<String, dynamic> toJson() => {
+        'time_sec': timeSec,
+        'norm_x': normX,
+        'norm_y': normY,
+        'scale': scale,
+        'rotation': rotation,
+      };
+}
+
+class PipOverlayItem {
+  String path;
+  bool isVideo;
+  double duration;
+  double normX;
+  double normY;
+  double scale;
+  double rotation;
+  double aspectRatio;
+  List<KeyframePoint> keyframes;
+  List<Uint8List?> thumbnails;
+
+  PipOverlayItem({
+    required this.path,
+    required this.isVideo,
+    this.duration = 8.0,
+    this.normX = 0.5,
+    this.normY = 0.45,
+    this.scale = 0.42,
+    this.rotation = 0.0,
+    this.aspectRatio = 9 / 16,
+    List<KeyframePoint>? keyframes,
+    List<Uint8List?>? thumbnails,
+  })  : keyframes = keyframes ?? [],
+        thumbnails = thumbnails ?? [];
+
+  PipOverlayItem clone() => PipOverlayItem(
+        path: path,
+        isVideo: isVideo,
+        duration: duration,
+        normX: normX,
+        normY: normY,
+        scale: scale,
+        rotation: rotation,
+        aspectRatio: aspectRatio,
+        keyframes: keyframes.map((k) => k.clone()).toList(),
+        thumbnails: List<Uint8List?>.from(thumbnails),
+      );
 }
 
 class EditorClip {
@@ -93,7 +155,7 @@ class EditorClip {
         bgRemoved: bgRemoved,
         brightness: brightness,
         contrast: contrast,
-        keyframes: List<KeyframePoint>.from(keyframes),
+        keyframes: keyframes.map((k) => k.clone()).toList(),
         thumbnails: List<Uint8List?>.from(thumbnails),
       );
 
@@ -110,6 +172,7 @@ class EditorClip {
         'remove_bg': bgRemoved,
         'brightness': brightness,
         'contrast': contrast,
+        'keyframes': keyframes.map((k) => k.toJson()).toList(),
         'transition_out': {
           'type': transitionOut,
           'duration': transitionDuration,
@@ -131,31 +194,31 @@ class _CutVexStudioScreenState extends State<CutVexStudioScreen> {
   final ScrollController _timelineScrollController = ScrollController();
 
   VideoPlayerController? _videoController;
+  VideoPlayerController? _pipVideoController;
+
   final List<EditorClip> _clips = [];
   final List<List<EditorClip>> _undoStack = [];
   final List<List<EditorClip>> _redoStack = [];
 
   int _selectedClipIndex = 0;
-  final String _aspectRatio = '9:16';
+  String _aspectRatio = '9:16';
   String _exportResolution = '1080p';
   int _exportFps = 30;
 
   String _overlayText = '';
-  String? _pipOverlayPath;
-  double _pipNormX = 0.72;
-  double _pipNormY = 0.22;
-  double _pipScale = 0.34;
-  double _pipRotation = 0.0;
-  double _basePipScale = 0.34;
+  PipOverlayItem? _pipOverlay;
+  double _basePipScale = 0.42;
   double _basePipRotation = 0.0;
   bool _pipSelected = true;
 
   String _voiceoverUrl = '';
   bool _isBusy = false;
+  bool _isUserScrollingTimeline = false;
 
   @override
   void dispose() {
     _videoController?.dispose();
+    _pipVideoController?.dispose();
     _aiPromptController.dispose();
     _overlayTextController.dispose();
     _timelineScrollController.dispose();
@@ -168,10 +231,43 @@ class _CutVexStudioScreenState extends State<CutVexStudioScreen> {
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text(msg),
+        duration: const Duration(milliseconds: 1600),
         behavior: SnackBarBehavior.floating,
         backgroundColor: const Color(0xFF1E1E26),
       ),
     );
+  }
+
+  double get _canvasAspectValue {
+    switch (_aspectRatio) {
+      case '16:9':
+        return 16 / 9;
+      case '1:1':
+        return 1.0;
+      case '4:5':
+        return 4 / 5;
+      case 'Original':
+        if (_videoController != null &&
+            _videoController!.value.isInitialized &&
+            _videoController!.value.size.height > 0) {
+          return _videoController!.value.size.width /
+              _videoController!.value.size.height;
+        }
+        return 9 / 16;
+      case '9:16':
+      default:
+        return 9 / 16;
+    }
+  }
+
+  double get _globalPlayheadSec {
+    double prevSec = 0.0;
+    for (int i = 0; i < _selectedClipIndex && i < _clips.length; i++) {
+      prevSec += _clips[i].duration;
+    }
+    final posSec =
+        (_videoController?.value.position.inMilliseconds ?? 0) / 1000.0;
+    return prevSec + posSec;
   }
 
   void _saveUndoSnapshot() {
@@ -250,30 +346,148 @@ class _CutVexStudioScreenState extends State<CutVexStudioScreen> {
     }
   }
 
-    Future<void> _generateFilmstrip(EditorClip clip) async {
+  Future<void> _generateFilmstrip(EditorClip clip) async {
     if (!clip.isLocal) return;
-    final frameCount = clip.duration.round().clamp(3, 10);
+    final frameCount = clip.duration.round().clamp(3, 8);
     clip.thumbnails = List<Uint8List?>.filled(frameCount, null);
     final plugin = FcNativeVideoThumbnail();
 
     for (int i = 0; i < frameCount; i++) {
-      final timeSec = ((clip.duration / frameCount) * i).round();
       try {
         final bytes = await plugin.saveThumbnailToBytes(
           srcFile: clip.sourcePath,
-                   width: 120,
-          height: 120,
-          quality: 60,
+          width: 110,
+          height: 110,
+          quality: 55,
         );
         if (bytes != null && mounted) {
-
           setState(() => clip.thumbnails[i] = bytes);
         }
       } catch (_) {}
     }
   }
 
-   bool _isUserScrollingTimeline = false;
+  Future<void> _generatePipFilmstrip(PipOverlayItem pip) async {
+    final frameCount = pip.duration.round().clamp(3, 8);
+    pip.thumbnails = List<Uint8List?>.filled(frameCount, null);
+    if (!pip.isVideo) {
+      final bytes = await File(pip.path).readAsBytes();
+      if (mounted) {
+        setState(() {
+          pip.thumbnails = List<Uint8List?>.filled(frameCount, bytes);
+        });
+      }
+      return;
+    }
+    final plugin = FcNativeVideoThumbnail();
+    for (int i = 0; i < frameCount; i++) {
+      try {
+        final bytes = await plugin.saveThumbnailToBytes(
+          srcFile: pip.path,
+          width: 100,
+          height: 100,
+          quality: 55,
+        );
+        if (bytes != null && mounted) {
+          setState(() => pip.thumbnails[i] = bytes);
+        }
+      } catch (_) {}
+    }
+  }
+
+  void _applyKeyframeInterpolation(double t) {
+    final pip = _pipOverlay;
+    if (pip == null || pip.keyframes.isEmpty) return;
+
+    final sorted = List<KeyframePoint>.from(pip.keyframes)
+      ..sort((a, b) => a.timeSec.compareTo(b.timeSec));
+
+    if (t <= sorted.first.timeSec) {
+      pip.normX = sorted.first.normX;
+      pip.normY = sorted.first.normY;
+      pip.scale = sorted.first.scale;
+      pip.rotation = sorted.first.rotation;
+      return;
+    }
+    if (t >= sorted.last.timeSec) {
+      pip.normX = sorted.last.normX;
+      pip.normY = sorted.last.normY;
+      pip.scale = sorted.last.scale;
+      pip.rotation = sorted.last.rotation;
+      return;
+    }
+
+    for (int i = 0; i < sorted.length - 1; i++) {
+      final a = sorted[i];
+      final b = sorted[i + 1];
+      if (t >= a.timeSec && t <= b.timeSec) {
+        final span = (b.timeSec - a.timeSec).clamp(0.001, 9999.0);
+        final alpha = ((t - a.timeSec) / span).clamp(0.0, 1.0);
+        pip.normX = ui.lerpDouble(a.normX, b.normX, alpha)!;
+        pip.normY = ui.lerpDouble(a.normY, b.normY, alpha)!;
+        pip.scale = ui.lerpDouble(a.scale, b.scale, alpha)!;
+        pip.rotation = ui.lerpDouble(a.rotation, b.rotation, alpha)!;
+        break;
+      }
+    }
+  }
+
+  bool get _hasKeyframeNearPlayhead {
+    final t = _globalPlayheadSec;
+    if (_pipOverlay != null && _pipSelected) {
+      return _pipOverlay!.keyframes.any((k) => (k.timeSec - t).abs() < 0.25);
+    }
+    if (_clips.isNotEmpty) {
+      return _clips[_selectedClipIndex]
+          .keyframes
+          .any((k) => (k.timeSec - t).abs() < 0.25);
+    }
+    return false;
+  }
+
+  void _toggleKeyframeAtPlayhead() {
+    if (_clips.isEmpty && _pipOverlay == null) {
+      _showSnack('Import a clip or overlay first');
+      return;
+    }
+    final t = _globalPlayheadSec;
+    if (_pipOverlay != null && _pipSelected) {
+      final pip = _pipOverlay!;
+      final existingIdx =
+          pip.keyframes.indexWhere((k) => (k.timeSec - t).abs() < 0.25);
+      setState(() {
+        if (existingIdx != -1) {
+          pip.keyframes.removeAt(existingIdx);
+          _showSnack('Keyframe removed at ${t.toStringAsFixed(1)}s');
+        } else {
+          pip.keyframes.add(KeyframePoint(
+            timeSec: t,
+            normX: pip.normX,
+            normY: pip.normY,
+            scale: pip.scale,
+            rotation: pip.rotation,
+          ));
+          _showSnack('Keyframe added at ${t.toStringAsFixed(1)}s');
+        }
+      });
+      return;
+    }
+
+    if (_clips.isNotEmpty) {
+      final clip = _clips[_selectedClipIndex];
+      final existingIdx =
+          clip.keyframes.indexWhere((k) => (k.timeSec - t).abs() < 0.25);
+      setState(() {
+        if (existingIdx != -1) {
+          clip.keyframes.removeAt(existingIdx);
+          _showSnack('Clip keyframe removed');
+        } else {
+          clip.keyframes.add(KeyframePoint(timeSec: t));
+          _showSnack('Clip keyframe added at ${t.toStringAsFixed(1)}s');
+        }
+      });
+    }
+  }
 
   void _onVideoTick() {
     final vc = _videoController;
@@ -289,15 +503,16 @@ class _CutVexStudioScreenState extends State<CutVexStudioScreen> {
       } else {
         vc.pause();
         vc.seekTo(Duration.zero);
+        _pipVideoController?.pause();
+        _pipVideoController?.seekTo(Duration.zero);
       }
     }
 
+    final globalT = _globalPlayheadSec;
+    _applyKeyframeInterpolation(globalT);
+
     if (!_isUserScrollingTimeline && _timelineScrollController.hasClients) {
-      double prevSec = 0.0;
-      for (int i = 0; i < _selectedClipIndex; i++) {
-        prevSec += _clips[i].duration;
-      }
-      final targetOffset = (prevSec + posSec) * 52.0;
+      final targetOffset = globalT * 52.0;
       _timelineScrollController.jumpTo(
         targetOffset.clamp(
             0.0, _timelineScrollController.position.maxScrollExtent),
@@ -335,7 +550,10 @@ class _CutVexStudioScreenState extends State<CutVexStudioScreen> {
       _selectedClipIndex = index;
       _videoController = controller;
     });
-    if (autoPlay) await controller.play();
+    if (autoPlay) {
+      await controller.play();
+      await _pipVideoController?.play();
+    }
     await oldController?.dispose();
     if (clip.thumbnails.isEmpty) {
       _generateFilmstrip(clip);
@@ -378,20 +596,176 @@ class _CutVexStudioScreenState extends State<CutVexStudioScreen> {
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
       builder: (_) => const _CapCutMediaGallerySheet(
-        initialType: RequestType.image,
+        initialType: RequestType.common,
         allowMultiple: false,
       ),
     );
 
     if (pickedFiles == null || pickedFiles.isEmpty) return;
+    final file = pickedFiles.first;
+    final lower = file.path.toLowerCase();
+    final isVideo = lower.endsWith('.mp4') ||
+        lower.endsWith('.mov') ||
+        lower.endsWith('.mkv') ||
+        lower.endsWith('.webm');
+
+    final oldPipCtrl = _pipVideoController;
+    _pipVideoController = null;
+    await oldPipCtrl?.dispose();
+
+    double ar = 9 / 16;
+    double dur = 8.0;
+
+    if (isVideo) {
+      final ctrl = VideoPlayerController.file(file);
+      await ctrl.initialize();
+      await ctrl.setLooping(true);
+      if (ctrl.value.size.width > 0 && ctrl.value.size.height > 0) {
+        ar = ctrl.value.size.width / ctrl.value.size.height;
+      }
+      if (ctrl.value.duration.inMilliseconds > 0) {
+        dur = ctrl.value.duration.inMilliseconds / 1000.0;
+      }
+      if (_videoController?.value.isPlaying ?? false) {
+        await ctrl.play();
+      }
+      _pipVideoController = ctrl;
+    } else {
+      try {
+        final bytes = await file.readAsBytes();
+        final codec = await ui.instantiateImageCodec(bytes);
+        final frame = await codec.getNextFrame();
+        if (frame.image.height > 0) {
+          ar = frame.image.width / frame.image.height;
+        }
+      } catch (_) {}
+    }
+
+    final pip = PipOverlayItem(
+      path: file.path,
+      isVideo: isVideo,
+      duration: dur,
+      normX: 0.5,
+      normY: 0.45,
+      scale: 0.45,
+      rotation: 0.0,
+      aspectRatio: ar.clamp(0.35, 2.5),
+    );
+
     setState(() {
-      _pipOverlayPath = pickedFiles.first.path;
-      _pipNormX = 0.5;
-      _pipNormY = 0.35;
-      _pipScale = 0.38;
-      _pipRotation = 0.0;
+      _pipOverlay = pip;
       _pipSelected = true;
-    });    _showSnack('Overlay added! Drag or pinch on video to adjust.');
+    });
+    _generatePipFilmstrip(pip);
+    _showSnack('Overlay added! Drag corners or pinch to adjust.');
+  }
+
+  Future<void> _duplicatePipOverlay() async {
+    if (_pipOverlay == null) return;
+    setState(() {
+      _pipOverlay = _pipOverlay!.clone()
+        ..normX = (_pipOverlay!.normX + 0.06).clamp(0.1, 0.9)
+        ..normY = (_pipOverlay!.normY + 0.06).clamp(0.1, 0.9);
+    });
+    _showSnack('Overlay duplicated');
+  }
+
+  Future<void> _removePipOverlay() async {
+    final oldCtrl = _pipVideoController;
+    setState(() {
+      _pipOverlay = null;
+      _pipVideoController = null;
+    });
+    await oldCtrl?.dispose();
+  }
+
+  void _openAspectRatioSheet() {
+    final options = [
+      {'id': 'Original', 'label': 'Original', 'icon': Icons.crop_original},
+      {'id': '9:16', 'label': '9:16', 'icon': Icons.stay_current_portrait},
+      {'id': '16:9', 'label': '16:9', 'icon': Icons.stay_current_landscape},
+      {'id': '1:1', 'label': '1:1', 'icon': Icons.crop_square},
+      {'id': '4:5', 'label': '4:5', 'icon': Icons.crop_portrait},
+    ];
+
+    showModalBottomSheet(
+      context: context,
+      backgroundColor: const Color(0xFF16161B),
+           shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (ctx) => Padding(
+        padding: const EdgeInsets.fromLTRB(16, 16, 16, 28),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                const Text('Aspect Ratio',
+                    style:
+                        TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+                IconButton(
+                  icon: const Icon(Icons.check, color: Color(0xFF00E5FF)),
+                  onPressed: () => Navigator.pop(ctx),
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceAround,
+              children: options.map((opt) {
+                final id = opt['id'] as String;
+                final active = _aspectRatio == id;
+                return GestureDetector(
+                  onTap: () {
+                    setState(() => _aspectRatio = id);
+                    Navigator.pop(ctx);
+                  },
+                  child: Column(
+                    children: [
+                      Container(
+                        width: 54,
+                        height: 54,
+                        decoration: BoxDecoration(
+                          color: active
+                              ? const Color(0xFF00E5FF).withOpacity(0.18)
+                              : const Color(0xFF25252D),
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(
+                            color: active
+                                ? const Color(0xFF00E5FF)
+                                : Colors.transparent,
+                            width: 2,
+                          ),
+                        ),
+                        child: Icon(
+                          opt['icon'] as IconData,
+                          color:
+                              active ? const Color(0xFF00E5FF) : Colors.white,
+                        ),
+                      ),
+                      const SizedBox(height: 6),
+                      Text(
+                        opt['label'] as String,
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight:
+                              active ? FontWeight.bold : FontWeight.normal,
+                          color: active
+                              ? const Color(0xFF00E5FF)
+                              : Colors.white70,
+                        ),
+                      ),
+                    ],
+                  ),
+                );
+              }).toList(),
+            ),
+          ],
+        ),
+      ),
+    );
   }
 
   Future<void> _generateWithAiCoPilot() async {
@@ -533,8 +907,8 @@ class _CutVexStudioScreenState extends State<CutVexStudioScreen> {
                                 width: 2,
                               ),
                             ),
-                            child:
-                                Icon(item['icon'] as IconData, color: Colors.white),
+                            child: Icon(item['icon'] as IconData,
+                                color: Colors.white),
                           ),
                           const SizedBox(height: 6),
                           Text(
@@ -571,7 +945,7 @@ class _CutVexStudioScreenState extends State<CutVexStudioScreen> {
                         },
                       ),
                     ),
-                    Text(
+                                        Text(
                       '${clip.transitionDuration.toStringAsFixed(1)}s',
                       style: const TextStyle(
                         color: Color(0xFF00E5FF),
@@ -608,8 +982,9 @@ class _CutVexStudioScreenState extends State<CutVexStudioScreen> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const Text('Export Quality',
-                  style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+              Text('Export Quality • $_aspectRatio',
+                  style: const TextStyle(
+                      fontSize: 18, fontWeight: FontWeight.bold)),
               const SizedBox(height: 16),
               const Text('Resolution', style: TextStyle(color: Colors.white70)),
               const SizedBox(height: 8),
@@ -742,13 +1117,16 @@ class _CutVexStudioScreenState extends State<CutVexStudioScreen> {
           'clips': timelineJson,
           'overlay_text': _overlayText,
           'voiceover_url': _voiceoverUrl,
-          'pip_overlay': _pipOverlayPath == null
+          'pip_overlay': _pipOverlay == null
               ? null
               : {
-                  'norm_x': _pipNormX,
-                  'norm_y': _pipNormY,
-                  'scale': _pipScale,
-                  'rotation': _pipRotation,
+                  'is_video': _pipOverlay!.isVideo,
+                  'norm_x': _pipOverlay!.normX,
+                  'norm_y': _pipOverlay!.normY,
+                  'scale': _pipOverlay!.scale,
+                  'rotation': _pipOverlay!.rotation,
+                  'keyframes':
+                      _pipOverlay!.keyframes.map((k) => k.toJson()).toList(),
                 },
         }),
       );
@@ -885,13 +1263,13 @@ class _CutVexStudioScreenState extends State<CutVexStudioScreen> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Text('Voice & Text Captions',
+            const Text('Text & Voice Captions',
                 style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold)),
             const SizedBox(height: 12),
             TextField(
               controller: _overlayTextController,
               decoration: InputDecoration(
-                hintText: 'Type caption or voiceover script...',
+                hintText: 'Type text overlay or voiceover caption...',
                 filled: true,
                 fillColor: const Color(0xFF24242C),
                 border: OutlineInputBorder(
@@ -914,7 +1292,7 @@ class _CutVexStudioScreenState extends State<CutVexStudioScreen> {
                   });
                   Navigator.pop(ctx);
                 },
-                child: const Text('Apply Caption',
+                child: const Text('Apply Text',
                     style: TextStyle(fontWeight: FontWeight.bold)),
               ),
             ),
@@ -980,13 +1358,13 @@ class _CutVexStudioScreenState extends State<CutVexStudioScreen> {
     final s = d.inSeconds.remainder(60).toString().padLeft(2, '0');
     return '$m:$s';
   }
-
   @override
   Widget build(BuildContext context) {
-    final activeClip =
-        _clips.isNotEmpty ? _clips[_selectedClipIndex] : null;
+    final activeClip = _clips.isNotEmpty ? _clips[_selectedClipIndex] : null;
     final totalSec = _clips.fold<double>(0.0, (sum, c) => sum + c.duration);
-    final currentPos = _videoController?.value.position ?? Duration.zero;
+    final currentPos =
+        Duration(milliseconds: (_globalPlayheadSec * 1000).toInt());
+    final hasKf = _hasKeyframeNearPlayhead;
 
     return Scaffold(
       appBar: AppBar(
@@ -995,6 +1373,25 @@ class _CutVexStudioScreenState extends State<CutVexStudioScreen> {
         title: const Text('CutVex',
             style: TextStyle(fontWeight: FontWeight.bold, fontSize: 19)),
         actions: [
+          GestureDetector(
+            onTap: _openAspectRatioSheet,
+            child: Container(
+              margin: const EdgeInsets.symmetric(vertical: 10, horizontal: 4),
+              padding: const EdgeInsets.symmetric(horizontal: 8),
+              decoration: BoxDecoration(
+                color: const Color(0xFF1C1C24),
+                borderRadius: BorderRadius.circular(8),
+                border: Border.all(color: Colors.white12),
+              ),
+              child: Center(
+                child: Text(_aspectRatio,
+                    style: const TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.bold,
+                        color: Color(0xFF00E5FF))),
+              ),
+            ),
+          ),
           GestureDetector(
             onTap: _openExportModal,
             child: Container(
@@ -1038,14 +1435,21 @@ class _CutVexStudioScreenState extends State<CutVexStudioScreen> {
               onTap: () => setState(() => _pipSelected = false),
               child: Center(
                 child: AspectRatio(
-                  aspectRatio: 9 / 16,
+                  aspectRatio: _canvasAspectValue,
                   child: LayoutBuilder(
                     builder: (context, constraints) {
                       final canvasSize = constraints.biggest;
+                      final pip = _pipOverlay;
+                      final double pipW =
+                          pip != null ? canvasSize.width * pip.scale : 0;
+                      final double pipH =
+                          pip != null ? pipW / pip.aspectRatio : 0;
+
                       return Container(
                         decoration: BoxDecoration(
                           color: const Color(0xFF14141A),
                           borderRadius: BorderRadius.circular(12),
+                          border: Border.all(color: Colors.white10),
                         ),
                         clipBehavior: Clip.antiAlias,
                         child: Stack(
@@ -1104,80 +1508,163 @@ class _CutVexStudioScreenState extends State<CutVexStudioScreen> {
                                   ),
                                 ],
                               ),
-                            if (_pipOverlayPath != null)
+                            if (pip != null)
                               Positioned(
-                                left: (_pipNormX * canvasSize.width) -
-                                    ((canvasSize.width * _pipScale) / 2),
-                                top: (_pipNormY * canvasSize.height) -
-                                    ((canvasSize.width * _pipScale) / 2),
+                                left: (pip.normX * canvasSize.width) -
+                                    (pipW / 2),
+                                top: (pip.normY * canvasSize.height) -
+                                    (pipH / 2),
                                 child: GestureDetector(
                                   onTap: () =>
                                       setState(() => _pipSelected = true),
                                   onScaleStart: (_) {
                                     setState(() => _pipSelected = true);
-                                    _basePipScale = _pipScale;
-                                    _basePipRotation = _pipRotation;
+                                    _basePipScale = pip.scale;
+                                    _basePipRotation = pip.rotation;
                                   },
                                   onScaleUpdate: (details) {
                                     setState(() {
-                                      _pipNormX = (_pipNormX +
+                                      pip.normX = (pip.normX +
                                               details.focalPointDelta.dx /
                                                   canvasSize.width)
                                           .clamp(0.05, 0.95);
-                                      _pipNormY = (_pipNormY +
+                                      pip.normY = (pip.normY +
                                               details.focalPointDelta.dy /
                                                   canvasSize.height)
                                           .clamp(0.05, 0.95);
-                                      _pipScale =
+                                      pip.scale =
                                           (_basePipScale * details.scale)
-                                              .clamp(0.15, 0.95);
-                                      _pipRotation =
+                                              .clamp(0.18, 0.95);
+                                      pip.rotation =
                                           _basePipRotation + details.rotation;
                                     });
                                   },
                                   child: Transform.rotate(
-                                    angle: _pipRotation,
+                                    angle: pip.rotation,
                                     child: Stack(
                                       clipBehavior: Clip.none,
                                       children: [
                                         Container(
-                                          width: canvasSize.width * _pipScale,
+                                          width: pipW,
+                                          height: pipH,
                                           decoration: BoxDecoration(
+                                            color: Colors.black,
                                             borderRadius:
-                                                BorderRadius.circular(8),
+                                                BorderRadius.circular(4),
                                             border: _pipSelected
                                                 ? Border.all(
-                                                    color:
-                                                        const Color(0xFF00E5FF),
-                                                    width: 2)
+                                                    color: Colors.white,
+                                                    width: 1.8)
                                                 : null,
                                           ),
                                           clipBehavior: Clip.antiAlias,
-                                          child: Image.file(
-                                            File(_pipOverlayPath!),
-                                            fit: BoxFit.contain,
-                                          ),
+                                          child: pip.isVideo
+                                              ? (_pipVideoController != null &&
+                                                      _pipVideoController!
+                                                          .value.isInitialized
+                                                  ? FittedBox(
+                                                      fit: BoxFit.cover,
+                                                      child: SizedBox(
+                                                        width:
+                                                            _pipVideoController!
+                                                                .value
+                                                                .size
+                                                                .width,
+                                                        height:
+                                                            _pipVideoController!
+                                                                .value
+                                                                .size
+                                                                .height,
+                                                        child: VideoPlayer(
+                                                            _pipVideoController!),
+                                                      ),
+                                                    )
+                                                  : const Center(
+                                                      child:
+                                                          CircularProgressIndicator(
+                                                              strokeWidth: 2)))
+                                              : Image.file(
+                                                  File(pip.path),
+                                                  fit: BoxFit.cover,
+                                                ),
                                         ),
-                                        if (_pipSelected)
+                                        if (_pipSelected) ...[
                                           Positioned(
-                                            top: -10,
-                                            left: -10,
+                                            top: -11,
+                                            left: -11,
                                             child: GestureDetector(
-                                              onTap: () => setState(
-                                                  () => _pipOverlayPath = null),
+                                              onTap: _removePipOverlay,
                                               child: Container(
                                                 padding:
                                                     const EdgeInsets.all(4),
-                                                decoration: const BoxDecoration(
-                                                  color: Colors.redAccent,
+                                                decoration: BoxDecoration(
+                                                  color:
+                                                      const Color(0xFF1A1A22),
                                                   shape: BoxShape.circle,
+                                                  border: Border.all(
+                                                      color: Colors.white54,
+                                                      width: 1),
                                                 ),
                                                 child: const Icon(Icons.close,
-                                                    size: 14,
+                                                    size: 13,
                                                     color: Colors.white),
                                               ),
                                             ),
                                           ),
+                                          Positioned(
+                                            bottom: -11,
+                                            left: -11,
+                                            child: GestureDetector(
+                                              onTap: _duplicatePipOverlay,
+                                              child: Container(
+                                                padding:
+                                                    const EdgeInsets.all(4),
+                                                decoration: BoxDecoration(
+                                                  color:
+                                                      const Color(0xFF1A1A22),
+                                                  shape: BoxShape.circle,
+                                                  border: Border.all(
+                                                      color: Colors.white54,
+                                                      width: 1),
+                                                ),
+                                                child: const Icon(
+                                                    Icons.copy_rounded,
+                                                    size: 13,
+                                                    color: Colors.white),
+                                              ),
+                                            ),
+                                          ),
+                                          Positioned(
+                                            bottom: -11,
+                                            right: -11,
+                                            child: GestureDetector(
+                                              onPanUpdate: (d) {
+                                                setState(() {
+                                                  pip.scale = (pip.scale +
+                                                          (d.delta.dx /
+                                                              canvasSize.width))
+                                                      .clamp(0.18, 0.95);
+                                                });
+                                              },
+                                              child: Container(
+                                                padding:
+                                                    const EdgeInsets.all(4),
+                                                decoration: BoxDecoration(
+                                                  color:
+                                                      const Color(0xFF1A1A22),
+                                                  shape: BoxShape.circle,
+                                                  border: Border.all(
+                                                      color: Colors.white54,
+                                                      width: 1),
+                                                ),
+                                                child: const Icon(
+                                                    Icons.open_in_full,
+                                                    size: 13,
+                                                    color: Colors.white),
+                                              ),
+                                            ),
+                                          ),
+                                        ],
                                       ],
                                     ),
                                   ),
@@ -1218,7 +1705,7 @@ class _CutVexStudioScreenState extends State<CutVexStudioScreen> {
             ),
           ),
           Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
             child: Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
@@ -1237,16 +1724,65 @@ class _CutVexStudioScreenState extends State<CutVexStudioScreen> {
                   onPressed: () {
                     if (_videoController == null) return;
                     setState(() {
-                      _videoController!.value.isPlaying
-                          ? _videoController!.pause()
-                          : _videoController!.play();
+                      if (_videoController!.value.isPlaying) {
+                        _videoController!.pause();
+                        _pipVideoController?.pause();
+                      } else {
+                        _videoController!.play();
+                        _pipVideoController?.play();
+                      }
                     });
                   },
                 ),
                 Row(
                   children: [
+                    GestureDetector(
+                      onTap: _toggleKeyframeAtPlayhead,
+                      child: Container(
+                        padding: const EdgeInsets.all(6),
+                        decoration: BoxDecoration(
+                          color: hasKf
+                              ? const Color(0xFF00E5FF).withOpacity(0.2)
+                              : Colors.transparent,
+                          borderRadius: BorderRadius.circular(8),
+                        ),
+                        child: Stack(
+                          clipBehavior: Clip.none,
+                          children: [
+                            Transform.rotate(
+                              angle: math.pi / 4,
+                              child: Icon(
+                                hasKf
+                                    ? Icons.crop_square
+                                    : Icons.crop_square_outlined,
+                                size: 19,
+                                color: hasKf
+                                    ? const Color(0xFF00E5FF)
+                                    : Colors.white,
+                              ),
+                            ),
+                            Positioned(
+                              top: -4,
+                              right: -5,
+                              child: Text(
+                                hasKf ? '−' : '+',
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.bold,
+                                  color: hasKf
+                                      ? const Color(0xFF00E5FF)
+                                      : Colors.white,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 4),
                     IconButton(
                       icon: Icon(Icons.undo,
+                          size: 21,
                           color: _undoStack.isNotEmpty
                               ? Colors.white
                               : Colors.white24),
@@ -1254,6 +1790,7 @@ class _CutVexStudioScreenState extends State<CutVexStudioScreen> {
                     ),
                     IconButton(
                       icon: Icon(Icons.redo,
+                          size: 21,
                           color: _redoStack.isNotEmpty
                               ? Colors.white
                               : Colors.white24),
@@ -1266,217 +1803,140 @@ class _CutVexStudioScreenState extends State<CutVexStudioScreen> {
           ),
           Container(
             color: const Color(0xFF111116),
-            padding: const EdgeInsets.symmetric(vertical: 10),
-            child: Column(
+            padding: const EdgeInsets.symmetric(vertical: 8),
+            child: Stack(
+              alignment: Alignment.center,
               children: [
-                SizedBox(
-                  height: 68,
-                  child: Stack(
-                    alignment: Alignment.center,
-                    children: [
-                      ListView.builder(
-                        controller: _timelineScrollController,
-                        scrollDirection: Axis.horizontal,
-                        padding: EdgeInsets.symmetric(
-                            horizontal: MediaQuery.of(context).size.width / 2),
-                        itemCount: _clips.length + 1,
-                        itemBuilder: (context, index) {
-                          if (index == _clips.length) {
-                            return Padding(
-                              padding: const EdgeInsets.only(left: 10),
-                              child: GestureDetector(
-                                onTap: _importVideosFromGallery,
-                                child: Container(
-                                  width: 46,
-                                  height: 54,
-                                  decoration: BoxDecoration(
-                                    color: const Color(0xFF22222A),
-                                    borderRadius: BorderRadius.circular(8),
-                                  ),
-                                  child: const Icon(Icons.add,
-                                      color: Colors.white),
+                NotificationListener<ScrollNotification>(
+                  onNotification: (notification) {
+                    if (notification is ScrollStartNotification &&
+                        notification.dragDetails != null) {
+                      _isUserScrollingTimeline = true;
+                    } else if (notification is ScrollEndNotification) {
+                      _isUserScrollingTimeline = false;
+                    }
+                    return false;
+                  },
+                  child: SingleChildScrollView(
+                    controller: _timelineScrollController,
+                    scrollDirection: Axis.horizontal,
+                    padding: EdgeInsets.symmetric(
+                        horizontal: MediaQuery.of(context).size.width / 2),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        SizedBox(
+                          height: 54,
+                          child: _buildMainClipTrack(),
+                        ),
+                        if (_pipOverlay != null) ...[
+                          const SizedBox(height: 6),
+                          _buildPipOverlayTrack(_pipOverlay!),
+                        ],
+                        const SizedBox(height: 6),
+                        GestureDetector(
+                          onTap: () =>
+                              _showSnack('Audio track synced with timeline'),
+                          child: Container(
+                            width: math.max(
+                                240.0,
+                                (_clips.isEmpty ? 5.0 : totalSec) * 52.0),
+                            height: 28,
+                            padding:
+                                const EdgeInsets.symmetric(horizontal: 10),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFF16212E),
+                              borderRadius: BorderRadius.circular(6),
+                              border: Border.all(
+                                  color: const Color(0xFF00E5FF)
+                                      .withOpacity(0.35)),
+                            ),
+                            child: const Row(
+                              children: [
+                                Icon(Icons.music_note,
+                                    size: 14, color: Color(0xFF00E5FF)),
+                                SizedBox(width: 6),
+                                Text(
+                                  '+ Add audio',
+                                  style: TextStyle(
+                                      color: Color(0xFF00E5FF),
+                                      fontSize: 11,
+                                      fontWeight: FontWeight.w600),
                                 ),
-                              ),
-                            );
-                          }
-
-                          final clip = _clips[index];
-                          final isSelected = index == _selectedClipIndex;
-                          final clipWidth =
-                              (clip.duration * 52.0).clamp(56.0, 1800.0);
-
-                                                    return Stack(
-                            clipBehavior: Clip.none,
-                            alignment: Alignment.centerRight,
-                            children: [
-                              GestureDetector(
-                                onTap: () => _loadClipPreview(index),
-                                child: Container(
-                                  width: clipWidth,
-                                  height: 54,
-                                  clipBehavior: Clip.antiAlias,
-                                  decoration: BoxDecoration(
-                                    color: const Color(0xFF1F1F28),
-                                    borderRadius: BorderRadius.circular(6),
-                                    border: Border.all(
-                                      color: isSelected
-                                          ? const Color(0xFF00E5FF)
-                                          : Colors.white24,
-                                      width: isSelected ? 2 : 0.8,
-                                    ),
-                                  ),
-                                  child: Stack(
-                                    fit: StackFit.expand,
-                                    children: [
-                                      if (clip.thumbnails.isNotEmpty)
-                                        Row(
-                                          children: clip.thumbnails.map((b) {
-                                            return Expanded(
-                                              child: b != null
-                                                  ? Image.memory(b,
-                                                      fit: BoxFit.cover,
-                                                      height: 54)
-                                                  : Container(
-                                                      color: Colors.grey[850]),
-                                            );
-                                          }).toList(),
-                                        ),
-                                      Positioned(
-                                        top: 3,
-                                        left: 5,
-                                        child: Container(
-                                          padding: const EdgeInsets.symmetric(
-                                              horizontal: 5, vertical: 1),
-                                          decoration: BoxDecoration(
-                                            color: Colors.black54,
-                                            borderRadius:
-                                                BorderRadius.circular(4),
-                                          ),
-                                          child: Text(
-                                            '${clip.duration.toStringAsFixed(1)}s',
-                                            style: const TextStyle(
-                                                fontSize: 10,
-                                                color: Colors.white),
-                                          ),
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                              ),
-                              if (index < _clips.length - 1)
-                                Positioned(
-                                  right: -12,
-                                  child: GestureDetector(
-                                    onTap: () => _openTransitionSheet(index),
-                                    child: Container(
-                                      width: 24,
-                                      height: 24,
-                                      decoration: BoxDecoration(
-                                        color: clip.transitionOut != 'none'
-                                            ? const Color(0xFF00E5FF)
-                                            : Colors.white,
-                                        borderRadius: BorderRadius.circular(6),
-                                        boxShadow: const [
-                                          BoxShadow(
-                                              color: Colors.black54,
-                                              blurRadius: 4)
-                                        ],
-                                      ),
-                                      child: Icon(
-                                        clip.transitionOut != 'none'
-                                            ? Icons.auto_awesome
-                                            : Icons.compare_arrows,
-                                        size: 15,
-                                        color: Colors.black,
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                             ],
-                          );
-                        },
-                      ),
-                                         IgnorePointer(
-                     child: Container(
-                       width: 2.5,
-                       height: 66,
-                       decoration: BoxDecoration(
-                         color: Colors.white,
-                                  borderRadius: BorderRadius.circular(2),
-        ),
-      ),
-    ),
-  ],
-),
-),
-const SizedBox(height: 8),
-
-                Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 16),
-                  child: Row(
-                    children: [
-                      Expanded(
-                        child: GestureDetector(
+                              ],
+                            ),
+                          ),
+                        ),
+                        const SizedBox(height: 5),
+                        GestureDetector(
                           onTap: _openCaptionsSheet,
                           child: Container(
-                            padding: const EdgeInsets.symmetric(
-                                horizontal: 10, vertical: 7),
+                            width: math.max(
+                                240.0,
+                                (_clips.isEmpty ? 5.0 : totalSec) * 52.0),
+                            height: 28,
+                            padding:
+                                const EdgeInsets.symmetric(horizontal: 10),
                             decoration: BoxDecoration(
-                              color: const Color(0xFF2B2214),
-                              borderRadius: BorderRadius.circular(8),
+                              color: const Color(0xFF282014),
+                              borderRadius: BorderRadius.circular(6),
                               border: Border.all(
-                                  color: Colors.amber.withOpacity(0.4)),
+                                  color: Colors.amber.withOpacity(0.45)),
                             ),
-                            child: Text(
-                              _overlayText.isEmpty
-                                  ? 'CC Tap to style Voice Captions'
-                                  : _overlayText,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(
-                                  color: Colors.amber, fontSize: 11),
+                            child: Row(
+                              children: [
+                                const Text('T',
+                                    style: TextStyle(
+                                        color: Colors.amber,
+                                        fontWeight: FontWeight.bold,
+                                        fontSize: 13)),
+                                const SizedBox(width: 8),
+                                Expanded(
+                                  child: Text(
+                                    _overlayText.isEmpty
+                                        ? '+ Add text / Voice Captions'
+                                        : _overlayText,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(
+                                        color: Colors.amber,
+                                        fontSize: 11,
+                                        fontWeight: FontWeight.w600),
+                                  ),
+                                ),
+                              ],
                             ),
                           ),
                         ),
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(
-                              horizontal: 10, vertical: 7),
-                          decoration: BoxDecoration(
-                            color: const Color(0xFF132232),
-                            borderRadius: BorderRadius.circular(8),
-                            border: Border.all(
-                                color:
-                                    const Color(0xFF00E5FF).withOpacity(0.35)),
-                          ),
-                          child: const Text(
-                            '🎵 Audio Track',
-                            maxLines: 1,
-                            style: TextStyle(
-                                color: Color(0xFF00E5FF), fontSize: 11),
-                          ),
-                        ),
-                      ),
-                    ],
+                      ],
+                    ),
+                  ),
+                ),
+                IgnorePointer(
+                  child: Container(
+                    width: 2.5,
+                    height: _pipOverlay != null ? 168 : 124,
+                    decoration: BoxDecoration(
+                      color: Colors.white,
+                      borderRadius: BorderRadius.circular(2),
+                    ),
                   ),
                 ),
               ],
             ),
           ),
           Container(
-            height: 68,
+            height: 66,
             color: const Color(0xFF0A0A0E),
             child: ListView(
               scrollDirection: Axis.horizontal,
-              padding: const EdgeInsets.symmetric(horizontal: 12),
+              padding: const EdgeInsets.symmetric(horizontal: 10),
               children: [
                 _toolButton(Icons.auto_awesome, 'AI Agent', _openAiCoPilotSheet,
                     highlight: true),
                 _toolButton(Icons.content_cut, 'Split', _splitSelectedClip),
                 _toolButton(Icons.layers, 'Overlay', _importPipOverlay),
+                _toolButton(Icons.aspect_ratio, 'Ratio', _openAspectRatioSheet),
                 _toolButton(
                     Icons.closed_caption, 'Captions', _openCaptionsSheet),
                 _toolButton(
@@ -1505,12 +1965,188 @@ const SizedBox(height: 8),
     );
   }
 
+  Widget _buildMainClipTrack() {
+    final List<Widget> clipBoxes = [];
+    final List<Widget> transitionButtons = [];
+    double cursorX = 0.0;
+
+    for (int index = 0; index < _clips.length; index++) {
+      final clip = _clips[index];
+      final isSelected = index == _selectedClipIndex && !_pipSelected;
+      final clipWidth = (clip.duration * 52.0).clamp(56.0, 1800.0);
+
+      clipBoxes.add(
+        GestureDetector(
+          onTap: () {
+            setState(() => _pipSelected = false);
+            _loadClipPreview(index);
+          },
+          child: Container(
+            width: clipWidth,
+            height: 54,
+            clipBehavior: Clip.antiAlias,
+            decoration: BoxDecoration(
+              color: const Color(0xFF1F1F28),
+              borderRadius: BorderRadius.circular(6),
+              border: Border.all(
+                color: isSelected ? const Color(0xFF00E5FF) : Colors.white24,
+                width: isSelected ? 2 : 0.8,
+              ),
+            ),
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                if (clip.thumbnails.isNotEmpty)
+                  Row(
+                    children: clip.thumbnails.map((b) {
+                      return Expanded(
+                        child: b != null
+                            ? Image.memory(b, fit: BoxFit.cover, height: 54)
+                            : Container(color: Colors.grey[850]),
+                      );
+                    }).toList(),
+                  ),
+                Positioned(
+                  top: 3,
+                  left: 5,
+                  child: Container(
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+                    decoration: BoxDecoration(
+                      color: Colors.black54,
+                      borderRadius: BorderRadius.circular(4),
+                    ),
+                    child: Text(
+                      '${clip.duration.toStringAsFixed(1)}s',
+                      style: const TextStyle(fontSize: 10, color: Colors.white),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+
+      cursorX += clipWidth;
+
+      if (index < _clips.length - 1) {
+        final seamLeft = cursorX - 13;
+        transitionButtons.add(
+          Positioned(
+            left: seamLeft,
+            top: 14,
+            child: GestureDetector(
+              onTap: () => _openTransitionSheet(index),
+              child: Container(
+                width: 26,
+                height: 26,
+                decoration: BoxDecoration(
+                  color: clip.transitionOut != 'none'
+                      ? const Color(0xFF00E5FF)
+                      : Colors.white,
+                  borderRadius: BorderRadius.circular(6),
+                  boxShadow: const [
+                    BoxShadow(color: Colors.black87, blurRadius: 4)
+                  ],
+                ),
+                child: Icon(
+                  clip.transitionOut != 'none'
+                      ? Icons.auto_awesome
+                      : Icons.compare_arrows,
+                  size: 15,
+                  color: Colors.black,
+                ),
+              ),
+            ),
+          ),
+        );
+      }
+    }
+
+    clipBoxes.add(
+      Padding(
+        padding: const EdgeInsets.only(left: 10),
+        child: GestureDetector(
+          onTap: _importVideosFromGallery,
+          child: Container(
+            width: 46,
+            height: 54,
+            decoration: BoxDecoration(
+              color: const Color(0xFF22222A),
+              borderRadius: BorderRadius.circular(8),
+            ),
+            child: const Icon(Icons.add, color: Colors.white),
+          ),
+        ),
+      ),
+    );
+
+    return Stack(
+      clipBehavior: Clip.none,
+      children: [
+        Row(mainAxisSize: MainAxisSize.min, children: clipBoxes),
+        ...transitionButtons,
+      ],
+    );
+  }
+
+  Widget _buildPipOverlayTrack(PipOverlayItem pip) {
+    final trackWidth = (pip.duration * 52.0).clamp(64.0, 1800.0);
+    return GestureDetector(
+      onTap: () => setState(() => _pipSelected = true),
+      child: Container(
+        width: trackWidth,
+        height: 40,
+        clipBehavior: Clip.antiAlias,
+        decoration: BoxDecoration(
+          color: const Color(0xFF231D30),
+          borderRadius: BorderRadius.circular(6),
+          border: Border.all(
+            color: _pipSelected ? Colors.white : Colors.white24,
+            width: _pipSelected ? 1.8 : 0.8,
+          ),
+        ),
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            if (pip.thumbnails.isNotEmpty)
+              Row(
+                children: pip.thumbnails.map((b) {
+                  return Expanded(
+                    child: b != null
+                        ? Image.memory(b, fit: BoxFit.cover, height: 40)
+                        : Container(color: Colors.grey[850]),
+                  );
+                }).toList(),
+              ),
+            Positioned(
+              top: 2,
+              left: 5,
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
+                decoration: BoxDecoration(
+                  color: Colors.black54,
+                  borderRadius: BorderRadius.circular(4),
+                ),
+                child: Text(
+                  '${pip.duration.toStringAsFixed(1)}s',
+                  style: const TextStyle(fontSize: 9, color: Colors.white),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   Widget _toolButton(IconData icon, String label, VoidCallback onTap,
       {bool highlight = false}) {
     return GestureDetector(
       onTap: onTap,
       child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 14),
+        padding: const EdgeInsets.symmetric(horizontal: 13),
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
@@ -1530,7 +2166,9 @@ const SizedBox(height: 8),
       ),
     );
   }
-}class _CapCutMediaGallerySheet extends StatefulWidget {
+}
+
+class _CapCutMediaGallerySheet extends StatefulWidget {
   final RequestType initialType;
   final bool allowMultiple;
 
@@ -1553,7 +2191,9 @@ class _CapCutMediaGallerySheetState extends State<_CapCutMediaGallerySheet> {
   @override
   void initState() {
     super.initState();
-    _currentType = widget.initialType;
+    _currentType = widget.initialType == RequestType.common
+        ? RequestType.video
+        : widget.initialType;
     _loadAssets();
   }
 
@@ -1736,7 +2376,7 @@ class _CapCutMediaGallerySheetState extends State<_CapCutMediaGallerySheet> {
                     padding: const EdgeInsets.symmetric(
                         horizontal: 24, vertical: 12),
                   ),
-                                    onPressed: _selected.isEmpty
+                  onPressed: _selected.isEmpty
                       ? null
                       : () async {
                           final List<File> files = [];
@@ -1746,8 +2386,10 @@ class _CapCutMediaGallerySheetState extends State<_CapCutMediaGallerySheet> {
                             if (f == null) {
                               final bytes = await a.originBytes;
                               if (bytes != null) {
-                                final ext = a.type == AssetType.video ? 'mp4' : 'png';
-                                f = File('${dir.path}/media_${a.id.hashCode}.$ext');
+                                final ext =
+                                    a.type == AssetType.video ? 'mp4' : 'png';
+                                f = File(
+                                    '${dir.path}/media_${a.id.hashCode}.$ext');
                                 await f.writeAsBytes(bytes);
                               }
                             }
@@ -1755,7 +2397,6 @@ class _CapCutMediaGallerySheetState extends State<_CapCutMediaGallerySheet> {
                           }
                           if (context.mounted) Navigator.pop(context, files);
                         },
-
                   child: Text(
                     _selected.isEmpty ? 'Add' : 'Add (${_selected.length})',
                     style: const TextStyle(fontWeight: FontWeight.bold),
@@ -1799,5 +2440,3 @@ class _CapCutMediaGallerySheetState extends State<_CapCutMediaGallerySheet> {
     );
   }
 }
-
-                                     
