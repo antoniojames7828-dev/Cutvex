@@ -1321,7 +1321,7 @@ class _CutVexStudioScreenState extends State<CutVexStudioScreen> {
           ],
         ),
       ),
-    ),
+    
   );
 }
 
