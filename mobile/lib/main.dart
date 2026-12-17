@@ -1276,54 +1276,54 @@ class _CutVexStudioScreenState extends State<CutVexStudioScreen> {
                                   ? const Color(0xFF00E5FF)
                                   : Colors.white70,
                             ),
-                          ),
+                                               ),
                         ],
                       ),
-                    ),
-                  );
+                    );
+                  },
+                ),
+              ),
+              const SizedBox(height: 12),
+              const Text('Brightness', style: TextStyle(color: Colors.white70)),
+              Slider(
+                value: clip.brightness,
+                min: -1.0,
+                max: 1.0,
+                activeColor: const Color(0xFF00E5FF),
+                onChanged: (v) {
+                  setSheetState(() => clip.brightness = v);
+                  setState(() {});
                 },
               ),
-            ),
-            const SizedBox(height: 12),
-                     const Text('Brightness', style: TextStyle(color: Colors.white70)),
-            Slider(
-              value: clip.brightness,
-              min: -1.0,
-              max: 1.0,
-              activeColor: const Color(0xFF00E5FF),
-              onChanged: (v) {
-                setSheetState(() => clip.brightness = v);
-                setState(() {});
-              },
-            ),
-            const Text('Contrast', style: TextStyle(color: Colors.white70)),
-            Slider(
-              value: clip.contrast,
-              min: 0.5,
-              max: 1.5,
-              activeColor: const Color(0xFF00E5FF),
-              onChanged: (v) {
-                setSheetState(() => clip.contrast = v);
-                setState(() {});
-              },
-            ),
-            const Text('Saturation', style: TextStyle(color: Colors.white70)),
-            Slider(
-              value: clip.saturation,
-              min: 0.0,
-              max: 2.0,
-              activeColor: const Color(0xFF00E5FF),
-              onChanged: (v) {
-                setSheetState(() => clip.saturation = v);
-                setState(() {});
-              },
-            ),
-          ],
+              const Text('Contrast', style: TextStyle(color: Colors.white70)),
+              Slider(
+                value: clip.contrast,
+                min: 0.5,
+                max: 1.5,
+                activeColor: const Color(0xFF00E5FF),
+                onChanged: (v) {
+                  setSheetState(() => clip.contrast = v);
+                  setState(() {});
+                },
+              ),
+              const Text('Saturation', style: TextStyle(color: Colors.white70)),
+              Slider(
+                value: clip.saturation,
+                min: 0.0,
+                max: 2.0,
+                activeColor: const Color(0xFF00E5FF),
+                onChanged: (v) {
+                  setSheetState(() => clip.saturation = v);
+                  setState(() {});
+                },
+              ),
+            ],
+          ),
         ),
       ),
-    
-  );
-}
+    );
+  }
+
 
 @override
 Widget build(BuildContext context) {
