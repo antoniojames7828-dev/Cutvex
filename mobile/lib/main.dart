@@ -614,56 +614,7 @@ class _CutVexStudioScreenState extends State<CutVexStudioScreen> {
     setState(() {});
   }
 
-  Future<void> _loadClipPreview(int index, {bool autoPlay = false}) async {
-    if (index < 0 || index >= _clips.length) return;
-    final clip = _clips[index];
-    final oldController = _videoController;
-    oldController?.removeListener(_onVideoTick);
-
-    final controller = clip.isLocal
-        ? VideoPlayerController.file(File(clip.sourcePath))
-        : VideoPlayerController.networkUrl(Uri.parse(clip.sourcePath));
-
-    await controller.initialize();
-    await controller.setPlaybackSpeed(clip.speed);
-    await controller.setLooping(false);
-
-    if (clip.isLocal && controller.value.duration.inMilliseconds > 0) {
-      clip.duration = controller.value.duration.inMilliseconds / 1000.0;
-    }
-
-    controller.addListener(_onVideoTick);
-
-    if (!mounted) {
-      controller.dispose();
-      return;
-    }
-
-    setState(() {
-      _selectedClipIndex = index;
-      _videoController = controller;
-    });
-    if (autoPlay) {
-      await controller.play();
-      await _pipVideoController?.play();
-    }
-    await oldController?.dispose();
-    if (clip.thumbnails.isEmpty) {
-      _generateFilmstrip(clip);
-    }
-  }
-
   Future<void> _importVideosFromGallery() async {
-    final List<File>? pickedFiles = await showModalBottomSheet<List<File>>(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.transparent,
-      builder: (_) => const _CapCutMediaGallerySheet(
-        initialType: RequestType.video,
-        allowMultiple: true,
-      ),
-    );
-
     if (pickedFiles == null || pickedFiles.isEmpty) return;
     _saveUndoSnapshot();
 
@@ -1394,6 +1345,91 @@ class _CutVexStudioScreenState extends State<CutVexStudioScreen> {
       ),
       );
   }
+  void _undo() {
+    if (_undoStack.isEmpty) return;
+    _redoStack.add(List<EditorClip>.from(_clips));
+    setState(() {
+      _clips
+        ..clear()
+        ..addAll(_undoStack.removeLast());
+      if (_selectedClipIndex >= _clips.length) {
+        _selectedClipIndex = _clips.isEmpty ? 0 : _clips.length - 1;
+      }
+    });
+    if (_clips.isNotEmpty) _loadClipPreview(_selectedClipIndex);
+  }
+
+  void _redo() {
+    if (_redoStack.isEmpty) return;
+    _undoStack.add(List<EditorClip>.from(_clips));
+    setState(() {
+      _clips
+        ..clear()
+        ..addAll(_redoStack.removeLast());
+      if (_selectedClipIndex >= _clips.length) {
+        _selectedClipIndex = _clips.isEmpty ? 0 : _clips.length - 1;
+      }
+    });
+    if (_clips.isNotEmpty) _loadClipPreview(_selectedClipIndex);
+  }
+
+  void _openTextOverlaySheet() {
+    _overlayTextController.text = _overlayText;
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: const Color(0xFF16161B),
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (ctx) => Padding(
+        padding: EdgeInsets.fromLTRB(
+          16,
+          16,
+          16,
+          MediaQuery.of(ctx).viewInsets.bottom + 24,
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text(
+              'Text Overlay',
+              style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: _overlayTextController,
+              decoration: const InputDecoration(
+                hintText: 'Enter text overlay...',
+                border: OutlineInputBorder(),
+              ),
+            ),
+            const SizedBox(height: 12),
+            SizedBox(
+              width: double.infinity,
+              child: ElevatedButton(
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: const Color(0xFF00E5FF),
+                  foregroundColor: Colors.black,
+                ),
+                onPressed: () {
+                  setState(
+                      () => _overlayText = _overlayTextController.text.trim());
+                  Navigator.pop(ctx);
+                },
+                child: const Text('Apply Text'),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  void _openCaptionsSheet() {
+    _openTextOverlaySheet();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -1491,7 +1527,7 @@ return Scaffold(
                             if (_videoController != null &&
                                 _videoController!.value.isInitialized)
                               ColorFiltered(
-                                colorFilter: _buildColorFilter(activeClip),
+                                colorFilter: _buildColorFilter(activeClip!),
                                 child: FittedBox(
                                   fit: BoxFit.cover,
                                   child: SizedBox(
