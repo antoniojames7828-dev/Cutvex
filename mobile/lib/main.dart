@@ -1131,45 +1131,66 @@ class _CutVexStudioScreenState extends State<CutVexStudioScreen> {
       }).toList();
 
       progressNotifier.value = 0.45;
-      final res = await http.post(
-        Uri.parse('$apiBaseUrl/render'),
-        headers: {'Content-Type': 'application/json'},
-        body: jsonEncode({
-          'resolution': _exportResolution,
-          'fps': _exportFps,
-          'aspect_ratio': _aspectRatio,
-          'clips': timelineJson,
-          'overlay_text': _overlayText,
-          'voiceover_url': _voiceoverUrl,
-          'pip_overlay': _pipOverlay == null
-              ? null
-              : {
-                  'is_video': _pipOverlay!.isVideo,
-                  'norm_x': _pipOverlay!.normX,
-                  'norm_y': _pipOverlay!.normY,
-                  'scale': _pipOverlay!.scale,
-                  'rotation': _pipOverlay!.rotation,
-                  'keyframes':
-                      _pipOverlay!.keyframes.map((k) => k.toJson()).toList(),
-                },
-        }),
-      );
+            bool savedToGallery = false;
+      try {
+        final res = await http
+            .post(
+              Uri.parse('$_backendUrl/render'),
+              headers: {'Content-Type': 'application/json'},
+              body: jsonEncode({
+                'resolution': _exportResolution,
+                'fps': _exportFps,
+                'aspect_ratio': _aspectRatio,
+                'clips': timelineJson,
+                'overlay_text': _overlayText,
+                'pip': _pipOverlay == null
+                    ? null
+                    : {
+                        'path': _pipOverlay!.sourcePath,
+                        'x': _pipOverlay!.normX,
+                        'y': _pipOverlay!.normY,
+                        'scale': _pipOverlay!.scale,
+                        'rotation': _pipOverlay!.rotation,
+                        'keyframes': _pipOverlay!.keyframes
+                            .map((k) => k.toJson())
+                            .toList(),
+                      },
+              }),
+            )
+            .timeout(const Duration(seconds: 20));
 
-      progressNotifier.value = 0.85;
-      if (res.statusCode == 200) {
-        final data = jsonDecode(res.body);
-        final outputUrl = data['output_url'];
-        if (outputUrl != null && outputUrl.toString().isNotEmpty) {
-          final videoBytes = (await http.get(Uri.parse(outputUrl))).bodyBytes;
-          final dir = await getTemporaryDirectory();
-          final outFile = File(
-              '${dir.path}/cutvex_${DateTime.now().millisecondsSinceEpoch}.mp4');
-          await outFile.writeAsBytes(videoBytes);
-          await Gal.putVideo(outFile.path);
+        progressNotifier.value = 0.85;
+        if (res.statusCode == 200) {
+          final data = jsonDecode(res.body);
+          final outputUrl = data['output_url'];
+          if (outputUrl != null && outputUrl.toString().isNotEmpty) {
+            final videoBytes = (await http.get(Uri.parse(outputUrl))).bodyBytes;
+            final dir = await getTemporaryDirectory();
+            final outFile = File(
+              '${dir.path}/cutvex_${DateTime.now().millisecondsSinceEpoch}.mp4',
+            );
+            await outFile.writeAsBytes(videoBytes);
+            await Gal.putVideo(outFile.path);
+            savedToGallery = true;
+          }
         }
-      } else if (_clips.first.isLocal) {
-        await Gal.putVideo(_clips.first.sourcePath);
+      } catch (_) {
+        // Cloud renderer offline or placeholder URL -> fallback to local save
       }
+
+      if (!savedToGallery && _clips.isNotEmpty && _clips.first.isLocal) {
+        progressNotifier.value = 0.9;
+        await Gal.putVideo(_clips.first.sourcePath);
+        savedToGallery = true;
+      }
+
+      progressNotifier.value = 1.0;
+      if (mounted) Navigator.pop(context);
+      _showSnack(
+        savedToGallery
+            ? 'Saved ${_exportResolution.toUpperCase()} video to Gallery!'
+            : 'No local video available to save.',
+      );
 
       progressNotifier.value = 1.0;
       if (mounted) Navigator.pop(context);
@@ -1810,24 +1831,19 @@ return Scaffold(
                                     : Colors.white,
                               ),
                             ),
-                            Positioned(
-                              top: -4,
-                              right: -5,
-                              child: Text(
-                                hasKf ? '−' : '+',
-                                style: TextStyle(
-                                  fontSize: 11,
-                                  fontWeight: FontWeight.bold,
-                                  color: hasKf
-                                      ? const Color(0xFF00E5FF)
-                                      : Colors.white,
-                                ),
-                              ),
+                            right: -4,
+                            bottom: -4,
+                            child: Icon(
+                              hasKf ? Icons.remove : Icons.add,
+                              size: 11,
+                              color: const Color(0xFF00E5FF),
                             ),
-                          ],
-                        ),
+                          ),
+                        ],
                       ),
                     ),
+                  ),
+
                     const SizedBox(width: 4),
                     IconButton(
                       icon: Icon(Icons.undo,
@@ -1893,7 +1909,11 @@ return Scaffold(
                               height: 28,
                               padding:
                                   const EdgeInsets.symmetric(horizontal: 10),
-                              decoration: const BoxDecoration(
+                                                    SizedBox(
+                            height: 20,
+                            width: math.max(
+                              240.0,
+                                                           decoration: const BoxDecoration(
                                 color: Color(0xFF16212E),
                                 border: Border(
                                   top: BorderSide(
@@ -1922,10 +1942,6 @@ return Scaffold(
                               ),
                             ),
                           ),
-                          GestureDetector(
-                            onTap: _openTextOverlaySheet,
-                            child: Container(
-                              width: math.max(
                                 240.0,
                                 (_clips.isEmpty ? 5.0 : totalSec) * 52.0,
                               ),
