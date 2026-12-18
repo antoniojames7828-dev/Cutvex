@@ -583,10 +583,17 @@ class _CutVexStudioScreenState extends State<CutVexStudioScreen> {
   }
 
 
-   Future<void> _importVideosFromGallery() async {
-    final picker = ImagePicker();
-    final pickedFiles = await picker.pickMultipleMedia();
-    if (pickedFiles.isEmpty) return;
+    Future<void> _importVideosFromGallery() async {
+    final List<File>? pickedFiles = await showModalBottomSheet<List<File>>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (_) => const CapCutMediaGallerySheet(
+        initialType: RequestType.video,
+        allowMultiple: true,
+      ),
+    );
+    if (pickedFiles == null || pickedFiles.isEmpty) return;
 
     _saveUndoSnapshot();
 
