@@ -588,8 +588,7 @@ class _CutVexStudioScreenState extends State<CutVexStudioScreen> {
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
-      builder: (_) => const CapCutMediaGallerySheet(
-        initialType: RequestType.video,
+builder: (_) => CapCutMediaGallerySheet(        initialType: RequestType.video,
         allowMultiple: true,
       ),
     );
