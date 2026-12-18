@@ -1336,17 +1336,7 @@ class _CutVexStudioScreenState extends State<CutVexStudioScreen> {
                   setState(() {});
                 },
               ),
-              const Text('Saturation', style: TextStyle(color: Colors.white70)),
-              Slider(
-                value: clip.saturation,
-                min: 0.0,
-                max: 2.0,
-                activeColor: const Color(0xFF00E5FF),
-                onChanged: (v) {
-                  setSheetState(() => clip.saturation = v);
-                  setState(() {});
-                },
-              ),
+              
             ],
           ),
         ),
@@ -1354,10 +1344,77 @@ class _CutVexStudioScreenState extends State<CutVexStudioScreen> {
     );
   }
 
+  void _openAiCoPilotSheet() {
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: const Color(0xFF16161B),
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (ctx) => Padding(
+        padding: EdgeInsets.fromLTRB(
+          16,
+          16,
+          16,
+          MediaQuery.of(ctx).viewInsets.bottom + 24,
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text(
+              'AI Co-Pilot',
+              style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: _aiPromptController,
+              decoration: const InputDecoration(
+                hintText: 'Describe the edit or scene you want...',
+                border: OutlineInputBorder(),
+              ),
+              maxLines: 3,
+            ),
+            const SizedBox(height: 12),
+            SizedBox(
+              width: double.infinity,
+              child: ElevatedButton.icon(
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: const Color(0xFF00E5FF),
+                  foregroundColor: Colors.black,
+                ),
+                onPressed: _generateWithAiCoPilot,
+                icon: const Icon(Icons.auto_awesome),
+                label: const Text('Generate'),
+              ),
+            ),
+          ],
+        ),
+      ),
+      );
+  }
 
-@override
-Widget build(BuildContext context) {
-  return Scaffold(
+  @override
+  Widget build(BuildContext context) {
+    final activeClip =
+        _clips.isNotEmpty && _selectedClipIndex < _clips.length
+            ? _clips[_selectedClipIndex]
+            : null;
+
+    final totalSec = _totalTimelineSeconds;
+    final currentPos =
+        Duration(milliseconds: (_globalPlayheadSec * 1000).round());
+    final hasKf = _pipOverlay != null &&
+        _pipOverlay!.keyframes.any(
+          (k) => (k.timeSec - _globalPlayheadSec).abs() < 0.15,
+        );
+    String _formatTimer(Duration d) {
+      final m = d.inMinutes.remainder(60).toString().padLeft(2, '0');
+      final s = d.inSeconds.remainder(60).toString().padLeft(2, '0');
+      return '$m:$s';
+    }
+return Scaffold(
     backgroundColor: const Color(0xFF0E0E12),
     appBar: AppBar(
       backgroundColor: const Color(0xFF14141A),
@@ -1368,7 +1425,7 @@ Widget build(BuildContext context) {
       ),
       actions: [
         GestureDetector(
-          onTap: _openResolutionSheet,
+         onTap: _openExportModal,
           child: Container(
             margin: const EdgeInsets.symmetric(vertical: 10, horizontal: 4),
             padding: const EdgeInsets.symmetric(horizontal: 10),
