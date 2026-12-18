@@ -275,7 +275,7 @@ class _CutVexStudioScreenState extends State<CutVexStudioScreen> {
     _redoStack.clear();
   }
 
-  bool _isUserScrollingTimeline = false;
+ 
   static const double _pxPerSec = 54.0;
 
   double get _totalTimelineSeconds =>
@@ -582,40 +582,12 @@ class _CutVexStudioScreenState extends State<CutVexStudioScreen> {
     }
   }
 
-  void _onVideoTick() {
-    final vc = _videoController;
-    if (vc == null || !vc.value.isInitialized || !mounted) return;
 
-    final posSec = vc.value.position.inMilliseconds / 1000.0;
-    final currentClip = _clips[_selectedClipIndex];
+   Future<void> _importVideosFromGallery() async {
+    final picker = ImagePicker();
+    final pickedFiles = await picker.pickMultipleMedia();
+    if (pickedFiles.isEmpty) return;
 
-    if (vc.value.isPlaying && posSec >= currentClip.duration - 0.08) {
-      if (_selectedClipIndex < _clips.length - 1) {
-        _loadClipPreview(_selectedClipIndex + 1, autoPlay: true);
-        return;
-      } else {
-        vc.pause();
-        vc.seekTo(Duration.zero);
-        _pipVideoController?.pause();
-        _pipVideoController?.seekTo(Duration.zero);
-      }
-    }
-
-    final globalT = _globalPlayheadSec;
-    _applyKeyframeInterpolation(globalT);
-
-    if (!_isUserScrollingTimeline && _timelineScrollController.hasClients) {
-      final targetOffset = globalT * 52.0;
-      _timelineScrollController.jumpTo(
-        targetOffset.clamp(
-            0.0, _timelineScrollController.position.maxScrollExtent),
-      );
-    }
-    setState(() {});
-  }
-
-  Future<void> _importVideosFromGallery() async {
-    if (pickedFiles == null || pickedFiles.isEmpty) return;
     _saveUndoSnapshot();
 
     for (final file in pickedFiles) {
