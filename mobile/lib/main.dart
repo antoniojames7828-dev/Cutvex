@@ -878,7 +878,7 @@ class _CutVexStudioScreenState extends State<CutVexStudioScreen> {
 
   void _openTransitionSheet(int clipIndex) {
     final clip = _clips[clipIndex];
-    final List> presets = [
+    final presets = >[
       {'id': 'none', 'label': 'None', 'icon': Icons.block},
       {'id': 'mix', 'label': 'Mix', 'icon': Icons.blur_on},
       {'id': 'black_fade', 'label': 'Black Fade', 'icon': Icons.brightness_2},
@@ -1192,9 +1192,7 @@ class _CutVexStudioScreenState extends State<CutVexStudioScreen> {
             savedToGallery = true;
           }
         }
-      } catch (_) {
-        // Cloud renderer offline or placeholder URL -> fallback to local save
-      }
+      } catch (_) {}
 
       if (!savedToGallery && _clips.isNotEmpty && _clips.first.isLocal) {
         progressNotifier.value = 0.9;
