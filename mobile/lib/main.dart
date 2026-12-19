@@ -878,7 +878,7 @@ class _CutVexStudioScreenState extends State<CutVexStudioScreen> {
 
   void _openTransitionSheet(int clipIndex) {
     final clip = _clips[clipIndex];
-    final presets = >[
+    final presets = [
       {'id': 'none', 'label': 'None', 'icon': Icons.block},
       {'id': 'mix', 'label': 'Mix', 'icon': Icons.blur_on},
       {'id': 'black_fade', 'label': 'Black Fade', 'icon': Icons.brightness_2},
