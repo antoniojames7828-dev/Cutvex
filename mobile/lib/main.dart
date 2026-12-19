@@ -211,9 +211,10 @@ class _CutVexStudioScreenState extends State<CutVexStudioScreen> {
   double _basePipRotation = 0.0;
   bool _pipSelected = true;
 
-  String _voiceoverUrl = '';
   bool _isBusy = false;
   bool _isUserScrollingTimeline = false;
+
+  static const double _pxPerSec = 54.0;
 
   @override
   void dispose() {
@@ -236,6 +237,12 @@ class _CutVexStudioScreenState extends State<CutVexStudioScreen> {
         backgroundColor: const Color(0xFF1E1E26),
       ),
     );
+  }
+
+  String _formatTimer(Duration d) {
+    final m = d.inMinutes.remainder(60).toString().padLeft(2, '0');
+    final s = d.inSeconds.remainder(60).toString().padLeft(2, '0');
+    return '$m:$s';
   }
 
   double get _canvasAspectValue {
@@ -270,13 +277,10 @@ class _CutVexStudioScreenState extends State<CutVexStudioScreen> {
     return prevSec + posSec;
   }
 
-   void _saveUndoSnapshot() {
+  void _saveUndoSnapshot() {
     _undoStack.add(_clips.map((c) => c.clone()).toList());
     _redoStack.clear();
   }
-
- 
-  static const double _pxPerSec = 54.0;
 
   double get _totalTimelineSeconds =>
       _clips.fold<double>(0.0, (sum, c) => sum + c.duration);
@@ -291,13 +295,16 @@ class _CutVexStudioScreenState extends State<CutVexStudioScreen> {
 
   void _onVideoTick() {
     final vc = _videoController;
-    if (vc == null || !vc.value.isInitialized || !mounted) return;
-    if (_isUserScrollingTimeline) return;
+    if (vc == null || !vc.value.isInitialized || !mounted || _clips.isEmpty) {
+      return;
+    }
 
     final posSec = vc.value.position.inMilliseconds / 1000.0;
     final currentClip = _clips[_selectedClipIndex];
+    final globalSec = _clipStartOffset(_selectedClipIndex) + posSec;
 
-    // Smoothly advance to the next clip when current clip reaches its end
+    _applyKeyframeInterpolation(globalSec);
+
     if (vc.value.isPlaying && posSec >= currentClip.duration - 0.06) {
       if (_selectedClipIndex < _clips.length - 1) {
         _loadClipPreview(_selectedClipIndex + 1, autoPlay: true);
@@ -305,6 +312,8 @@ class _CutVexStudioScreenState extends State<CutVexStudioScreen> {
       } else {
         vc.pause();
         vc.seekTo(Duration.zero);
+        _pipVideoController?.pause();
+        _pipVideoController?.seekTo(Duration.zero);
         if (_timelineScrollController.hasClients) {
           _timelineScrollController.jumpTo(0.0);
         }
@@ -313,21 +322,23 @@ class _CutVexStudioScreenState extends State<CutVexStudioScreen> {
       }
     }
 
-    // Drive timeline scroll smoothly from global playback time
-    if (vc.value.isPlaying && _timelineScrollController.hasClients) {
-      final globalSec = _clipStartOffset(_selectedClipIndex) + posSec;
+    if (!_isUserScrollingTimeline &&
+        vc.value.isPlaying &&
+        _timelineScrollController.hasClients) {
       final targetPx = (globalSec * _pxPerSec)
           .clamp(0.0, _timelineScrollController.position.maxScrollExtent);
       _timelineScrollController.jumpTo(targetPx);
     }
-    setState(() {});
+
+    if (!_isUserScrollingTimeline) {
+      setState(() {});
+    }
   }
 
   Future<void> _onUserScrubTimeline(double scrollPx) async {
     if (_clips.isEmpty) return;
     final globalSec = (scrollPx / _pxPerSec).clamp(0.0, _totalTimelineSeconds);
 
-    // Find which clip belongs at globalSec
     double cursor = 0.0;
     int targetIdx = 0;
     double localSec = 0.0;
@@ -341,6 +352,8 @@ class _CutVexStudioScreenState extends State<CutVexStudioScreen> {
       }
       cursor = end;
     }
+
+    _applyKeyframeInterpolation(globalSec);
 
     if (targetIdx != _selectedClipIndex) {
       await _loadClipPreview(targetIdx, autoPlay: false, initialSeekSec: localSec);
@@ -389,14 +402,20 @@ class _CutVexStudioScreenState extends State<CutVexStudioScreen> {
       _selectedClipIndex = index;
       _videoController = controller;
     });
-    if (autoPlay) await controller.play();
+    if (autoPlay) {
+      await controller.play();
+      await _pipVideoController?.play();
+    }
     await oldController?.dispose();
     if (clip.thumbnails.isEmpty) {
       _generateFilmstrip(clip);
     }
   }
 
-       ColorFilter _buildColorFilter(EditorClip clip) {
+  ColorFilter _buildColorFilter(EditorClip? clip) {
+    if (clip == null) {
+      return const ColorFilter.mode(Colors.transparent, BlendMode.dst);
+    }
     switch (clip.filter) {
       case 'Cinematic':
         return const ColorFilter.matrix([
@@ -438,7 +457,6 @@ class _CutVexStudioScreenState extends State<CutVexStudioScreen> {
     }
   }
 
-
   Future<void> _generateFilmstrip(EditorClip clip) async {
     if (!clip.isLocal) return;
     final frameCount = clip.duration.round().clamp(3, 8);
@@ -464,12 +482,14 @@ class _CutVexStudioScreenState extends State<CutVexStudioScreen> {
     final frameCount = pip.duration.round().clamp(3, 8);
     pip.thumbnails = List<Uint8List?>.filled(frameCount, null);
     if (!pip.isVideo) {
-      final bytes = await File(pip.path).readAsBytes();
-      if (mounted) {
-        setState(() {
-          pip.thumbnails = List<Uint8List?>.filled(frameCount, bytes);
-        });
-      }
+      try {
+        final bytes = await File(pip.path).readAsBytes();
+        if (mounted) {
+          setState(() {
+            pip.thumbnails = List<Uint8List?>.filled(frameCount, bytes);
+          });
+        }
+      } catch (_) {}
       return;
     }
     final plugin = FcNativeVideoThumbnail();
@@ -582,17 +602,15 @@ class _CutVexStudioScreenState extends State<CutVexStudioScreen> {
     }
   }
 
-
-    Future<void> _importVideosFromGallery() async {
+  Future<void> _importVideosFromGallery() async {
     final List<File>? pickedFiles = await showModalBottomSheet<List<File>>(
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
-           builder: (_) => const _CapCutMediaGallerySheet(
+      builder: (_) => const _CapCutMediaGallerySheet(
         initialType: RequestType.video,
         allowMultiple: true,
       ),
-
     );
     if (pickedFiles == null || pickedFiles.isEmpty) return;
 
@@ -715,7 +733,7 @@ class _CutVexStudioScreenState extends State<CutVexStudioScreen> {
     showModalBottomSheet(
       context: context,
       backgroundColor: const Color(0xFF16161B),
-           shape: const RoundedRectangleBorder(
+      shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
       ),
       builder: (ctx) => Padding(
@@ -860,7 +878,7 @@ class _CutVexStudioScreenState extends State<CutVexStudioScreen> {
 
   void _openTransitionSheet(int clipIndex) {
     final clip = _clips[clipIndex];
-    final List<Map<String, dynamic>> presets = [
+    final List> presets = [
       {'id': 'none', 'label': 'None', 'icon': Icons.block},
       {'id': 'mix', 'label': 'Mix', 'icon': Icons.blur_on},
       {'id': 'black_fade', 'label': 'Black Fade', 'icon': Icons.brightness_2},
@@ -969,7 +987,7 @@ class _CutVexStudioScreenState extends State<CutVexStudioScreen> {
                         },
                       ),
                     ),
-                                        Text(
+                    Text(
                       '${clip.transitionDuration.toStringAsFixed(1)}s',
                       style: const TextStyle(
                         color: Color(0xFF00E5FF),
@@ -1131,11 +1149,11 @@ class _CutVexStudioScreenState extends State<CutVexStudioScreen> {
       }).toList();
 
       progressNotifier.value = 0.45;
-            bool savedToGallery = false;
+      bool savedToGallery = false;
       try {
         final res = await http
             .post(
-              Uri.parse('$_backendUrl/render'),
+              Uri.parse('$apiBaseUrl/render'),
               headers: {'Content-Type': 'application/json'},
               body: jsonEncode({
                 'resolution': _exportResolution,
@@ -1146,7 +1164,7 @@ class _CutVexStudioScreenState extends State<CutVexStudioScreen> {
                 'pip': _pipOverlay == null
                     ? null
                     : {
-                        'path': _pipOverlay!.sourcePath,
+                        'path': _pipOverlay!.path,
                         'x': _pipOverlay!.normX,
                         'y': _pipOverlay!.normY,
                         'scale': _pipOverlay!.scale,
@@ -1191,14 +1209,11 @@ class _CutVexStudioScreenState extends State<CutVexStudioScreen> {
             ? 'Saved ${_exportResolution.toUpperCase()} video to Gallery!'
             : 'No local video available to save.',
       );
-
-      progressNotifier.value = 1.0;
-      if (mounted) Navigator.pop(context);
-      _showSnack('Saved ${_exportResolution.toUpperCase()} video to Gallery!');
     } catch (e) {
       if (mounted) Navigator.pop(context);
       _showSnack('Export error: $e');
     } finally {
+      progressNotifier.dispose();
       if (mounted) setState(() => _isBusy = false);
     }
   }
@@ -1241,16 +1256,16 @@ class _CutVexStudioScreenState extends State<CutVexStudioScreen> {
                       },
                       child: Column(
                         children: [
-                                              CircleAvatar(
-                         radius: 24,
-                         backgroundColor: active
-                             ? const Color(0xFF00E5FF)
-                             : const Color(0xFF262630),
-                         child: Icon(Icons.auto_fix_high,
-                             color: active ? Colors.black : Colors.white),
-                       ),
-                       const SizedBox(height: 6),
-                                            Text(
+                          CircleAvatar(
+                            radius: 24,
+                            backgroundColor: active
+                                ? const Color(0xFF00E5FF)
+                                : const Color(0xFF262630),
+                            child: Icon(Icons.auto_fix_high,
+                                color: active ? Colors.black : Colors.white),
+                          ),
+                          const SizedBox(height: 6),
+                          Text(
                             f,
                             style: TextStyle(
                               fontSize: 12,
@@ -1258,7 +1273,7 @@ class _CutVexStudioScreenState extends State<CutVexStudioScreen> {
                                   ? const Color(0xFF00E5FF)
                                   : Colors.white70,
                             ),
-                                               ),
+                          ),
                         ],
                       ),
                     );
@@ -1288,7 +1303,6 @@ class _CutVexStudioScreenState extends State<CutVexStudioScreen> {
                   setState(() {});
                 },
               ),
-              
             ],
           ),
         ),
@@ -1344,11 +1358,12 @@ class _CutVexStudioScreenState extends State<CutVexStudioScreen> {
           ],
         ),
       ),
-      );
+    );
   }
+
   void _undo() {
     if (_undoStack.isEmpty) return;
-    _redoStack.add(List<EditorClip>.from(_clips));
+    _redoStack.add(_clips.map((c) => c.clone()).toList());
     setState(() {
       _clips
         ..clear()
@@ -1362,7 +1377,7 @@ class _CutVexStudioScreenState extends State<CutVexStudioScreen> {
 
   void _redo() {
     if (_redoStack.isEmpty) return;
-    _undoStack.add(List<EditorClip>.from(_clips));
+    _undoStack.add(_clips.map((c) => c.clone()).toList());
     setState(() {
       _clips
         ..clear()
@@ -1428,9 +1443,7 @@ class _CutVexStudioScreenState extends State<CutVexStudioScreen> {
     );
   }
 
-  void _openCaptionsSheet() {
-    _openTextOverlaySheet();
-  }
+  void _openCaptionsSheet() => _openTextOverlaySheet();
 
   @override
   Widget build(BuildContext context) {
@@ -1442,41 +1455,35 @@ class _CutVexStudioScreenState extends State<CutVexStudioScreen> {
     final totalSec = _totalTimelineSeconds;
     final currentPos =
         Duration(milliseconds: (_globalPlayheadSec * 1000).round());
-    final hasKf = _pipOverlay != null &&
-        _pipOverlay!.keyframes.any(
-          (k) => (k.timeSec - _globalPlayheadSec).abs() < 0.15,
-        );
-    String _formatTimer(Duration d) {
-      final m = d.inMinutes.remainder(60).toString().padLeft(2, '0');
-      final s = d.inSeconds.remainder(60).toString().padLeft(2, '0');
-      return '$m:$s';
-    }
-return Scaffold(
-    backgroundColor: const Color(0xFF0E0E12),
-    appBar: AppBar(
-      backgroundColor: const Color(0xFF14141A),
-      elevation: 0,
-      title: const Text(
-        'CutVex',
-        style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18),
-      ),
-      actions: [
-        GestureDetector(
-         onTap: _openExportModal,
-          child: Container(
-            margin: const EdgeInsets.symmetric(vertical: 10, horizontal: 4),
-            padding: const EdgeInsets.symmetric(horizontal: 10),
-            decoration: BoxDecoration(
-              color: const Color(0xFF22222A),
-              borderRadius: BorderRadius.circular(8),
-            ),
-            alignment: Alignment.center,
-            child: Row(
+    final hasKf = _hasKeyframeNearPlayhead;
 
+    return Scaffold(
+      backgroundColor: const Color(0xFF0E0E12),
+      appBar: AppBar(
+        backgroundColor: const Color(0xFF14141A),
+        elevation: 0,
+        title: const Text(
+          'CutVex',
+          style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18),
+        ),
+        actions: [
+          GestureDetector(
+            onTap: _openExportModal,
+            child: Container(
+              margin: const EdgeInsets.symmetric(vertical: 10, horizontal: 4),
+              padding: const EdgeInsets.symmetric(horizontal: 10),
+              decoration: BoxDecoration(
+                color: const Color(0xFF22222A),
+                borderRadius: BorderRadius.circular(8),
+              ),
+              alignment: Alignment.center,
+              child: Row(
                 children: [
-                  Text(_exportResolution.toUpperCase(),
-                      style: const TextStyle(
-                          fontSize: 12, fontWeight: FontWeight.bold)),
+                  Text(
+                    _exportResolution.toUpperCase(),
+                    style: const TextStyle(
+                        fontSize: 12, fontWeight: FontWeight.bold),
+                  ),
                   const Icon(Icons.keyboard_arrow_down, size: 16),
                 ],
               ),
@@ -1526,9 +1533,10 @@ return Scaffold(
                           fit: StackFit.expand,
                           children: [
                             if (_videoController != null &&
-                                _videoController!.value.isInitialized)
+                                _videoController!.value.isInitialized &&
+                                activeClip != null)
                               ColorFiltered(
-                                colorFilter: _buildColorFilter(activeClip!),
+                                colorFilter: _buildColorFilter(activeClip),
                                 child: FittedBox(
                                   fit: BoxFit.cover,
                                   child: SizedBox(
@@ -1831,19 +1839,19 @@ return Scaffold(
                                     : Colors.white,
                               ),
                             ),
-                            right: -4,
-                            bottom: -4,
-                            child: Icon(
-                              hasKf ? Icons.remove : Icons.add,
-                              size: 11,
-                              color: const Color(0xFF00E5FF),
+                            Positioned(
+                              right: -4,
+                              bottom: -4,
+                              child: Icon(
+                                hasKf ? Icons.remove : Icons.add,
+                                size: 11,
+                                color: const Color(0xFF00E5FF),
+                              ),
                             ),
-                          ),
-                        ],
+                          ],
+                        ),
                       ),
                     ),
-                  ),
-
                     const SizedBox(width: 4),
                     IconButton(
                       icon: Icon(Icons.undo,
@@ -1866,144 +1874,144 @@ return Scaffold(
               ],
             ),
           ),
-                    Container(
-              color: const Color(0xFF111116),
-              padding: const EdgeInsets.symmetric(vertical: 6),
-              child: Stack(
-                alignment: Alignment.center,
-                children: [
-                  NotificationListener<ScrollNotification>(
-                    onNotification: (notification) {
-                      if (notification is ScrollStartNotification &&
-                          notification.dragDetails != null) {
-                        _isUserScrollingTimeline = true;
-                      } else if (notification is ScrollEndNotification) {
-                        _isUserScrollingTimeline = false;
-                      }
-                      return false;
-                    },
-                    child: SingleChildScrollView(
-                      controller: _timelineScrollController,
-                      scrollDirection: Axis.horizontal,
-                      padding: EdgeInsets.symmetric(
-                        horizontal: MediaQuery.of(context).size.width / 2,
-                      ),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          SizedBox(
-                            height: 54,
-                            child: _buildMainClipTrack(),
-                          ),
-                          if (_pipOverlay != null)
-                            _buildPipOverlayTrack(_pipOverlay!),
-                          GestureDetector(
-                            onTap: () =>
-                                _showSnack('Audio track synced with timeline'),
-                            child: Container(
-                              width: math.max(
-                                240.0,
-                                (_clips.isEmpty ? 5.0 : totalSec) * 52.0,
-                              ),
-                              height: 28,
-                              padding:
-                                  const EdgeInsets.symmetric(horizontal: 10),
-                                                    SizedBox(
-                            height: 20,
+          Container(
+            color: const Color(0xFF111116),
+            padding: const EdgeInsets.symmetric(vertical: 6),
+            child: Stack(
+              alignment: Alignment.center,
+              children: [
+                NotificationListener<ScrollNotification>(
+                  onNotification: (notification) {
+                    if (notification is ScrollStartNotification &&
+                        notification.dragDetails != null) {
+                      _isUserScrollingTimeline = true;
+                    } else if (notification is ScrollUpdateNotification &&
+                        notification.dragDetails != null) {
+                      _onUserScrubTimeline(notification.metrics.pixels);
+                    } else if (notification is ScrollEndNotification) {
+                      _isUserScrollingTimeline = false;
+                    }
+                    return false;
+                  },
+                  child: SingleChildScrollView(
+                    controller: _timelineScrollController,
+                    scrollDirection: Axis.horizontal,
+                    padding: EdgeInsets.symmetric(
+                      horizontal: MediaQuery.of(context).size.width / 2,
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        SizedBox(
+                          height: 54,
+                          child: _buildMainClipTrack(),
+                        ),
+                        if (_pipOverlay != null)
+                          _buildPipOverlayTrack(_pipOverlay!),
+                        GestureDetector(
+                          onTap: () =>
+                              _showSnack('Audio track synced with timeline'),
+                          child: Container(
                             width: math.max(
                               240.0,
-                                                           decoration: const BoxDecoration(
-                                color: Color(0xFF16212E),
-                                border: Border(
-                                  top: BorderSide(
-                                    color: Color(0x3300E5FF),
-                                    width: 0.5,
-                                  ),
+                              (_clips.isEmpty ? 5.0 : totalSec) * _pxPerSec,
+                            ),
+                            height: 28,
+                            padding: const EdgeInsets.symmetric(horizontal: 10),
+                            decoration: const BoxDecoration(
+                              color: Color(0xFF16212E),
+                              border: Border(
+                                top: BorderSide(
+                                  color: Color(0x3300E5FF),
+                                  width: 0.5,
                                 ),
                               ),
-                              child: const Row(
-                                children: [
-                                  Icon(
-                                    Icons.music_note,
-                                    size: 14,
+                            ),
+                            child: const Row(
+                              children: [
+                                Icon(
+                                  Icons.music_note,
+                                  size: 14,
+                                  color: Color(0xFF00E5FF),
+                                ),
+                                SizedBox(width: 6),
+                                Text(
+                                  '+ Add audio',
+                                  style: TextStyle(
                                     color: Color(0xFF00E5FF),
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w600,
                                   ),
-                                  SizedBox(width: 6),
-                                  Text(
-                                    '+ Add audio',
-                                    style: TextStyle(
-                                      color: Color(0xFF00E5FF),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                        GestureDetector(
+                          onTap: _openTextOverlaySheet,
+                          child: Container(
+                            width: math.max(
+                              240.0,
+                              (_clips.isEmpty ? 5.0 : totalSec) * _pxPerSec,
+                            ),
+                            height: 28,
+                            padding: const EdgeInsets.symmetric(horizontal: 10),
+                            decoration: const BoxDecoration(
+                              color: Color(0xFF282014),
+                              border: Border(
+                                top: BorderSide(
+                                  color: Color(0x44FFC107),
+                                  width: 0.5,
+                                ),
+                              ),
+                            ),
+                            child: Row(
+                              children: [
+                                const Text(
+                                  'T',
+                                  style: TextStyle(
+                                    color: Colors.amber,
+                                    fontWeight: FontWeight.bold,
+                                    fontSize: 13,
+                                  ),
+                                ),
+                                const SizedBox(width: 8),
+                                Expanded(
+                                  child: Text(
+                                    _overlayText.isEmpty
+                                        ? '+ Add text / Voice Captions'
+                                        : _overlayText,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(
+                                      color: Colors.amber,
                                       fontSize: 11,
                                       fontWeight: FontWeight.w600,
                                     ),
                                   ),
-                                ],
-                              ),
-                            ),
-                          ),
-                                240.0,
-                                (_clips.isEmpty ? 5.0 : totalSec) * 52.0,
-                              ),
-                              height: 28,
-                              padding:
-                                  const EdgeInsets.symmetric(horizontal: 10),
-                              decoration: const BoxDecoration(
-                                color: Color(0xFF282014),
-                                border: Border(
-                                  top: BorderSide(
-                                    color: Color(0x44FFC107),
-                                    width: 0.5,
-                                  ),
                                 ),
-                              ),
-                              child: Row(
-                                children: [
-                                  const Text(
-                                    'T',
-                                    style: TextStyle(
-                                      color: Colors.amber,
-                                      fontWeight: FontWeight.bold,
-                                      fontSize: 13,
-                                    ),
-                                  ),
-                                  const SizedBox(width: 8),
-                                  Expanded(
-                                    child: Text(
-                                      _overlayText.isEmpty
-                                          ? '+ Add text / Voice Captions'
-                                          : _overlayText,
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: const TextStyle(
-                                        color: Colors.amber,
-                                        fontSize: 11,
-                                        fontWeight: FontWeight.w600,
-                                      ),
-                                    ),
-                                  ),
-                                ],
-                              ),
+                              ],
                             ),
                           ),
-                        ],
-                      ),
+                        ),
+                      ],
                     ),
                   ),
-                  IgnorePointer(
-                    child: Container(
-                      width: 2.5,
-                      height: _pipOverlay != null ? 148 : 114,
-                      decoration: BoxDecoration(
-                        color: Colors.white,
-                        borderRadius: BorderRadius.circular(2),
-                      ),
+                ),
+                IgnorePointer(
+                  child: Container(
+                    width: 2.5,
+                    height: _pipOverlay != null ? 148 : 114,
+                    decoration: BoxDecoration(
+                      color: Colors.white,
+                      borderRadius: BorderRadius.circular(2),
                     ),
                   ),
-                ],
-              ),
+                ),
+              ],
             ),
-
+          ),
           Container(
             height: 66,
             color: const Color(0xFF0A0A0E),
@@ -2052,7 +2060,7 @@ return Scaffold(
     for (int index = 0; index < _clips.length; index++) {
       final clip = _clips[index];
       final isSelected = index == _selectedClipIndex && !_pipSelected;
-      final clipWidth = (clip.duration * 52.0).clamp(56.0, 1800.0);
+      final clipWidth = (clip.duration * _pxPerSec).clamp(56.0, 1800.0);
 
       clipBoxes.add(
         GestureDetector(
@@ -2171,7 +2179,7 @@ return Scaffold(
   }
 
   Widget _buildPipOverlayTrack(PipOverlayItem pip) {
-    final trackWidth = (pip.duration * 52.0).clamp(64.0, 1800.0);
+    final trackWidth = (pip.duration * _pxPerSec).clamp(64.0, 1800.0);
     return GestureDetector(
       onTap: () => setState(() => _pipSelected = true),
       child: Container(
@@ -2280,7 +2288,7 @@ class _CapCutMediaGallerySheetState extends State<_CapCutMediaGallerySheet> {
     setState(() => _loading = true);
     final ps = await PhotoManager.requestPermissionExtend();
     if (!ps.isAuth && !ps.hasAccess) {
-      setState(() => _loading = false);
+      if (mounted) setState(() => _loading = false);
       return;
     }
     final albums = await PhotoManager.getAssetPathList(
@@ -2289,11 +2297,13 @@ class _CapCutMediaGallerySheetState extends State<_CapCutMediaGallerySheet> {
     );
     if (albums.isNotEmpty) {
       final media = await albums.first.getAssetListPaged(page: 0, size: 90);
-      setState(() {
-        _assets = media;
-        _loading = false;
-      });
-    } else {
+      if (mounted) {
+        setState(() {
+          _assets = media;
+          _loading = false;
+        });
+      }
+    } else if (mounted) {
       setState(() => _loading = false);
     }
   }
@@ -2494,7 +2504,7 @@ class _CapCutMediaGallerySheetState extends State<_CapCutMediaGallerySheet> {
     return GestureDetector(
       onTap: () {
         if (!active) {
-          _currentType = type;
+          setState(() => _currentType = type);
           _loadAssets();
         }
       },
