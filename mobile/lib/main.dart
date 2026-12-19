@@ -188,10 +188,13 @@ class CutVexStudioScreen extends StatefulWidget {
 }
 
 class _CutVexStudioScreenState extends State<CutVexStudioScreen> {
+  // Replace with your real deployed backend URL.
   final String apiBaseUrl = 'https://onrender.com';
+
   final TextEditingController _aiPromptController = TextEditingController();
   final TextEditingController _overlayTextController = TextEditingController();
   final ScrollController _timelineScrollController = ScrollController();
+  final ValueNotifier<double> _playheadSec = ValueNotifier<double>(0.0);
 
   VideoPlayerController? _videoController;
   VideoPlayerController? _pipVideoController;
@@ -223,6 +226,7 @@ class _CutVexStudioScreenState extends State<CutVexStudioScreen> {
     _aiPromptController.dispose();
     _overlayTextController.dispose();
     _timelineScrollController.dispose();
+    _playheadSec.dispose();
     super.dispose();
   }
 
@@ -232,7 +236,7 @@ class _CutVexStudioScreenState extends State<CutVexStudioScreen> {
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text(msg),
-        duration: const Duration(milliseconds: 1600),
+        duration: const Duration(milliseconds: 2200),
         behavior: SnackBarBehavior.floating,
         backgroundColor: const Color(0xFF1E1E26),
       ),
@@ -303,6 +307,7 @@ class _CutVexStudioScreenState extends State<CutVexStudioScreen> {
     final currentClip = _clips[_selectedClipIndex];
     final globalSec = _clipStartOffset(_selectedClipIndex) + posSec;
 
+    _playheadSec.value = globalSec;
     _applyKeyframeInterpolation(globalSec);
 
     if (vc.value.isPlaying && posSec >= currentClip.duration - 0.06) {
@@ -314,6 +319,7 @@ class _CutVexStudioScreenState extends State<CutVexStudioScreen> {
         vc.seekTo(Duration.zero);
         _pipVideoController?.pause();
         _pipVideoController?.seekTo(Duration.zero);
+        _playheadSec.value = 0.0;
         if (_timelineScrollController.hasClients) {
           _timelineScrollController.jumpTo(0.0);
         }
@@ -328,10 +334,6 @@ class _CutVexStudioScreenState extends State<CutVexStudioScreen> {
       final targetPx = (globalSec * _pxPerSec)
           .clamp(0.0, _timelineScrollController.position.maxScrollExtent);
       _timelineScrollController.jumpTo(targetPx);
-    }
-
-    if (!_isUserScrollingTimeline) {
-      setState(() {});
     }
   }
 
@@ -353,6 +355,7 @@ class _CutVexStudioScreenState extends State<CutVexStudioScreen> {
       cursor = end;
     }
 
+    _playheadSec.value = globalSec;
     _applyKeyframeInterpolation(globalSec);
 
     if (targetIdx != _selectedClipIndex) {
@@ -360,7 +363,6 @@ class _CutVexStudioScreenState extends State<CutVexStudioScreen> {
     } else if (_videoController != null && _videoController!.value.isInitialized) {
       await _videoController!
           .seekTo(Duration(milliseconds: (localSec * 1000).toInt()));
-      setState(() {});
     }
   }
 
@@ -402,6 +404,8 @@ class _CutVexStudioScreenState extends State<CutVexStudioScreen> {
       _selectedClipIndex = index;
       _videoController = controller;
     });
+    _playheadSec.value = _clipStartOffset(index) + initialSeekSec;
+
     if (autoPlay) {
       await controller.play();
       await _pipVideoController?.play();
@@ -1128,7 +1132,7 @@ class _CutVexStudioScreenState extends State<CutVexStudioScreen> {
                   ),
                   const SizedBox(height: 8),
                   const Text(
-                    'Rendering zero-gap timeline with FFmpeg...',
+                    'Sending timeline to /render backend...',
                     textAlign: TextAlign.center,
                     style: TextStyle(color: Colors.white60, fontSize: 13),
                   ),
@@ -1148,68 +1152,62 @@ class _CutVexStudioScreenState extends State<CutVexStudioScreen> {
         return item;
       }).toList();
 
-      progressNotifier.value = 0.45;
-      bool savedToGallery = false;
-      try {
-        final res = await http
-            .post(
-              Uri.parse('$apiBaseUrl/render'),
-              headers: {'Content-Type': 'application/json'},
-              body: jsonEncode({
-                'resolution': _exportResolution,
-                'fps': _exportFps,
-                'aspect_ratio': _aspectRatio,
-                'clips': timelineJson,
-                'overlay_text': _overlayText,
-                'pip': _pipOverlay == null
-                    ? null
-                    : {
-                        'path': _pipOverlay!.path,
-                        'x': _pipOverlay!.normX,
-                        'y': _pipOverlay!.normY,
-                        'scale': _pipOverlay!.scale,
-                        'rotation': _pipOverlay!.rotation,
-                        'keyframes': _pipOverlay!.keyframes
-                            .map((k) => k.toJson())
-                            .toList(),
-                      },
-              }),
-            )
-            .timeout(const Duration(seconds: 20));
+      progressNotifier.value = 0.4;
+      final res = await http
+          .post(
+            Uri.parse('$apiBaseUrl/render'),
+            headers: {'Content-Type': 'application/json'},
+            body: jsonEncode({
+              'resolution': _exportResolution,
+              'fps': _exportFps,
+              'aspect_ratio': _aspectRatio,
+              'clips': timelineJson,
+              'overlay_text': _overlayText,
+              'pip': _pipOverlay == null
+                  ? null
+                  : {
+                      'path': _pipOverlay!.path,
+                      'x': _pipOverlay!.normX,
+                      'y': _pipOverlay!.normY,
+                      'scale': _pipOverlay!.scale,
+                      'rotation': _pipOverlay!.rotation,
+                      'keyframes': _pipOverlay!.keyframes
+                          .map((k) => k.toJson())
+                          .toList(),
+                    },
+            }),
+          )
+          .timeout(const Duration(seconds: 60));
 
-        progressNotifier.value = 0.85;
-        if (res.statusCode == 200) {
-          final data = jsonDecode(res.body);
-          final outputUrl = data['output_url'];
-          if (outputUrl != null && outputUrl.toString().isNotEmpty) {
-            final videoBytes = (await http.get(Uri.parse(outputUrl))).bodyBytes;
-            final dir = await getTemporaryDirectory();
-            final outFile = File(
-              '${dir.path}/cutvex_${DateTime.now().millisecondsSinceEpoch}.mp4',
-            );
-            await outFile.writeAsBytes(videoBytes);
-            await Gal.putVideo(outFile.path);
-            savedToGallery = true;
-          }
-        }
-      } catch (_) {}
-
-      if (!savedToGallery && _clips.isNotEmpty && _clips.first.isLocal) {
-        progressNotifier.value = 0.9;
-        await Gal.putVideo(_clips.first.sourcePath);
-        savedToGallery = true;
+      progressNotifier.value = 0.8;
+      if (res.statusCode != 200) {
+        if (mounted) Navigator.pop(context);
+        _showSnack('Render server returned HTTP ${res.statusCode}.');
+        return;
       }
+
+      final data = jsonDecode(res.body) as Map<String, dynamic>;
+      final outputUrl = data['output_url']?.toString() ?? '';
+      if (outputUrl.isEmpty) {
+        if (mounted) Navigator.pop(context);
+        _showSnack('Render server returned no output_url.');
+        return;
+      }
+
+      final videoBytes = (await http.get(Uri.parse(outputUrl))).bodyBytes;
+      final dir = await getTemporaryDirectory();
+      final outFile = File(
+        '${dir.path}/cutvex_${DateTime.now().millisecondsSinceEpoch}.mp4',
+      );
+      await outFile.writeAsBytes(videoBytes);
+      await Gal.putVideo(outFile.path);
 
       progressNotifier.value = 1.0;
       if (mounted) Navigator.pop(context);
-      _showSnack(
-        savedToGallery
-            ? 'Saved ${_exportResolution.toUpperCase()} video to Gallery!'
-            : 'No local video available to save.',
-      );
+      _showSnack('Saved ${_exportResolution.toUpperCase()} edited video to Gallery!');
     } catch (e) {
       if (mounted) Navigator.pop(context);
-      _showSnack('Export error: $e');
+      _showSnack('Export failed (no rendered file saved): $e');
     } finally {
       progressNotifier.dispose();
       if (mounted) setState(() => _isBusy = false);
@@ -1449,10 +1447,7 @@ class _CutVexStudioScreenState extends State<CutVexStudioScreen> {
         _clips.isNotEmpty && _selectedClipIndex < _clips.length
             ? _clips[_selectedClipIndex]
             : null;
-
     final totalSec = _totalTimelineSeconds;
-    final currentPos =
-        Duration(milliseconds: (_globalPlayheadSec * 1000).round());
     final hasKf = _hasKeyframeNearPlayhead;
 
     return Scaffold(
@@ -1515,10 +1510,6 @@ class _CutVexStudioScreenState extends State<CutVexStudioScreen> {
                     builder: (context, constraints) {
                       final canvasSize = constraints.biggest;
                       final pip = _pipOverlay;
-                      final double pipW =
-                          pip != null ? canvasSize.width * pip.scale : 0;
-                      final double pipH =
-                          pip != null ? pipW / pip.aspectRatio : 0;
 
                       return Container(
                         decoration: BoxDecoration(
@@ -1585,166 +1576,178 @@ class _CutVexStudioScreenState extends State<CutVexStudioScreen> {
                                 ],
                               ),
                             if (pip != null)
-                              Positioned(
-                                left: (pip.normX * canvasSize.width) -
-                                    (pipW / 2),
-                                top: (pip.normY * canvasSize.height) -
-                                    (pipH / 2),
-                                child: GestureDetector(
-                                  onTap: () =>
-                                      setState(() => _pipSelected = true),
-                                  onScaleStart: (_) {
-                                    setState(() => _pipSelected = true);
-                                    _basePipScale = pip.scale;
-                                    _basePipRotation = pip.rotation;
-                                  },
-                                  onScaleUpdate: (details) {
-                                    setState(() {
-                                      pip.normX = (pip.normX +
-                                              details.focalPointDelta.dx /
-                                                  canvasSize.width)
-                                          .clamp(0.05, 0.95);
-                                      pip.normY = (pip.normY +
-                                              details.focalPointDelta.dy /
-                                                  canvasSize.height)
-                                          .clamp(0.05, 0.95);
-                                      pip.scale =
-                                          (_basePipScale * details.scale)
-                                              .clamp(0.18, 0.95);
-                                      pip.rotation =
-                                          _basePipRotation + details.rotation;
-                                    });
-                                  },
-                                  child: Transform.rotate(
-                                    angle: pip.rotation,
-                                    child: Stack(
-                                      clipBehavior: Clip.none,
-                                      children: [
-                                        Container(
-                                          width: pipW,
-                                          height: pipH,
-                                          decoration: BoxDecoration(
-                                            color: Colors.black,
-                                            borderRadius:
-                                                BorderRadius.circular(4),
-                                            border: _pipSelected
-                                                ? Border.all(
-                                                    color: Colors.white,
-                                                    width: 1.8)
-                                                : null,
-                                          ),
-                                          clipBehavior: Clip.antiAlias,
-                                          child: pip.isVideo
-                                              ? (_pipVideoController != null &&
-                                                      _pipVideoController!
-                                                          .value.isInitialized
-                                                  ? FittedBox(
+                              ValueListenableBuilder<double>(
+                                valueListenable: _playheadSec,
+                                builder: (_, __, ___) {
+                                  final pipW = canvasSize.width * pip.scale;
+                                  final pipH = pipW / pip.aspectRatio;
+                                  return Positioned(
+                                    left: (pip.normX * canvasSize.width) -
+                                        (pipW / 2),
+                                    top: (pip.normY * canvasSize.height) -
+                                        (pipH / 2),
+                                    child: GestureDetector(
+                                      onTap: () =>
+                                          setState(() => _pipSelected = true),
+                                      onScaleStart: (_) {
+                                        setState(() => _pipSelected = true);
+                                        _basePipScale = pip.scale;
+                                        _basePipRotation = pip.rotation;
+                                      },
+                                      onScaleUpdate: (details) {
+                                        setState(() {
+                                          pip.normX = (pip.normX +
+                                                  details.focalPointDelta.dx /
+                                                      canvasSize.width)
+                                              .clamp(0.05, 0.95);
+                                          pip.normY = (pip.normY +
+                                                  details.focalPointDelta.dy /
+                                                      canvasSize.height)
+                                              .clamp(0.05, 0.95);
+                                          pip.scale =
+                                              (_basePipScale * details.scale)
+                                                  .clamp(0.18, 0.95);
+                                          pip.rotation = _basePipRotation +
+                                              details.rotation;
+                                        });
+                                      },
+                                      child: Transform.rotate(
+                                        angle: pip.rotation,
+                                        child: Stack(
+                                          clipBehavior: Clip.none,
+                                          children: [
+                                            Container(
+                                              width: pipW,
+                                              height: pipH,
+                                              decoration: BoxDecoration(
+                                                color: Colors.black,
+                                                borderRadius:
+                                                    BorderRadius.circular(4),
+                                                border: _pipSelected
+                                                    ? Border.all(
+                                                        color: Colors.white,
+                                                        width: 1.8)
+                                                    : null,
+                                              ),
+                                              clipBehavior: Clip.antiAlias,
+                                              child: pip.isVideo
+                                                  ? (_pipVideoController !=
+                                                              null &&
+                                                          _pipVideoController!
+                                                              .value
+                                                              .isInitialized
+                                                      ? FittedBox(
+                                                          fit: BoxFit.cover,
+                                                          child: SizedBox(
+                                                            width:
+                                                                _pipVideoController!
+                                                                    .value
+                                                                    .size
+                                                                    .width,
+                                                            height:
+                                                                _pipVideoController!
+                                                                    .value
+                                                                    .size
+                                                                    .height,
+                                                            child: VideoPlayer(
+                                                                _pipVideoController!),
+                                                          ),
+                                                        )
+                                                      : const Center(
+                                                          child:
+                                                              CircularProgressIndicator(
+                                                                  strokeWidth:
+                                                                      2)))
+                                                  : Image.file(
+                                                      File(pip.path),
                                                       fit: BoxFit.cover,
-                                                      child: SizedBox(
-                                                        width:
-                                                            _pipVideoController!
-                                                                .value
-                                                                .size
-                                                                .width,
-                                                        height:
-                                                            _pipVideoController!
-                                                                .value
-                                                                .size
-                                                                .height,
-                                                        child: VideoPlayer(
-                                                            _pipVideoController!),
-                                                      ),
-                                                    )
-                                                  : const Center(
-                                                      child:
-                                                          CircularProgressIndicator(
-                                                              strokeWidth: 2)))
-                                              : Image.file(
-                                                  File(pip.path),
-                                                  fit: BoxFit.cover,
+                                                    ),
+                                            ),
+                                            if (_pipSelected) ...[
+                                              Positioned(
+                                                top: -11,
+                                                left: -11,
+                                                child: GestureDetector(
+                                                  onTap: _removePipOverlay,
+                                                  child: Container(
+                                                    padding:
+                                                        const EdgeInsets.all(4),
+                                                    decoration: BoxDecoration(
+                                                      color: const Color(
+                                                          0xFF1A1A22),
+                                                      shape: BoxShape.circle,
+                                                      border: Border.all(
+                                                          color: Colors.white54,
+                                                          width: 1),
+                                                    ),
+                                                    child: const Icon(
+                                                        Icons.close,
+                                                        size: 13,
+                                                        color: Colors.white),
+                                                  ),
                                                 ),
+                                              ),
+                                              Positioned(
+                                                bottom: -11,
+                                                left: -11,
+                                                child: GestureDetector(
+                                                  onTap: _duplicatePipOverlay,
+                                                  child: Container(
+                                                    padding:
+                                                        const EdgeInsets.all(4),
+                                                    decoration: BoxDecoration(
+                                                      color: const Color(
+                                                          0xFF1A1A22),
+                                                      shape: BoxShape.circle,
+                                                      border: Border.all(
+                                                          color: Colors.white54,
+                                                          width: 1),
+                                                    ),
+                                                    child: const Icon(
+                                                        Icons.copy_rounded,
+                                                        size: 13,
+                                                        color: Colors.white),
+                                                  ),
+                                                ),
+                                              ),
+                                              Positioned(
+                                                bottom: -11,
+                                                right: -11,
+                                                child: GestureDetector(
+                                                  onPanUpdate: (d) {
+                                                    setState(() {
+                                                      pip.scale = (pip.scale +
+                                                              (d.delta.dx /
+                                                                  canvasSize
+                                                                      .width))
+                                                          .clamp(0.18, 0.95);
+                                                    });
+                                                  },
+                                                  child: Container(
+                                                    padding:
+                                                        const EdgeInsets.all(4),
+                                                    decoration: BoxDecoration(
+                                                      color: const Color(
+                                                          0xFF1A1A22),
+                                                      shape: BoxShape.circle,
+                                                      border: Border.all(
+                                                          color: Colors.white54,
+                                                          width: 1),
+                                                    ),
+                                                    child: const Icon(
+                                                        Icons.open_in_full,
+                                                        size: 13,
+                                                        color: Colors.white),
+                                                  ),
+                                                ),
+                                              ),
+                                            ],
+                                          ],
                                         ),
-                                        if (_pipSelected) ...[
-                                          Positioned(
-                                            top: -11,
-                                            left: -11,
-                                            child: GestureDetector(
-                                              onTap: _removePipOverlay,
-                                              child: Container(
-                                                padding:
-                                                    const EdgeInsets.all(4),
-                                                decoration: BoxDecoration(
-                                                  color:
-                                                      const Color(0xFF1A1A22),
-                                                  shape: BoxShape.circle,
-                                                  border: Border.all(
-                                                      color: Colors.white54,
-                                                      width: 1),
-                                                ),
-                                                child: const Icon(Icons.close,
-                                                    size: 13,
-                                                    color: Colors.white),
-                                              ),
-                                            ),
-                                          ),
-                                          Positioned(
-                                            bottom: -11,
-                                            left: -11,
-                                            child: GestureDetector(
-                                              onTap: _duplicatePipOverlay,
-                                              child: Container(
-                                                padding:
-                                                    const EdgeInsets.all(4),
-                                                decoration: BoxDecoration(
-                                                  color:
-                                                      const Color(0xFF1A1A22),
-                                                  shape: BoxShape.circle,
-                                                  border: Border.all(
-                                                      color: Colors.white54,
-                                                      width: 1),
-                                                ),
-                                                child: const Icon(
-                                                    Icons.copy_rounded,
-                                                    size: 13,
-                                                    color: Colors.white),
-                                              ),
-                                            ),
-                                          ),
-                                          Positioned(
-                                            bottom: -11,
-                                            right: -11,
-                                            child: GestureDetector(
-                                              onPanUpdate: (d) {
-                                                setState(() {
-                                                  pip.scale = (pip.scale +
-                                                          (d.delta.dx /
-                                                              canvasSize.width))
-                                                      .clamp(0.18, 0.95);
-                                                });
-                                              },
-                                              child: Container(
-                                                padding:
-                                                    const EdgeInsets.all(4),
-                                                decoration: BoxDecoration(
-                                                  color:
-                                                      const Color(0xFF1A1A22),
-                                                  shape: BoxShape.circle,
-                                                  border: Border.all(
-                                                      color: Colors.white54,
-                                                      width: 1),
-                                                ),
-                                                child: const Icon(
-                                                    Icons.open_in_full,
-                                                    size: 13,
-                                                    color: Colors.white),
-                                              ),
-                                            ),
-                                          ),
-                                        ],
-                                      ],
+                                      ),
                                     ),
-                                  ),
-                                ),
+                                  );
+                                },
                               ),
                             if (_overlayText.isNotEmpty)
                               Positioned(
@@ -1785,9 +1788,12 @@ class _CutVexStudioScreenState extends State<CutVexStudioScreen> {
             child: Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                Text(
-                  '${_formatTimer(currentPos)} / ${_formatTimer(Duration(milliseconds: (totalSec * 1000).toInt()))}',
-                  style: const TextStyle(color: Colors.white70, fontSize: 12),
+                ValueListenableBuilder<double>(
+                  valueListenable: _playheadSec,
+                  builder: (_, sec, __) => Text(
+                    '${_formatTimer(Duration(milliseconds: (sec * 1000).round()))} / ${_formatTimer(Duration(milliseconds: (totalSec * 1000).toInt()))}',
+                    style: const TextStyle(color: Colors.white70, fontSize: 12),
+                  ),
                 ),
                 IconButton(
                   icon: Icon(
