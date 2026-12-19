@@ -461,56 +461,66 @@ class _CutVexStudioScreenState extends State<CutVexStudioScreen> {
     }
   }
 
+   Future<Uint8List?> _extractVideoThumbBytes(
+    String videoPath, {
+    int width = 120,
+    int height = 120,
+    int quality = 60,
+  }) async {
+    try {
+      final dir = await getTemporaryDirectory();
+      final outPath =
+          '${dir.path}/thumb_${DateTime.now().microsecondsSinceEpoch}.jpg';
+      final plugin = FcNativeVideoThumbnail();
+      final ok = await plugin.getVideoThumbnail(
+        srcFile: videoPath,
+        destFile: outPath,
+        width: width,
+        height: height,
+        format: 'jpeg',
+        quality: quality,
+      );
+      if (ok && await File(outPath).exists()) {
+        return await File(outPath).readAsBytes();
+      }
+    } catch (_) {}
+    return null;
+  }
+
   Future<void> _generateFilmstrip(EditorClip clip) async {
     if (!clip.isLocal) return;
     final frameCount = clip.duration.round().clamp(3, 8);
     clip.thumbnails = List<Uint8List?>.filled(frameCount, null);
-    final plugin = FcNativeVideoThumbnail();
-
     for (int i = 0; i < frameCount; i++) {
-      try {
-        final bytes = await plugin.saveThumbnailToBytes(
-          srcFile: clip.sourcePath,
-          width: 110,
-          height: 110,
-          quality: 55,
-        );
-        if (bytes != null && mounted) {
-          setState(() => clip.thumbnails[i] = bytes);
-        }
-      } catch (_) {}
+      final bytes = await _extractVideoThumbBytes(
+        clip.sourcePath,
+        width: 120,
+        height: 120,
+        quality: 60,
+      );
+      if (bytes != null && mounted) {
+        setState(() => clip.thumbnails[i] = bytes);
+      }
     }
   }
 
   Future<void> _generatePipFilmstrip(PipOverlayItem pip) async {
-    final frameCount = pip.duration.round().clamp(3, 8);
+    if (!pip.isVideo) return;
+    const frameCount = 4;
     pip.thumbnails = List<Uint8List?>.filled(frameCount, null);
-    if (!pip.isVideo) {
-      try {
-        final bytes = await File(pip.path).readAsBytes();
-        if (mounted) {
-          setState(() {
-            pip.thumbnails = List<Uint8List?>.filled(frameCount, bytes);
-          });
-        }
-      } catch (_) {}
-      return;
-    }
-    final plugin = FcNativeVideoThumbnail();
     for (int i = 0; i < frameCount; i++) {
-      try {
-        final bytes = await plugin.saveThumbnailToBytes(
-          srcFile: pip.path,
-          width: 100,
-          height: 100,
-          quality: 55,
-        );
-        if (bytes != null && mounted) {
-          setState(() => pip.thumbnails[i] = bytes);
-        }
-      } catch (_) {}
+      final bytes = await _extractVideoThumbBytes(
+        pip.path,
+        width: 100,
+        height: 100,
+        quality: 55,
+      );
+      if (bytes != null && mounted) {
+        setState(() => pip.thumbnails[i] = bytes);
+      }
     }
   }
+
 
   void _applyKeyframeInterpolation(double t) {
     final pip = _pipOverlay;
