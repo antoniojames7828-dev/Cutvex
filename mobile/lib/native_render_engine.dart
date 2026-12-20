@@ -1,7 +1,10 @@
 import 'dart:io';
+import 'dart:typed_data';
 import 'package:ffmpeg_kit_flutter_new_min_gpl/ffmpeg_kit.dart';
+import 'package:ffmpeg_kit_flutter_new_min_gpl/ffprobe_kit.dart';
 import 'package:ffmpeg_kit_flutter_new_min_gpl/return_code.dart';
 import 'package:gal/gal.dart';
+import 'package:google_mlkit_selfie_segmentation/google_mlkit_selfie_segmentation.dart';
 import 'package:path_provider/path_provider.dart';
 
 class NativeRenderEngine {
@@ -25,7 +28,7 @@ class NativeRenderEngine {
     }
   }
 
-  /// Builds FFmpeg filter string for color presets, brightness, and contrast
+  /// Builds FFmpeg C++ filter string for color presets, brightness, and contrast
   static String buildColorFilter({
     required String filterName,
     required double brightness,
@@ -47,7 +50,42 @@ class NativeRenderEngine {
     }
   }
 
-  /// Exports clips locally on-device using C++ FFmpeg with zero cloud latency
+  /// Checks if a video file contains an audio stream so concat never fails
+  static Future<bool> _hasAudioStream(String filePath) async {
+    try {
+      final session = await FFprobeKit.getMediaInformation(filePath);
+      final info = session.getMediaInformation();
+      if (info == null) return false;
+      final streams = info.getStreams();
+      for (final stream in streams) {
+        if (stream.getType() == 'audio') return true;
+      }
+    } catch (_) {}
+    return false;
+  }
+
+  /// On-device Google ML Kit AI Subject Segmentation mask generator
+  static Future<Uint8List?> generateAiPersonMask(String imagePath) async {
+    final segmenter = SelfieSegmenter(
+      mode: SegmenterMode.single,
+      enableRawSizeMask: true,
+    );
+    try {
+      final inputImage = InputImage.fromFilePath(imagePath);
+      final mask = await segmenter.processImage(inputImage);
+      if (mask == null) return null;
+      // Convert confidence floats into alpha bytes (0 or 255)
+      final bytes = Uint8List(mask.confidences.length);
+      for (int i = 0; i < mask.confidences.length; i++) {
+        bytes[i] = mask.confidences[i] > 0.65 ? 255 : 0;
+      }
+      return bytes;
+    } finally {
+      await segmenter.close();
+    }
+  }
+
+  /// Full on-device C++ FFmpeg export pipeline (Video + Audio + PiP + Text)
   static Future<void> renderTimeline({
     required List<dynamic> clips,
     required String resolution,
@@ -55,6 +93,7 @@ class NativeRenderEngine {
     required int fps,
     required String overlayText,
     required dynamic pipOverlay,
+    String? customAudioPath,
     required double totalDurationSec,
     required void Function(double progress) onProgress,
     required void Function(String outputPath) onSuccess,
@@ -71,7 +110,7 @@ class NativeRenderEngine {
 
       final List<String> inputs = [];
       final List<String> filterChains = [];
-      final List<String> concatLabels = [];
+      final List<String> concatPairs = [];
 
       for (int i = 0; i < clips.length; i++) {
         final clip = clips[i];
@@ -83,24 +122,46 @@ class NativeRenderEngine {
           contrast: clip.contrast,
         );
 
-        final double trimStart =
-            (clip.toJson != null ? 0.0 : 0.0); // Uses trimStartSec if added
+        final double speed = (clip.speed as num).toDouble().clamp(0.25, 4.0);
+        final double dur = (clip.duration as num).toDouble();
+
+        // Video chain: trim, adjust speed, scale & crop to aspect ratio, apply color
         filterChains.add(
-          '[$i:v]trim=start=$trimStart:duration=${clip.duration.toStringAsFixed(3)},'
-          'setpts=(PTS-STARTPTS)/${clip.speed},'
+          '[$i:v]trim=start=0:duration=${dur.toStringAsFixed(3)},'
+          'setpts=(PTS-STARTPTS)/$speed,'
           'scale=$outW:$outH:force_original_aspect_ratio=increase,crop=$outW:$outH,'
           'fps=$fps,$colorFilter,format=yuv420p[v$i]',
         );
-        concatLabels.add('[v$i]');
+
+        // Audio chain: preserve audio if present, or synthesize silence if muted
+        final hasAudio = await _hasAudioStream(clip.sourcePath);
+        if (hasAudio) {
+          filterChains.add(
+            '[$i:a]atrim=start=0:duration=${dur.toStringAsFixed(3)},'
+            'asetpts=PTS-STARTPTS,atempo=$speed,'
+            'aresample=44100:async=1[a$i]',
+          );
+        } else {
+          final outDur = (dur / speed).toStringAsFixed(3);
+          filterChains.add(
+            'anullsrc=channel_layout=stereo:sample_rate=44100,'
+            'atrim=duration=$outDur[a$i]',
+          );
+        }
+
+        concatPairs.add('[v$i][a$i]');
       }
 
+      // Concatenate video and audio together
       filterChains.add(
-        '${concatLabels.join('')}concat=n=${clips.length}:v=1:a=0[basev]',
+        '${concatPairs.join('')}concat=n=${clips.length}:v=1:a=1[basev][basea]',
       );
 
       String lastVideoLabel = '[basev]';
+      String lastAudioLabel = '[basea]';
       int nextInputIdx = clips.length;
 
+      // Overlay Picture-in-Picture item if present
       if (pipOverlay != null) {
         inputs.add('-i "${pipOverlay.path}"');
         final pipW = (outW * pipOverlay.scale).round();
@@ -117,6 +178,19 @@ class NativeRenderEngine {
         nextInputIdx++;
       }
 
+      // Mix external music track if added
+      if (customAudioPath != null &&
+          customAudioPath.isNotEmpty &&
+          await File(customAudioPath).exists()) {
+        inputs.add('-i "$customAudioPath"');
+        filterChains.add(
+          '$lastAudioLabel[$nextInputIdx:a]amix=inputs=2:duration=first:dropout_transition=2[aout]',
+        );
+        lastAudioLabel = '[aout]';
+        nextInputIdx++;
+      }
+
+      // Burn text overlay if present
       if (overlayText.isNotEmpty) {
         final safeText =
             overlayText.replaceAll("'", "\\'").replaceAll(':', '\\:');
@@ -130,8 +204,9 @@ class NativeRenderEngine {
 
       final command =
           '${inputs.join(' ')} -filter_complex "${filterChains.join('; ')}" '
-          '-map "$lastVideoLabel" -c:v libx264 -preset ultrafast -crf 20 '
-          '-pix_fmt yuv420p -y "$outPath"';
+          '-map "$lastVideoLabel" -map "$lastAudioLabel" '
+          '-c:v libx264 -preset ultrafast -crf 20 -pix_fmt yuv420p '
+          '-c:a aac -b:a 192k -movflags +faststart -y "$outPath"';
 
       await FFmpegKit.executeAsync(
         command,
@@ -142,7 +217,7 @@ class NativeRenderEngine {
             onSuccess(outPath);
           } else {
             final log = await session.getOutput();
-            onError(log?.split('\n').last ?? 'Unknown FFmpeg error');
+            onError(log?.split('\n').last ?? 'FFmpeg render failed');
           }
         },
         null,
