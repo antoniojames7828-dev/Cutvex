@@ -10,7 +10,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:photo_manager/photo_manager.dart';
 import 'package:video_player/video_player.dart';
 import 'package:fc_native_video_thumbnail/fc_native_video_thumbnail.dart';
-
+import 'native_render_engine.dart';
 void main() => runApp(const CutVexApp());
 
 class CutVexApp extends StatelessWidget {
@@ -1545,7 +1545,7 @@ class _CutVexStudioScreenState extends State<CutVexStudioScreen> {
                                   ),
                                 ),
                               )
-                            else
+                                                 else if (_clips.isEmpty)
                               Column(
                                 mainAxisAlignment: MainAxisAlignment.center,
                                 children: [
