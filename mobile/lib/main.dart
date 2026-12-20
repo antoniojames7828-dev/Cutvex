@@ -366,8 +366,17 @@ class _CutVexHomeScreenState extends State<CutVexHomeScreen> {
     });
   }
 
-  Future<void> _pickAudioTrack() async {
-    final result = await FilePicker.platform.pickFiles(type: FileType.audio);
+   Future<void> _pickAudioTrack() async {
+    final result = await FilePicker.pickFiles(type: FileType.audio);
+    if (result != null && result.files.single.path != null) {
+      setState(() {
+        _customAudioPath = result.files.single.path;
+        _customAudioName = result.files.single.name;
+      });
+      _showSnack('Added audio: $_customAudioName');
+    }
+  }
+
     if (result != null && result.files.single.path != null) {
       setState(() {
         _customAudioPath = result.files.single.path;
