@@ -310,11 +310,13 @@ class _CutVexHomeScreenState extends State<CutVexHomeScreen> {
                                   ),
                                   child: Text(
                                     _formatTime(asset.duration.toDouble()),
-                                    style: const TextStyle(
+                                                                       style: const TextStyle(
                                         fontSize: 10, color: Colors.white),
                                   ),
                                 ),
-                              ],
+                              ),
+                          ],
+
                         ),
                       );
                     },
