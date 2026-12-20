@@ -1109,11 +1109,11 @@ class _CutVexStudioScreenState extends State<CutVexStudioScreen> {
     );
   }
 
-  Future<void> _runExportPipeline() async {
-    if (_isBusy) return;
+   Future<void> _runExportPipeline() async {
+    if (_isBusy || _clips.isEmpty) return;
     setState(() => _isBusy = true);
 
-    final progressNotifier = ValueNotifier<double>(0.15);
+    final progressNotifier = ValueNotifier<double>(0.05);
     showDialog(
       context: context,
       barrierDismissible: false,
@@ -1142,7 +1142,7 @@ class _CutVexStudioScreenState extends State<CutVexStudioScreen> {
                   ),
                   const SizedBox(height: 8),
                   const Text(
-                    'Sending timeline to /render backend...',
+                    'Rendering video & audio via C++ FFmpeg...',
                     textAlign: TextAlign.center,
                     style: TextStyle(color: Colors.white60, fontSize: 13),
                   ),
@@ -1154,74 +1154,28 @@ class _CutVexStudioScreenState extends State<CutVexStudioScreen> {
       ),
     );
 
-    try {
-      double cursor = 0.0;
-      final timelineJson = _clips.map((c) {
-        final item = c.toBackendJson(cursor);
-        cursor += c.duration;
-        return item;
-      }).toList();
-
-      progressNotifier.value = 0.4;
-      final res = await http
-          .post(
-            Uri.parse('$apiBaseUrl/render'),
-            headers: {'Content-Type': 'application/json'},
-            body: jsonEncode({
-              'resolution': _exportResolution,
-              'fps': _exportFps,
-              'aspect_ratio': _aspectRatio,
-              'clips': timelineJson,
-              'overlay_text': _overlayText,
-              'pip': _pipOverlay == null
-                  ? null
-                  : {
-                      'path': _pipOverlay!.path,
-                      'x': _pipOverlay!.normX,
-                      'y': _pipOverlay!.normY,
-                      'scale': _pipOverlay!.scale,
-                      'rotation': _pipOverlay!.rotation,
-                      'keyframes': _pipOverlay!.keyframes
-                          .map((k) => k.toJson())
-                          .toList(),
-                    },
-            }),
-          )
-          .timeout(const Duration(seconds: 60));
-
-      progressNotifier.value = 0.8;
-      if (res.statusCode != 200) {
+    await NativeRenderEngine.renderTimeline(
+      clips: _clips,
+      resolution: _exportResolution,
+      aspectRatio: _aspectRatio,
+      fps: _exportFps,
+      overlayText: _overlayText,
+      pipOverlay: _pipOverlay,
+      totalDurationSec: _totalTimelineSeconds,
+      onProgress: (pct) => progressNotifier.value = pct,
+      onSuccess: (outputPath) {
         if (mounted) Navigator.pop(context);
-        _showSnack('Render server returned HTTP ${res.statusCode}.');
-        return;
-      }
-
-      final data = jsonDecode(res.body) as Map<String, dynamic>;
-      final outputUrl = data['output_url']?.toString() ?? '';
-      if (outputUrl.isEmpty) {
+        _showSnack('Saved ${_exportResolution.toUpperCase()} video to Gallery!');
+        progressNotifier.dispose();
+        if (mounted) setState(() => _isBusy = false);
+      },
+      onError: (err) {
         if (mounted) Navigator.pop(context);
-        _showSnack('Render server returned no output_url.');
-        return;
-      }
-
-      final videoBytes = (await http.get(Uri.parse(outputUrl))).bodyBytes;
-      final dir = await getTemporaryDirectory();
-      final outFile = File(
-        '${dir.path}/cutvex_${DateTime.now().millisecondsSinceEpoch}.mp4',
-      );
-      await outFile.writeAsBytes(videoBytes);
-      await Gal.putVideo(outFile.path);
-
-      progressNotifier.value = 1.0;
-      if (mounted) Navigator.pop(context);
-      _showSnack('Saved ${_exportResolution.toUpperCase()} edited video to Gallery!');
-    } catch (e) {
-      if (mounted) Navigator.pop(context);
-      _showSnack('Export failed (no rendered file saved): $e');
-    } finally {
-      progressNotifier.dispose();
-      if (mounted) setState(() => _isBusy = false);
-    }
+        _showSnack('Export error: $err');
+        progressNotifier.dispose();
+        if (mounted) setState(() => _isBusy = false);
+      },
+    );
   }
 
   void _openFiltersSheet() {
