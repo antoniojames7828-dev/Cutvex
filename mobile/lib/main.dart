@@ -1332,7 +1332,7 @@ class _CutVexHomeScreenState extends State<CutVexHomeScreen> {
                                 ),
                               ),
                             ],
-                          ],
+                        
                         ),
                       ),
                     ),
