@@ -1,15 +1,18 @@
-import 'dart:async';
 import 'dart:io';
 import 'dart:math' as math;
 import 'dart:typed_data';
 import 'package:fc_native_video_thumbnail/fc_native_video_thumbnail.dart';
+import 'package:ffmpeg_kit_flutter_new_min_gpl/ffmpeg_kit.dart';
+import 'package:ffmpeg_kit_flutter_new_min_gpl/return_code.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/scheduler.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:photo_manager/photo_manager.dart';
 import 'package:video_player/video_player.dart';
 import 'native_render_engine.dart';
 import 'timeline.dart';
+import 'layers.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
@@ -94,26 +97,13 @@ class EditorClip {
       );
 }
 
-class PipOverlayItem {
-  String path;
-  bool isVideo;
-  double normX;
-  double normY;
-  double scale;
-  double aspectRatio;
-  double startSec;
-  double durSec;
-
-  PipOverlayItem({
-    required this.path,
-    required this.isVideo,
-    this.normX = 0.5,
-    this.normY = 0.35,
-    this.scale = 0.38,
-    this.aspectRatio = 1.0,
-    this.startSec = 0.0,
-    this.durSec = 3.0,
-  });
+/// Everything that undo/redo needs to restore.
+class _Snapshot {
+  final List<EditorClip> clips;
+  final List<OverlayLayer> overlays;
+  final List<TextLayer> texts;
+  final List<AudioLayer> audios;
+  _Snapshot(this.clips, this.overlays, this.texts, this.audios);
 }
 
 class CutVexHomeScreen extends StatefulWidget {
@@ -123,21 +113,24 @@ class CutVexHomeScreen extends StatefulWidget {
   State<CutVexHomeScreen> createState() => _CutVexHomeScreenState();
 }
 
-class _CutVexHomeScreenState extends State<CutVexHomeScreen> {
+class _CutVexHomeScreenState extends State<CutVexHomeScreen>
+    with TickerProviderStateMixin, WidgetsBindingObserver {
   final List<EditorClip> _clips = [];
-  final List<List<EditorClip>> _undoStack = [];
-  final List<List<EditorClip>> _redoStack = [];
+  final List<_Snapshot> _undoStack = [];
+  final List<_Snapshot> _redoStack = [];
   int _selectedClipIndex = -1;
   bool _isPlaying = false;
   bool _isBusy = false;
   final ValueNotifier<double> _playhead = ValueNotifier<double>(0.0);
   double get _playheadSec => _playhead.value;
   set _playheadSec(double v) => _playhead.value = v;
-  TrackKind? _selectedLayer;
-  double _textStart = 0.0;
-  double _textDur = 3.0;
-  double _audioStart = 0.0;
-  double _audioDur = 0.0;
+  final List<OverlayLayer> _overlays = [];
+  final List<TextLayer> _texts = [];
+  final List<AudioLayer> _audios = [];
+  // One player per video overlay / audio layer, kept by layer id.
+  final Map<String, VideoPlayerController> _layerCtrls = {};
+  String? _selectedLayerId;
+  double _gestureBase = 1.0;
   bool _scrubBusy = false;
   bool _scrubPending = false;
   int _lastVisSig = -1;
@@ -146,18 +139,28 @@ class _CutVexHomeScreenState extends State<CutVexHomeScreen> {
   String _exportResolution = '1080p';
   int _exportFps = 30;
 
-  String _overlayText = '';
-  Offset _textNormPos = const Offset(0.5, 0.78);
-  Color _textColor = Colors.white;
 
-  String? _customAudioPath;
-  String? _customAudioName;
 
-  PipOverlayItem? _pipOverlay;
   VideoPlayerController? _videoController;
-  VideoPlayerController? _pipController;
   int _loadedClipIndex = -1;
-  Timer? _playbackTimer;
+  Ticker? _ticker;
+  double _tickStartPlayhead = 0.0;
+  int _lastDriftMs = 0;
+  bool _starting = false;
+  VideoPlayerController? _nextController;
+  int _nextIndex = -1;
+  bool _preloading = false;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state != AppLifecycleState.resumed && _isPlaying) _stopPlayback();
+  }
 
   double get _totalTimelineSeconds {
     if (_clips.isEmpty) return 0.0;
@@ -174,9 +177,13 @@ class _CutVexHomeScreenState extends State<CutVexHomeScreen> {
 
   @override
   void dispose() {
-    _playbackTimer?.cancel();
+    WidgetsBinding.instance.removeObserver(this);
+    _ticker?.dispose();
+    _nextController?.dispose();
     _videoController?.dispose();
-    _pipController?.dispose();
+    for (final c in _layerCtrls.values) {
+      c.dispose();
+    }
     _playhead.dispose();
     super.dispose();
   }
@@ -214,14 +221,43 @@ class _CutVexHomeScreenState extends State<CutVexHomeScreen> {
     return null;
   }
 
+  /// One FFmpeg call extracts evenly spaced, different frames for the clip.
   Future<void> _generateFilmstrip(EditorClip clip) async {
-    final count = clip.effectiveDuration.round().clamp(3, 10);
+    final count = (clip.effectiveDuration / 1.2).round().clamp(4, 16);
     clip.thumbnails = List<Uint8List?>.filled(count, null);
-    for (int i = 0; i < count; i++) {
-      final bytes = await _extractThumb(clip.sourcePath);
-      if (bytes != null && mounted) {
-        setState(() => clip.thumbnails[i] = bytes);
+    try {
+      final dir = await getTemporaryDirectory();
+      final span = math.max(0.5, clip.duration);
+      final fpsVal = count / span;
+      final pattern = '${dir.path}/fs_${clip.id}_%02d.jpg';
+      final cmd = '-y -ss ${clip.trimStartSec.toStringAsFixed(3)} '
+          '-t ${span.toStringAsFixed(3)} -i "${clip.sourcePath}" '
+          '-vf "fps=${fpsVal.toStringAsFixed(5)},scale=-2:112" '
+          '-frames:v $count -q:v 6 "$pattern"';
+      final session = await FFmpegKit.execute(cmd);
+      final rc = await session.getReturnCode();
+      if (ReturnCode.isSuccess(rc)) {
+        Uint8List? last;
+        final frames = List<Uint8List?>.filled(count, null);
+        for (int i = 0; i < count; i++) {
+          final f = File('${dir.path}/fs_${clip.id}_${(i + 1).toString().padLeft(2, '0')}.jpg');
+          if (await f.exists()) {
+            frames[i] = await f.readAsBytes();
+            await f.delete();
+          }
+          if (frames[i] != null) last = frames[i];
+          frames[i] ??= last;
+        }
+        if (frames.any((e) => e != null) && mounted) {
+          setState(() => clip.thumbnails = frames);
+          return;
+        }
       }
+    } catch (_) {}
+    // Fallback: single native thumbnail repeated.
+    final bytes = await _extractThumb(clip.sourcePath);
+    if (bytes != null && mounted) {
+      setState(() => clip.thumbnails = List<Uint8List?>.filled(count, bytes));
     }
   }
 
@@ -294,7 +330,7 @@ class _CutVexHomeScreenState extends State<CutVexHomeScreen> {
                           final file = await asset.file;
                           if (file == null) return;
                           if (asPip) {
-                            await _attachPipFile(
+                            await _addOverlay(
                               file.path,
                               asset.type == AssetType.video,
                             );
@@ -363,52 +399,71 @@ class _CutVexHomeScreenState extends State<CutVexHomeScreen> {
     await _syncVideoToPlayhead(forceReload: true);
   }
 
-  Future<void> _attachPipFile(String path, bool isVideo) async {
-    _pipController?.dispose();
-    _pipController = null;
+  Future<VideoPlayerController?> _ensureCtrl(String id, String path,
+      {required bool muted}) async {
+    final existing = _layerCtrls[id];
+    if (existing != null) return existing;
+    try {
+      final c = VideoPlayerController.file(File(path));
+      await c.initialize();
+      await c.setVolume(muted ? 0 : 1);
+      _layerCtrls[id] = c;
+      return c;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<void> _addOverlay(String path, bool isVideo) async {
+    final id = newLayerId();
     double ar = 1.0;
     double dur = 3.0;
-
     if (isVideo) {
-      final ctrl = VideoPlayerController.file(File(path));
-      await ctrl.initialize();
-      await ctrl.setLooping(true);
-      await ctrl.setVolume(0);
-      ar = ctrl.value.aspectRatio;
-      dur = math.max(0.5, ctrl.value.duration.inMilliseconds / 1000.0);
-      _pipController = ctrl;
+      final c = await _ensureCtrl(id, path, muted: true);
+      if (c == null) {
+        _showSnack('Could not open that video.');
+        return;
+      }
+      await c.setLooping(true);
+      ar = c.value.aspectRatio;
+      dur = math.max(0.5, c.value.duration.inMilliseconds / 1000.0);
     }
-
+    _pushUndo();
     setState(() {
-      _pipOverlay = PipOverlayItem(
+      _overlays.add(OverlayLayer(
+        id: id,
         path: path,
         isVideo: isVideo,
         aspectRatio: ar,
+        normY: 0.3 + 0.08 * (_overlays.length % 4),
         startSec: _playheadSec,
         durSec: _fitLayerDur(_playheadSec, dur),
-      );
+      ));
+      _selectedLayerId = id;
     });
   }
 
-     Future<void> _pickAudioTrack() async {
+  Future<void> _pickAudioTrack() async {
     final result = await FilePicker.pickFiles(type: FileType.audio);
-    if (result != null && result.isNotEmpty && result.single.path != null) {
-      final path = result.single.path!;
-      double dur = _totalTimelineSeconds;
-      try {
-        final c = VideoPlayerController.file(File(path));
-        await c.initialize();
-        dur = c.value.duration.inMilliseconds / 1000.0;
-        await c.dispose();
-      } catch (_) {}
-      setState(() {
-        _customAudioPath = path;
-        _customAudioName = result.single.name;
-        _audioStart = _playheadSec;
-        _audioDur = _fitLayerDur(_playheadSec, dur);
-      });
-      _showSnack('Added audio: $_customAudioName');
-    }
+    if (result == null || result.isEmpty || result.single.path == null) return;
+    final path = result.single.path!;
+    final id = newLayerId();
+    final c = await _ensureCtrl(id, path, muted: false);
+    final dur = c == null
+        ? math.max(1.0, _totalTimelineSeconds)
+        : c.value.duration.inMilliseconds / 1000.0;
+    _pushUndo();
+    setState(() {
+      _audios.add(AudioLayer(
+        id: id,
+        path: path,
+        name: result.single.name,
+        startSec: _playheadSec,
+        durSec: _fitLayerDur(_playheadSec, dur),
+      ));
+      _selectedLayerId = id;
+    });
+    _showSnack('Added audio: ${result.single.name}');
   }
 
   int _clipIndexAtTime(double t) {
@@ -469,48 +524,205 @@ class _CutVexHomeScreenState extends State<CutVexHomeScreen> {
     }
   }
 
+  // ---------- Playback (ticker-driven, gapless clip changes) ----------
   void _togglePlayback() {
     if (_clips.isEmpty) return;
     if (_isPlaying) {
-      _playbackTimer?.cancel();
-      _videoController?.pause();
-      _pipController?.pause();
-      setState(() => _isPlaying = false);
+      _stopPlayback();
     } else {
-      if (_playheadSec >= _totalTimelineSeconds - 0.05) {
-        _playheadSec = 0.0;
-      }
-      setState(() => _isPlaying = true);
-      _syncVideoToPlayhead(forceReload: false);
-      _videoController?.play();
-      _pipController?.play();
+      _startPlayback();
+    }
+  }
 
-      _playbackTimer?.cancel();
-      _playbackTimer =
-          Timer.periodic(const Duration(milliseconds: 40), (timer) async {
-        if (!mounted || !_isPlaying) {
-          timer.cancel();
-          return;
-        }
-        final nextT = _playheadSec + 0.04;
-        if (nextT >= _totalTimelineSeconds) {
-          timer.cancel();
-          _videoController?.pause();
-          _pipController?.pause();
-          setState(() {
-            _isPlaying = false;
-            _playheadSec = _totalTimelineSeconds;
-          });
-          return;
-        }
-        final prevIdx = _loadedClipIndex;
-        final newIdx = _clipIndexAtTime(nextT);
-        _playheadSec = nextT;
-        _afterPlayheadChange();
-        if (newIdx != prevIdx) {
-          await _syncVideoToPlayhead(forceReload: true);
-        }
+  Future<void> _startPlayback() async {
+    if (_starting) return;
+    _starting = true;
+    try {
+      if (_playheadSec >= _totalTimelineSeconds - 0.05) _playheadSec = 0.0;
+      _discardPreload();
+      await _syncVideoToPlayhead(); // paused: reloads or seeks to the playhead
+      if (!mounted) return;
+      setState(() => _isPlaying = true);
+      await _videoController?.play();
+      _layerGate();
+      _tickStartPlayhead = _playheadSec;
+      _lastDriftMs = 0;
+      _ticker?.dispose();
+      _ticker = createTicker(_onTick)..start();
+    } finally {
+      _starting = false;
+    }
+  }
+
+  void _stopPlayback() {
+    _ticker?.stop();
+    _videoController?.pause();
+    _pauseLayerPlayers();
+    _discardPreload();
+    if (mounted) setState(() => _isPlaying = false);
+  }
+
+  void _onTick(Duration elapsed) {
+    if (!mounted || !_isPlaying) {
+      _ticker?.stop();
+      return;
+    }
+    final total = _totalTimelineSeconds;
+    final t = _tickStartPlayhead + elapsed.inMicroseconds / 1000000.0;
+    if (t >= total) {
+      _ticker?.stop();
+      _videoController?.pause();
+      _pauseLayerPlayers();
+      _discardPreload();
+      _playheadSec = total;
+      setState(() => _isPlaying = false);
+      return;
+    }
+    final prevIdx = _clipIndexAtTime(_playheadSec);
+    final newIdx = _clipIndexAtTime(t);
+    _playheadSec = t;
+    _afterPlayheadChange();
+
+    if (newIdx != prevIdx) {
+      _advanceToClip(newIdx);
+    } else {
+      _driftCorrect(elapsed);
+      if (!_preloading && newIdx + 1 < _clips.length && _nextIndex != newIdx + 1) {
+        final remaining =
+            _clipStartOffset(newIdx) + _clips[newIdx].effectiveDuration - t;
+        if (remaining < 2.0) _preloadClip(newIdx + 1);
+      }
+    }
+  }
+
+  /// Swap to the already-prepared next player so there is no black flash.
+  Future<void> _advanceToClip(int idx) async {
+    final next = _nextController;
+    if (next != null && _nextIndex == idx) {
+      final old = _videoController;
+      _nextController = null;
+      _nextIndex = -1;
+      await next.play();
+      if (!mounted) {
+        next.dispose();
+        return;
+      }
+      setState(() {
+        _videoController = next;
+        _loadedClipIndex = idx;
       });
+      WidgetsBinding.instance.addPostFrameCallback((_) => old?.dispose());
+    } else {
+      await _syncVideoToPlayhead(forceReload: true);
+    }
+  }
+
+  Future<void> _preloadClip(int idx) async {
+    _preloading = true;
+    _nextIndex = idx;
+    try {
+      final clip = _clips[idx];
+      final c = VideoPlayerController.file(File(clip.sourcePath));
+      await c.initialize();
+      await c.setPlaybackSpeed(clip.speed);
+      await c.setVolume(clip.volume.clamp(0.0, 1.0));
+      await c.seekTo(Duration(milliseconds: (clip.trimStartSec * 1000).round()));
+      if (!mounted || _nextIndex != idx || !_isPlaying) {
+        await c.dispose();
+      } else {
+        _nextController = c;
+      }
+    } catch (_) {
+      _nextIndex = -1;
+    } finally {
+      _preloading = false;
+    }
+  }
+
+  void _discardPreload() {
+    _nextController?.dispose();
+    _nextController = null;
+    _nextIndex = -1;
+  }
+
+  /// The ticker is the master clock; nudge the video only if it strays a lot.
+  void _driftCorrect(Duration elapsed) {
+    final ms = elapsed.inMilliseconds;
+    if (ms - _lastDriftMs < 1500) return;
+    _lastDriftMs = ms;
+    final c = _videoController;
+    if (c == null || !c.value.isInitialized || !c.value.isPlaying) return;
+    final idx = _clipIndexAtTime(_playheadSec);
+    final clip = _clips[idx];
+    final local = _playheadSec - _clipStartOffset(idx);
+    if (local < 0.8) return;
+    final expected = clip.trimStartSec + local * clip.speed;
+    final actual = c.value.position.inMilliseconds / 1000.0;
+    if ((actual - expected).abs() > 0.5) {
+      c.seekTo(Duration(milliseconds: (expected * 1000).round()));
+    }
+  }
+
+  Duration _loopPos(VideoPlayerController c, double sec) {
+    final d = c.value.duration.inMilliseconds / 1000.0;
+    final s = math.max(0.0, sec);
+    final wrapped = d > 0 ? s % d : s;
+    return Duration(milliseconds: (wrapped * 1000).round());
+  }
+
+  /// Starts and stops overlay videos and audio layers as the playhead enters
+  /// and leaves their time ranges (this is what makes audio play live).
+  void _layerGate() {
+    final t = _playheadSec;
+    for (final o in _overlays) {
+      if (!o.isVideo) continue;
+      final c = _layerCtrls[o.id];
+      if (c == null || !c.value.isInitialized) continue;
+      final active = _isPlaying && _inRange(t, o.startSec, o.durSec);
+      if (active && !c.value.isPlaying) {
+        c.seekTo(_loopPos(c, o.inSec + (t - o.startSec))).then((_) {
+          if (_isPlaying && _inRange(_playheadSec, o.startSec, o.durSec)) {
+            c.play();
+          }
+        });
+      } else if (!active && c.value.isPlaying) {
+        c.pause();
+      }
+    }
+    for (final a in _audios) {
+      final c = _layerCtrls[a.id];
+      if (c == null || !c.value.isInitialized) continue;
+      final active = _isPlaying && _inRange(t, a.startSec, a.durSec);
+      if (active && !c.value.isPlaying) {
+        final src = a.inSec + (t - a.startSec);
+        if (src * 1000 >= c.value.duration.inMilliseconds) continue;
+        c.setVolume(a.volume.clamp(0.0, 1.0));
+        c.seekTo(Duration(milliseconds: (src * 1000).round())).then((_) {
+          if (_isPlaying && _inRange(_playheadSec, a.startSec, a.durSec)) {
+            c.play();
+          }
+        });
+      } else if (!active && c.value.isPlaying) {
+        c.pause();
+      }
+    }
+  }
+
+  /// While paused, keep overlay videos on the frame under the playhead.
+  Future<void> _layerSeek() async {
+    if (_isPlaying) return;
+    final t = _playheadSec;
+    for (final o in _overlays) {
+      if (!o.isVideo || !_inRange(t, o.startSec, o.durSec)) continue;
+      final c = _layerCtrls[o.id];
+      if (c == null || !c.value.isInitialized) continue;
+      await c.seekTo(_loopPos(c, o.inSec + (t - o.startSec)));
+    }
+  }
+
+  void _pauseLayerPlayers() {
+    for (final c in _layerCtrls.values) {
+      if (c.value.isInitialized && c.value.isPlaying) c.pause();
     }
   }
 
@@ -541,6 +753,8 @@ class _CutVexHomeScreenState extends State<CutVexHomeScreen> {
       _clips.insert(idx + 1, secondHalf);
       _selectedClipIndex = idx + 1;
     });
+    _generateFilmstrip(firstHalf);
+    _generateFilmstrip(secondHalf);
     _syncVideoToPlayhead(forceReload: true);
     _showSnack('Clip split');
   }
@@ -589,8 +803,9 @@ class _CutVexHomeScreenState extends State<CutVexHomeScreen> {
     );
   }
 
-  void _openTextEditor() {
-    final ctrl = TextEditingController(text: _overlayText);
+  void _openTextEditor({TextLayer? existing}) {
+    final ctrl = TextEditingController(text: existing?.text ?? '');
+    Color color = existing?.color ?? Colors.white;
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,
@@ -598,79 +813,97 @@ class _CutVexHomeScreenState extends State<CutVexHomeScreen> {
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
       ),
-      builder: (ctx) => Padding(
-        padding: EdgeInsets.only(
-          left: 20,
-          right: 20,
-          top: 20,
-          bottom: MediaQuery.of(ctx).viewInsets.bottom + 20,
-        ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            TextField(
-              controller: ctrl,
-              autofocus: true,
-              style: const TextStyle(color: Colors.white, fontSize: 16),
-              decoration: InputDecoration(
-                hintText: 'Enter caption or title...',
-                hintStyle: const TextStyle(color: Colors.white38),
-                filled: true,
-                fillColor: Colors.white10,
-                border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(12),
-                  borderSide: BorderSide.none,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setSheet) => Padding(
+          padding: EdgeInsets.only(
+            left: 20,
+            right: 20,
+            top: 20,
+            bottom: MediaQuery.of(ctx).viewInsets.bottom + 20,
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextField(
+                controller: ctrl,
+                autofocus: true,
+                style: const TextStyle(color: Colors.white, fontSize: 16),
+                decoration: InputDecoration(
+                  hintText: 'Enter caption or title...',
+                  hintStyle: const TextStyle(color: Colors.white38),
+                  filled: true,
+                  fillColor: Colors.white10,
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(12),
+                    borderSide: BorderSide.none,
+                  ),
                 ),
               ),
-            ),
-            const SizedBox(height: 12),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Row(
-                  children: [
-                    Colors.white,
-                    const Color(0xFF00E5FF),
-                    Colors.yellowAccent,
-                    Colors.pinkAccent,
-                  ].map((c) {
-                    return GestureDetector(
-                      onTap: () => setState(() => _textColor = c),
-                      child: Container(
-                        width: 28,
-                        height: 28,
-                        margin: const EdgeInsets.only(right: 10),
-                        decoration: BoxDecoration(
-                          color: c,
-                          shape: BoxShape.circle,
-                          border: Border.all(color: Colors.white54, width: 1.5),
+              const SizedBox(height: 12),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Row(
+                    children: [
+                      Colors.white,
+                      const Color(0xFF00E5FF),
+                      Colors.yellowAccent,
+                      Colors.pinkAccent,
+                    ].map((c) {
+                      final picked = c.value == color.value;
+                      return GestureDetector(
+                        onTap: () => setSheet(() => color = c),
+                        child: Container(
+                          width: 28,
+                          height: 28,
+                          margin: const EdgeInsets.only(right: 10),
+                          decoration: BoxDecoration(
+                            color: c,
+                            shape: BoxShape.circle,
+                            border: Border.all(
+                              color: picked ? Colors.white : Colors.white24,
+                              width: picked ? 3 : 1.5,
+                            ),
+                          ),
                         ),
-                      ),
-                    );
-                  }).toList(),
-                ),
-                ElevatedButton(
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: const Color(0xFF00E5FF),
-                    foregroundColor: Colors.black,
+                      );
+                    }).toList(),
                   ),
-                  onPressed: () {
-                    final wasEmpty = _overlayText.isEmpty;
-                    setState(() {
-                      _overlayText = ctrl.text.trim();
-                      if (wasEmpty && _overlayText.isNotEmpty) {
-                        _textStart = _playheadSec;
-                        _textDur = _fitLayerDur(_playheadSec, 3.0);
-                      }
-                    });
-                    Navigator.pop(ctx);
-                  },
-                  child: const Text('Done',
-                      style: TextStyle(fontWeight: FontWeight.bold)),
-                ),
-              ],
-            ),
-          ],
+                  ElevatedButton(
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: const Color(0xFF00E5FF),
+                      foregroundColor: Colors.black,
+                    ),
+                    onPressed: () {
+                      final txt = ctrl.text.trim();
+                      Navigator.pop(ctx);
+                      if (txt.isEmpty) return;
+                      _pushUndo();
+                      setState(() {
+                        if (existing != null) {
+                          existing.text = txt;
+                          existing.color = color;
+                        } else {
+                          final l = TextLayer(
+                            id: newLayerId(),
+                            text: txt,
+                            color: color,
+                            normY: 0.78 - 0.08 * (_texts.length % 4),
+                            startSec: _playheadSec,
+                            durSec: _fitLayerDur(_playheadSec, 3.0),
+                          );
+                          _texts.add(l);
+                          _selectedLayerId = l.id;
+                        }
+                      });
+                    },
+                    child: const Text('Done',
+                        style: TextStyle(fontWeight: FontWeight.bold)),
+                  ),
+                ],
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -911,14 +1144,10 @@ class _CutVexHomeScreenState extends State<CutVexHomeScreen> {
       resolution: _exportResolution,
       aspectRatio: _aspectRatio,
       fps: _exportFps,
-      overlayText: _overlayText,
-      pipOverlay: _pipOverlay,
-      customAudioPath: _customAudioPath,
+      overlays: _overlays,
+      texts: _texts,
+      audios: _audios,
       totalDurationSec: _totalTimelineSeconds,
-      textStartSec: _textStart,
-      textDurSec: _textDur,
-      audioStartSec: _audioStart,
-      audioDurSec: _audioDur,
       onProgress: (pct) => progressNotifier.value = pct,
       onSuccess: (outPath) {
         if (mounted) Navigator.pop(context);
@@ -971,19 +1200,7 @@ class _CutVexHomeScreenState extends State<CutVexHomeScreen> {
                 children: [
                   IconButton(
                     icon: const Icon(Icons.close, color: Colors.white70),
-                    onPressed: () {
-                      if (_clips.isNotEmpty) {
-                        setState(() {
-                          _clips.clear();
-                          _videoController?.dispose();
-                          _videoController = null;
-                          _pipOverlay = null;
-                          _overlayText = '';
-                          _customAudioPath = null;
-                          _playheadSec = 0.0;
-                        });
-                      }
-                    },
+                    onPressed: _resetProject,
                   ),
                   IconButton(
                     icon: Icon(Icons.undo,
@@ -1111,84 +1328,8 @@ class _CutVexHomeScreenState extends State<CutVexHomeScreen> {
                                 ),
                               ),
 
-                            // Draggable PiP Overlay
-                            if (_pipOverlay != null && _pipVisible)
-                              Positioned(
-                                left: (_pipOverlay!.normX * box.maxWidth) -
-                                    ((box.maxWidth * _pipOverlay!.scale) / 2),
-                                top: (_pipOverlay!.normY * box.maxHeight) -
-                                    ((box.maxWidth * _pipOverlay!.scale) / 2),
-                                child: GestureDetector(
-                                  onPanUpdate: (d) {
-                                    setState(() {
-                                      _pipOverlay!.normX =
-                                          (_pipOverlay!.normX +
-                                                  d.delta.dx / box.maxWidth)
-                                              .clamp(0.1, 0.9);
-                                      _pipOverlay!.normY =
-                                          (_pipOverlay!.normY +
-                                                  d.delta.dy / box.maxHeight)
-                                              .clamp(0.1, 0.9);
-                                    });
-                                  },
-                                  child: Container(
-                                    width: box.maxWidth * _pipOverlay!.scale,
-                                    height: (box.maxWidth * _pipOverlay!.scale) /
-                                        _pipOverlay!.aspectRatio,
-                                    decoration: BoxDecoration(
-                                      border: Border.all(
-                                          color: const Color(0xFF00E5FF),
-                                          width: 1.5),
-                                    ),
-                                    child: _pipOverlay!.isVideo &&
-                                            _pipController != null &&
-                                            _pipController!.value.isInitialized
-                                        ? VideoPlayer(_pipController!)
-                                        : Image.file(File(_pipOverlay!.path),
-                                            fit: BoxFit.cover),
-                                  ),
-                                ),
-                              ),
-
-                            // Draggable Text Overlay
-                            if (_textVisible)
-                              Positioned(
-                                left: (_textNormPos.dx * box.maxWidth) - 90,
-                                top: (_textNormPos.dy * box.maxHeight) - 20,
-                                child: GestureDetector(
-                                  onTap: _openTextEditor,
-                                  onPanUpdate: (d) {
-                                    setState(() {
-                                      _textNormPos = Offset(
-                                        (_textNormPos.dx +
-                                                d.delta.dx / box.maxWidth)
-                                            .clamp(0.1, 0.9),
-                                        (_textNormPos.dy +
-                                                d.delta.dy / box.maxHeight)
-                                            .clamp(0.1, 0.9),
-                                      );
-                                    });
-                                  },
-                                  child: Container(
-                                    padding: const EdgeInsets.symmetric(
-                                        horizontal: 12, vertical: 6),
-                                    decoration: BoxDecoration(
-                                      color: Colors.black54,
-                                      borderRadius: BorderRadius.circular(6),
-                                      border: Border.all(
-                                          color: const Color(0xFF00E5FF)),
-                                    ),
-                                    child: Text(
-                                      _overlayText,
-                                      style: TextStyle(
-                                        color: _textColor,
-                                        fontSize: 16,
-                                        fontWeight: FontWeight.bold,
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                              ),
+                            // Overlays and text layers
+                            ..._previewLayers(box),
                           ],
                         );
                       },
@@ -1241,49 +1382,55 @@ class _CutVexHomeScreenState extends State<CutVexHomeScreen> {
               child: CutVexTimeline(
                 clips: _clips,
                 selectedIndex: _selectedClipIndex,
-                selectedLayer: _selectedLayer,
+                selectedLayerId: _selectedLayerId,
                 playhead: _playhead,
                 totalSeconds: _totalTimelineSeconds,
-                overlay: _pipOverlay == null
-                    ? null
-                    : TimelineLayer(
-                        label: _pipOverlay!.isVideo ? 'Overlay video' : 'Overlay photo',
-                        start: _pipOverlay!.startSec,
-                        duration: _pipOverlay!.durSec,
-                        fill: const Color(0xFF2B2250),
-                        border: const Color(0xFF9B7BFF),
-                        icon: Icons.layers,
-                      ),
-                text: _overlayText.isEmpty
-                    ? null
-                    : TimelineLayer(
-                        label: 'T  $_overlayText',
-                        start: _textStart,
-                        duration: _textDur,
-                        fill: const Color(0xFF3A1E35),
-                        border: Colors.pinkAccent,
-                        icon: Icons.text_fields,
-                      ),
-                audio: _customAudioPath == null
-                    ? null
-                    : TimelineLayer(
-                        label: _customAudioName ?? 'Audio',
-                        start: _audioStart,
-                        duration: _audioDur,
-                        fill: const Color(0xFF0E3A42),
-                        border: const Color(0xFF00E5FF),
-                        icon: Icons.music_note,
-                        waveform: true,
-                      ),
+                layers: [
+                  for (final o in _overlays)
+                    TimelineLayer(
+                      id: o.id,
+                      kind: TrackKind.overlay,
+                      label: o.isVideo ? 'Overlay video' : 'Overlay photo',
+                      start: o.startSec,
+                      duration: o.durSec,
+                      fill: const Color(0xFF2B2250),
+                      border: const Color(0xFF9B7BFF),
+                      icon: Icons.layers,
+                    ),
+                  for (final t in _texts)
+                    TimelineLayer(
+                      id: t.id,
+                      kind: TrackKind.text,
+                      label: 'T  ${t.text}',
+                      start: t.startSec,
+                      duration: t.durSec,
+                      fill: const Color(0xFF3A1E35),
+                      border: Colors.pinkAccent,
+                      icon: Icons.text_fields,
+                    ),
+                  for (final a in _audios)
+                    TimelineLayer(
+                      id: a.id,
+                      kind: TrackKind.audio,
+                      label: a.name,
+                      start: a.startSec,
+                      duration: a.durSec,
+                      fill: const Color(0xFF0E3A42),
+                      border: const Color(0xFF00E5FF),
+                      icon: Icons.music_note,
+                      waveform: true,
+                    ),
+                ],
                 onSeek: _onTimelineSeek,
                 onScrubStart: _onScrubStart,
                 onClipTap: (i) => setState(() {
                   _selectedClipIndex = i;
-                  _selectedLayer = null;
+                  _selectedLayerId = null;
                 }),
-                onLayerSelect: (k) => setState(() => _selectedLayer = k),
+                onLayerSelect: (id) => setState(() => _selectedLayerId = id),
                 onLayerTap: _onLayerTap,
                 onLayerChanged: _onLayerChanged,
+                onAddAudio: _pickAudioTrack,
                 onTrimBegin: _pushUndo,
                 onTrimClip: _trimClip,
                 onTransitionTap: _openTransitionSheet,
@@ -1322,37 +1469,58 @@ class _CutVexHomeScreenState extends State<CutVexHomeScreen> {
   }
 
   // ---------- Undo / Redo ----------
-  List<EditorClip> _copyClips() => _clips.map((c) => c.clone()).toList();
+  _Snapshot _snapshot() => _Snapshot(
+        _clips.map((c) => c.clone()).toList(),
+        _overlays.map((o) => o.copy()).toList(),
+        _texts.map((t) => t.copy()).toList(),
+        _audios.map((a) => a.copy()).toList(),
+      );
 
   void _pushUndo() {
-    _undoStack.add(_copyClips());
+    _undoStack.add(_snapshot());
     if (_undoStack.length > 40) _undoStack.removeAt(0);
     _redoStack.clear();
   }
 
   Future<void> _undo() async {
     if (_undoStack.isEmpty) return;
-    if (_isPlaying) _togglePlayback();
-    _redoStack.add(_copyClips());
+    if (_isPlaying) _stopPlayback();
+    _redoStack.add(_snapshot());
     await _restore(_undoStack.removeLast());
   }
 
   Future<void> _redo() async {
     if (_redoStack.isEmpty) return;
-    if (_isPlaying) _togglePlayback();
-    _undoStack.add(_copyClips());
+    if (_isPlaying) _stopPlayback();
+    _undoStack.add(_snapshot());
     await _restore(_redoStack.removeLast());
   }
 
-  Future<void> _restore(List<EditorClip> list) async {
+  Future<void> _restore(_Snapshot snap) async {
     setState(() {
       _clips
         ..clear()
-        ..addAll(list);
+        ..addAll(snap.clips);
+      _overlays
+        ..clear()
+        ..addAll(snap.overlays);
+      _texts
+        ..clear()
+        ..addAll(snap.texts);
+      _audios
+        ..clear()
+        ..addAll(snap.audios);
       _selectedClipIndex =
           _clips.isEmpty ? -1 : _selectedClipIndex.clamp(0, _clips.length - 1);
       _playheadSec = _playheadSec.clamp(0.0, _totalTimelineSeconds);
+      if (_kindOf(_selectedLayerId) == null) _selectedLayerId = null;
     });
+    for (final o in _overlays) {
+      if (o.isVideo) await _ensureCtrl(o.id, o.path, muted: true);
+    }
+    for (final a in _audios) {
+      await _ensureCtrl(a.id, a.path, muted: false);
+    }
     if (_clips.isEmpty) {
       _videoController?.dispose();
       _videoController = null;
@@ -1362,8 +1530,62 @@ class _CutVexHomeScreenState extends State<CutVexHomeScreen> {
     await _syncVideoToPlayhead(forceReload: true);
   }
 
+  void _resetProject() {
+    if (_clips.isEmpty &&
+        _overlays.isEmpty &&
+        _texts.isEmpty &&
+        _audios.isEmpty) {
+      return;
+    }
+    if (_isPlaying) _stopPlayback();
+    for (final c in _layerCtrls.values) {
+      c.dispose();
+    }
+    _layerCtrls.clear();
+    _videoController?.dispose();
+    _videoController = null;
+    _loadedClipIndex = -1;
+    setState(() {
+      _clips.clear();
+      _overlays.clear();
+      _texts.clear();
+      _audios.clear();
+      _undoStack.clear();
+      _redoStack.clear();
+      _selectedClipIndex = -1;
+      _selectedLayerId = null;
+      _playheadSec = 0.0;
+    });
+  }
+
+  // ---------- Layer helpers ----------
+  TrackKind? _kindOf(String? id) {
+    if (id == null) return null;
+    if (_overlays.any((l) => l.id == id)) return TrackKind.overlay;
+    if (_texts.any((l) => l.id == id)) return TrackKind.text;
+    if (_audios.any((l) => l.id == id)) return TrackKind.audio;
+    return null;
+  }
+
+  AudioLayer? get _selectedAudio {
+    final id = _selectedLayerId;
+    if (id == null) return null;
+    for (final a in _audios) {
+      if (a.id == id) return a;
+    }
+    return null;
+  }
+
+  bool _inRange(double t, double start, double dur) =>
+      t >= start - 0.001 && t <= start + dur;
+
   // ---------- Duplicate / Delete ----------
   void _duplicateSelected() {
+    final layerId = _selectedLayerId;
+    if (layerId != null) {
+      _duplicateLayer(layerId);
+      return;
+    }
     final clip = _activeClip;
     if (clip == null) return;
     final idx = _selectedClipIndex < 0 ? 0 : _selectedClipIndex;
@@ -1374,30 +1596,52 @@ class _CutVexHomeScreenState extends State<CutVexHomeScreen> {
     });
   }
 
-  void _deleteSelected() {
-    final layer = _selectedLayer;
-    if (layer != null) {
-      setState(() {
-        switch (layer) {
-          case TrackKind.overlay:
-            _pipController?.dispose();
-            _pipController = null;
-            _pipOverlay = null;
-            break;
-          case TrackKind.text:
-            _overlayText = '';
-            break;
-          case TrackKind.audio:
-            _customAudioPath = null;
-            _customAudioName = null;
-            break;
+  Future<void> _duplicateLayer(String id) async {
+    final kind = _kindOf(id);
+    if (kind == null) return;
+    _pushUndo();
+    final newId = newLayerId();
+    switch (kind) {
+      case TrackKind.overlay:
+        final o = _overlays.firstWhere((e) => e.id == id);
+        final n = o.copy(newId: newId)
+          ..normX = (o.normX + 0.06).clamp(0.05, 0.95)
+          ..normY = (o.normY + 0.06).clamp(0.05, 0.95);
+        if (o.isVideo) {
+          final c = await _ensureCtrl(newId, o.path, muted: true);
+          await c?.setLooping(true);
         }
-        _selectedLayer = null;
+        setState(() => _overlays.add(n));
+        break;
+      case TrackKind.text:
+        final t = _texts.firstWhere((e) => e.id == id);
+        setState(() => _texts.add(t.copy(newId: newId)
+          ..normY = (t.normY + 0.07).clamp(0.05, 0.95)));
+        break;
+      case TrackKind.audio:
+        final a = _audios.firstWhere((e) => e.id == id);
+        await _ensureCtrl(newId, a.path, muted: false);
+        setState(() => _audios.add(a.copy(newId: newId)));
+        break;
+    }
+    setState(() => _selectedLayerId = newId);
+  }
+
+  void _deleteSelected() {
+    final layerId = _selectedLayerId;
+    if (layerId != null) {
+      _pushUndo();
+      setState(() {
+        _overlays.removeWhere((l) => l.id == layerId);
+        _texts.removeWhere((l) => l.id == layerId);
+        _audios.removeWhere((l) => l.id == layerId);
+        _selectedLayerId = null;
       });
+      _layerGate();
       return;
     }
     if (_clips.isEmpty || _selectedClipIndex < 0) {
-      _showSnack('Tap a clip first.');
+      _showSnack('Tap a clip or layer first.');
       return;
     }
     _pushUndo();
@@ -1417,30 +1661,47 @@ class _CutVexHomeScreenState extends State<CutVexHomeScreen> {
 
   // ---------- Volume ----------
   void _openVolumeSheet() {
+    final audio = _selectedAudio;
+    if (audio != null) {
+      _pushUndo();
+      _showVolumeSheet(audio.volume, (v) {
+        audio.volume = v;
+        _layerCtrls[audio.id]?.setVolume(v.clamp(0.0, 1.0));
+      });
+      return;
+    }
     final clip = _activeClip;
     if (clip == null) return;
     _pushUndo();
+    _showVolumeSheet(clip.volume, (v) {
+      clip.volume = v;
+      // Preview player caps at 100%; export can boost to 200%.
+      _videoController?.setVolume(v.clamp(0.0, 1.0));
+    });
+  }
+
+  void _showVolumeSheet(double initial, ValueChanged<double> onChanged) {
+    double value = initial;
     showModalBottomSheet(
       context: context,
       backgroundColor: const Color(0xFF16161C),
       builder: (_) => StatefulBuilder(
-        builder: (ctx, setModalState) => Padding(
+        builder: (ctx, setSheet) => Padding(
           padding: const EdgeInsets.all(20),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Text('Volume: ${(clip.volume * 100).round()}%',
+              Text('Volume: ${(value * 100).round()}%',
                   style: const TextStyle(
                       fontSize: 16, fontWeight: FontWeight.bold)),
               Slider(
-                value: clip.volume,
+                value: value,
                 min: 0.0,
                 max: 2.0,
                 activeColor: const Color(0xFF00E5FF),
                 onChanged: (v) {
-                  setModalState(() => clip.volume = v);
-                  // Preview player caps at 100%; export can boost to 200%.
-                  _videoController?.setVolume(v.clamp(0.0, 1.0));
+                  setSheet(() => value = v);
+                  onChanged(v);
                 },
               ),
             ],
@@ -1457,28 +1718,28 @@ class _CutVexHomeScreenState extends State<CutVexHomeScreen> {
     return math.max(0.5, math.min(wanted, room));
   }
 
-  bool get _textVisible =>
-      _overlayText.isNotEmpty &&
-      _playheadSec >= _textStart - 0.001 &&
-      _playheadSec <= _textStart + _textDur;
-
-  bool get _pipVisible {
-    final p = _pipOverlay;
-    return p != null &&
-        _playheadSec >= p.startSec - 0.001 &&
-        _playheadSec <= p.startSec + p.durSec;
+  /// Changes when the visible set of layers or the current clip changes.
+  int _visSig() {
+    final t = _playheadSec;
+    int h = _clipIndexAtTime(t);
+    for (final l in _overlays) {
+      if (_inRange(t, l.startSec, l.durSec)) h = Object.hash(h, l.id);
+    }
+    for (final l in _texts) {
+      if (_inRange(t, l.startSec, l.durSec)) h = Object.hash(h, l.id);
+    }
+    for (final l in _audios) {
+      if (_inRange(t, l.startSec, l.durSec)) h = Object.hash(h, l.id);
+    }
+    return h;
   }
-
-  int _visSig() =>
-      (_textVisible ? 1 : 0) |
-      (_pipVisible ? 2 : 0) |
-      (_clipIndexAtTime(_playheadSec) << 2);
 
   /// Rebuild the screen only when something visible actually changes.
   void _afterPlayheadChange() {
     final sig = _visSig();
     if (sig != _lastVisSig) {
       _lastVisSig = sig;
+      _layerGate();
       if (mounted) setState(() {});
     }
   }
@@ -1493,6 +1754,7 @@ class _CutVexHomeScreenState extends State<CutVexHomeScreen> {
     do {
       _scrubPending = false;
       await _syncVideoToPlayhead();
+      await _layerSeek();
     } while (_scrubPending);
     _scrubBusy = false;
   }
@@ -1507,42 +1769,58 @@ class _CutVexHomeScreenState extends State<CutVexHomeScreen> {
     if (_isPlaying) _togglePlayback();
   }
 
-  void _onLayerTap(TrackKind k) {
-    switch (k) {
-      case TrackKind.overlay:
-        _openMediaPicker(asPip: true);
-        break;
+  void _onLayerTap(String id) {
+    switch (_kindOf(id)) {
       case TrackKind.text:
-        _openTextEditor();
+        _openTextEditor(existing: _texts.firstWhere((t) => t.id == id));
         break;
       case TrackKind.audio:
-        _pickAudioTrack();
+        _openVolumeSheet();
+        break;
+      default:
         break;
     }
   }
 
-  void _onLayerChanged(TrackKind k, double start, double dur) {
+  void _onLayerChanged(String id, double start, double dur) {
+    _pushUndo();
     setState(() {
-      switch (k) {
-        case TrackKind.overlay:
-          _pipOverlay
-            ?..startSec = start
-            ..durSec = dur;
-          break;
-        case TrackKind.text:
-          _textStart = start;
-          _textDur = dur;
-          break;
-        case TrackKind.audio:
-          _audioStart = start;
-          _audioDur = dur;
-          break;
+      for (final o in _overlays) {
+        if (o.id == id) {
+          _applyTrim(start, dur, o.startSec, o.durSec, (d) => o.inSec += d);
+          o.startSec = start;
+          o.durSec = dur;
+        }
+      }
+      for (final t in _texts) {
+        if (t.id == id) {
+          t.startSec = start;
+          t.durSec = dur;
+        }
+      }
+      for (final a in _audios) {
+        if (a.id == id) {
+          _applyTrim(start, dur, a.startSec, a.durSec, (d) => a.inSec += d);
+          a.startSec = start;
+          a.durSec = dur;
+        }
       }
     });
+    _layerGate();
+  }
+
+  /// If the end stayed put but the start moved, the left edge was trimmed:
+  /// move the in-point of the source by the same amount.
+  void _applyTrim(double newStart, double newDur, double oldStart,
+      double oldDur, void Function(double) addIn) {
+    final endMoved = ((newStart + newDur) - (oldStart + oldDur)).abs();
+    final startMoved = newStart - oldStart;
+    if (endMoved < 0.001 && startMoved.abs() > 0.001) addIn(startMoved);
   }
 
   void _trimClip(int i, bool leftEdge, double dxSec) {
     if (i < 0 || i >= _clips.length) return;
+    if (_isPlaying) _stopPlayback();
     final clip = _clips[i];
     final deltaSrc = dxSec * clip.speed;
     setState(() {
@@ -1557,6 +1835,107 @@ class _CutVexHomeScreenState extends State<CutVexHomeScreen> {
       _playheadSec = _playheadSec.clamp(0.0, _totalTimelineSeconds);
     });
     _scrubSync();
+  }
+
+  // ---------- Preview layers (overlays + text) ----------
+  List<Widget> _previewLayers(BoxConstraints box) {
+    final t = _playheadSec;
+    const cyan = Color(0xFF00E5FF);
+    final out = <Widget>[];
+
+    for (final o in _overlays) {
+      if (!_inRange(t, o.startSec, o.durSec)) continue;
+      final w = box.maxWidth * o.scale;
+      final h = w / o.aspectRatio;
+      final sel = _selectedLayerId == o.id;
+      final ctrl = _layerCtrls[o.id];
+      out.add(Positioned(
+        left: o.normX * box.maxWidth - w / 2,
+        top: o.normY * box.maxHeight - h / 2,
+        child: GestureDetector(
+          onTap: () => setState(() => _selectedLayerId = o.id),
+          onScaleStart: (_) {
+            _pushUndo();
+            _gestureBase = o.scale;
+            setState(() => _selectedLayerId = o.id);
+          },
+          onScaleUpdate: (d) => setState(() {
+            o.scale = (_gestureBase * d.scale).clamp(0.1, 1.0);
+            o.normX = (o.normX + d.focalPointDelta.dx / box.maxWidth)
+                .clamp(0.05, 0.95);
+            o.normY = (o.normY + d.focalPointDelta.dy / box.maxHeight)
+                .clamp(0.05, 0.95);
+          }),
+          child: Container(
+            width: w,
+            height: h,
+            decoration: BoxDecoration(
+              border: Border.all(
+                  color: sel ? cyan : Colors.white24, width: sel ? 2 : 1),
+            ),
+            child: !o.isVideo
+                ? Image.file(File(o.path), fit: BoxFit.cover)
+                : (ctrl != null && ctrl.value.isInitialized
+                    ? VideoPlayer(ctrl)
+                    : Container(color: Colors.black26)),
+          ),
+        ),
+      ));
+    }
+
+    for (final tx in _texts) {
+      if (!_inRange(t, tx.startSec, tx.durSec)) continue;
+      final sel = _selectedLayerId == tx.id;
+      out.add(Positioned(
+        left: tx.normX * box.maxWidth,
+        top: tx.normY * box.maxHeight,
+        child: FractionalTranslation(
+          translation: const Offset(-0.5, -0.5),
+          child: GestureDetector(
+            onTap: () {
+              if (sel) {
+                _openTextEditor(existing: tx);
+              } else {
+                setState(() => _selectedLayerId = tx.id);
+              }
+            },
+            onScaleStart: (_) {
+              _pushUndo();
+              _gestureBase = tx.fontScale;
+              setState(() => _selectedLayerId = tx.id);
+            },
+            onScaleUpdate: (d) => setState(() {
+              tx.fontScale = (_gestureBase * d.scale).clamp(0.5, 4.0);
+              tx.normX = (tx.normX + d.focalPointDelta.dx / box.maxWidth)
+                  .clamp(0.05, 0.95);
+              tx.normY = (tx.normY + d.focalPointDelta.dy / box.maxHeight)
+                  .clamp(0.05, 0.95);
+            }),
+            child: ConstrainedBox(
+              constraints: BoxConstraints(maxWidth: box.maxWidth * 0.9),
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                decoration: BoxDecoration(
+                  color: Colors.black54,
+                  borderRadius: BorderRadius.circular(6),
+                  border: Border.all(color: sel ? cyan : Colors.transparent),
+                ),
+                child: Text(
+                  tx.text,
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    color: tx.color,
+                    fontSize: box.maxHeight * 0.036 * tx.fontScale,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ));
+    }
+    return out;
   }
 
   Widget _toolBtn(IconData icon, String label, VoidCallback onTap) {
