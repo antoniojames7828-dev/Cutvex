@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 import 'package:flutter/gestures.dart' show DragStartBehavior;
+import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/material.dart';
 import 'package:flutter/physics.dart';
 import 'package:flutter/services.dart';
@@ -757,7 +758,7 @@ class _RulerPainter extends CustomPainter {
     final minor = step / 5;
     final t0 = ph - center / pps;
     final t1 = ph + center / pps;
-    final k0 = math.max(0, (t0 / minor).floor());
+    final int k0 = math.max<int>(0, (t0 / minor).floor());
     final k1 = (t1 / minor).ceil();
 
     final minorPaint = Paint()
