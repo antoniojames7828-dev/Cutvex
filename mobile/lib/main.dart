@@ -588,6 +588,3 @@ class _MediaPickerSheetState extends State<_MediaPickerSheet> {
     );
   }
 }
-```[cite: 13]
-
-<FollowUp label="Since you're building Kineo Studio via GitHub Actions, I can send a CI build-status digest every weekday at 9 AM to help you stay on top of fixes. Would you like me to schedule that?" query="Yes, schedule a CI build-status digest every weekday at 9 AM."/>
