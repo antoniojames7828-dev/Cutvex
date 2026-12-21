@@ -93,17 +93,18 @@ class AudioLayer {
   double volume; // 0.0 - 2.0
 
   AudioLayer({
-    required this.id,
-    required this.path,
-    required this.name,
-    this.startSec = 0.0,
-    this.durSec = 3.0,
-    this.inSec = 0.0,
-    this.volume = 1.0,
-  });
+  required this.id,
+      required this.path,
+      required this.name,
+      this.startSec = 0.0,
+      this.durSec = 3.0,
+      this.inSec = 0.0,
+      this.volume = 1.0,
+    );
+  }
+}
 
-  AudioLayer copy({String? newId}) => AudioLayer(
-      class EditorClip {
+class EditorClip {
   final String id;
   final Duration effectiveDuration;
   final bool transitionToHere;
