@@ -5,8 +5,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter/physics.dart';
 import 'package:flutter/services.dart';
 import 'layers.dart';
-import 'main.dart' show EditorClip;
-
 /// One block on the upper tracks (overlay, text or audio).
 class TimelineLayer {
   final String id;
@@ -55,7 +53,7 @@ class _Lane {
 ///  * Scrubbing starts the moment the finger moves (no dead zone) and ends
 ///    with a friction fling.
 class CutVexTimeline extends StatefulWidget {
-  final List<EditorClip> clips;
+ final List<TimelineLayer> clips;
   final int selectedIndex;
   final List<TimelineLayer> layers;
   final String? selectedLayerId;
