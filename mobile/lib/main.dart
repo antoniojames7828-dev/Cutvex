@@ -43,6 +43,7 @@ class EditorClip {
   String title;
   double trimStartSec;
   double duration;
+  double sourceDuration;
   double speed;
   double volume;
   String filter;
@@ -59,6 +60,7 @@ class EditorClip {
     required this.title,
     this.trimStartSec = 0.0,
     required this.duration,
+    double? sourceDuration,
     this.speed = 1.0,
     this.volume = 1.0,
     this.filter = 'Normal',
@@ -68,7 +70,7 @@ class EditorClip {
     this.bgRemoved = false,
     this.transitionToHere = 'None',
     this.thumbnails = const [],
-  });
+  }) : sourceDuration = sourceDuration ?? duration;
 
   double get effectiveDuration => duration / speed;
 
@@ -78,6 +80,7 @@ class EditorClip {
         title: title,
         trimStartSec: trimStartSec,
         duration: duration,
+        sourceDuration: sourceDuration,
         speed: speed,
         volume: volume,
         filter: filter,
@@ -117,6 +120,8 @@ class CutVexHomeScreen extends StatefulWidget {
 
 class _CutVexHomeScreenState extends State<CutVexHomeScreen> {
   final List<EditorClip> _clips = [];
+  final List<List<EditorClip>> _undoStack = [];
+  final List<List<EditorClip>> _redoStack = [];
   int _selectedClipIndex = -1;
   bool _isPlaying = false;
   bool _isBusy = false;
@@ -331,6 +336,7 @@ class _CutVexHomeScreenState extends State<CutVexHomeScreen> {
   }
 
   Future<void> _addVideoFile(String path, double durationSec) async {
+    _pushUndo();
     final clip = EditorClip(
       id: '${DateTime.now().microsecondsSinceEpoch}',
       sourcePath: path,
@@ -500,6 +506,7 @@ class _CutVexHomeScreenState extends State<CutVexHomeScreen> {
       return;
     }
 
+    _pushUndo();
     final splitSourceDelta = localEffective * clip.speed;
     final firstHalf = clip.clone()..duration = splitSourceDelta;
     final secondHalf = clip.clone()
@@ -548,6 +555,7 @@ class _CutVexHomeScreenState extends State<CutVexHomeScreen> {
                     fontWeight: FontWeight.w600,
                   ),
                   onSelected: (_) {
+                    _pushUndo();
                     setState(() => _clips[clipIndex].transitionToHere = t);
                     Navigator.pop(context);
                   },
@@ -641,6 +649,8 @@ class _CutVexHomeScreenState extends State<CutVexHomeScreen> {
   }
 
   void _openSpeedSheet() {
+    if (_activeClip == null) return;
+    _pushUndo();
     final clip = _activeClip;
     if (clip == null) return;
     showModalBottomSheet(
@@ -675,6 +685,8 @@ class _CutVexHomeScreenState extends State<CutVexHomeScreen> {
   }
 
   void _openFilterAndAdjustSheet() {
+    if (_activeClip == null) return;
+    _pushUndo();
     final clip = _activeClip;
     if (clip == null) return;
     final filters = ['Normal', 'Cinematic', 'Warm', 'Vivid', 'B&W'];
@@ -739,6 +751,8 @@ class _CutVexHomeScreenState extends State<CutVexHomeScreen> {
   }
 
   void _openMaskSheet() {
+    if (_activeClip == null) return;
+    _pushUndo();
     final clip = _activeClip;
     if (clip == null) return;
     final masks = ['None', 'Circle', 'Rectangle', 'Split'];
@@ -938,8 +952,24 @@ class _CutVexHomeScreenState extends State<CutVexHomeScreen> {
                       }
                     },
                   ),
+                  IconButton(
+                    icon: Icon(Icons.undo,
+                        color: _undoStack.isEmpty
+                            ? Colors.white24
+                            : Colors.white70),
+                    onPressed: _undoStack.isEmpty ? null : _undo,
+                  ),
+                  IconButton(
+                    icon: Icon(Icons.redo,
+                        color: _redoStack.isEmpty
+                            ? Colors.white24
+                            : Colors.white70),
+                    onPressed: _redoStack.isEmpty ? null : _redo,
+                  ),
                   const Spacer(),
                   GestureDetector(
+                    onLongPress: () => setState(() => _exportFps =
+                        _exportFps == 30 ? 60 : (_exportFps == 60 ? 24 : 30)),
                     onTap: () {
                       setState(() {
                         _exportResolution = _exportResolution == '1080p'
@@ -1198,6 +1228,8 @@ class _CutVexHomeScreenState extends State<CutVexHomeScreen> {
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
+                            _buildRuler(),
+                            const SizedBox(height: 6),
                             // Track 1: Video Strip + Transition Boxes
                             Row(
                               children: [
@@ -1222,42 +1254,7 @@ class _CutVexHomeScreenState extends State<CutVexHomeScreen> {
                                             size: 15, color: Colors.black),
                                       ),
                                     ),
-                                  GestureDetector(
-                                    onTap: () =>
-                                        setState(() => _selectedClipIndex = i),
-                                    child: Container(
-                                      width: (_clips[i].effectiveDuration *
-                                              _pxPerSec)
-                                          .clamp(48.0, 2000.0),
-                                      height: 54,
-                                      decoration: BoxDecoration(
-                                        color: const Color(0xFF1F1F28),
-                                        borderRadius: BorderRadius.circular(8),
-                                        border: Border.all(
-                                          color: _selectedClipIndex == i
-                                              ? Colors.white
-                                              : Colors.white12,
-                                          width:
-                                              _selectedClipIndex == i ? 2.5 : 1,
-                                        ),
-                                      ),
-                                      clipBehavior: Clip.antiAlias,
-                                      child: Row(
-                                        children: _clips[i]
-                                            .thumbnails
-                                            .map((bytes) => Expanded(
-                                                  child: bytes != null
-                                                      ? Image.memory(bytes,
-                                                          height: 54,
-                                                          fit: BoxFit.cover)
-                                                      : Container(
-                                                          color:
-                                                              Colors.white10),
-                                                ))
-                                            .toList(),
-                                      ),
-                                    ),
-                                  ),
+                                  _buildClipTile(i),
                                 ],
                               ],
                             ),
@@ -1325,6 +1322,7 @@ class _CutVexHomeScreenState extends State<CutVexHomeScreen> {
                                 ),
                               ),
                             ],
+                          ],
                         
                         ),
                       ),
@@ -1355,6 +1353,7 @@ class _CutVexHomeScreenState extends State<CutVexHomeScreen> {
                 children: [
                   _toolBtn(Icons.content_cut, 'Split', _splitSelectedClip),
                   _toolBtn(Icons.speed, 'Speed', _openSpeedSheet),
+                  _toolBtn(Icons.volume_up, 'Volume', _openVolumeSheet),
                   _toolBtn(Icons.music_note, 'Audio', _pickAudioTrack),
                   _toolBtn(Icons.text_fields, 'Text', _openTextEditor),
                   _toolBtn(Icons.layers, 'Overlay',
@@ -1363,33 +1362,211 @@ class _CutVexHomeScreenState extends State<CutVexHomeScreen> {
                       _openFilterAndAdjustSheet),
                   _toolBtn(Icons.vignette, 'Mask', _openMaskSheet),
                   _toolBtn(Icons.aspect_ratio, 'Ratio', _openRatioSheet),
-                  _toolBtn(Icons.copy, 'Duplicate', () {
-                    if (activeClip != null) {
-                      setState(() {
-                        _clips.insert(
-                            _selectedClipIndex + 1, activeClip.clone());
-                      });
-                    }
-                  }),
-                  _toolBtn(Icons.delete_outline, 'Delete', () {
-                    if (_clips.isNotEmpty && _selectedClipIndex >= 0) {
-                      setState(() {
-                        _clips.removeAt(_selectedClipIndex);
-                        _selectedClipIndex = _clips.isEmpty ? -1 : 0;
-                        _playheadSec = 0.0;
-                      });
-                      if (_clips.isEmpty) {
-                        _videoController?.dispose();
-                        _videoController = null;
-                      } else {
-                        _syncVideoToPlayhead(forceReload: true);
-                      }
-                    }
-                  }),
+                  _toolBtn(Icons.copy, 'Duplicate', _duplicateSelected),
+                  _toolBtn(Icons.delete_outline, 'Delete', _deleteSelected),
                 ],
               ),
             ),
           ],
+        ),
+      ),
+    );
+  }
+
+  // ---------- Undo / Redo ----------
+  List<EditorClip> _copyClips() => _clips.map((c) => c.clone()).toList();
+
+  void _pushUndo() {
+    _undoStack.add(_copyClips());
+    if (_undoStack.length > 40) _undoStack.removeAt(0);
+    _redoStack.clear();
+  }
+
+  Future<void> _undo() async {
+    if (_undoStack.isEmpty) return;
+    if (_isPlaying) _togglePlayback();
+    _redoStack.add(_copyClips());
+    await _restore(_undoStack.removeLast());
+  }
+
+  Future<void> _redo() async {
+    if (_redoStack.isEmpty) return;
+    if (_isPlaying) _togglePlayback();
+    _undoStack.add(_copyClips());
+    await _restore(_redoStack.removeLast());
+  }
+
+  Future<void> _restore(List<EditorClip> list) async {
+    setState(() {
+      _clips
+        ..clear()
+        ..addAll(list);
+      _selectedClipIndex =
+          _clips.isEmpty ? -1 : _selectedClipIndex.clamp(0, _clips.length - 1);
+      _playheadSec = _playheadSec.clamp(0.0, _totalTimelineSeconds);
+    });
+    if (_clips.isEmpty) {
+      _videoController?.dispose();
+      _videoController = null;
+      _loadedClipIndex = -1;
+      return;
+    }
+    await _syncVideoToPlayhead(forceReload: true);
+  }
+
+  // ---------- Duplicate / Delete ----------
+  void _duplicateSelected() {
+    final clip = _activeClip;
+    if (clip == null) return;
+    final idx = _selectedClipIndex < 0 ? 0 : _selectedClipIndex;
+    _pushUndo();
+    setState(() {
+      _clips.insert(idx + 1, clip.clone());
+      _selectedClipIndex = idx + 1;
+    });
+  }
+
+  void _deleteSelected() {
+    if (_clips.isEmpty || _selectedClipIndex < 0) {
+      _showSnack('Tap a clip first.');
+      return;
+    }
+    _pushUndo();
+    setState(() {
+      _clips.removeAt(_selectedClipIndex);
+      _selectedClipIndex = _clips.isEmpty ? -1 : 0;
+      _playheadSec = 0.0;
+    });
+    if (_clips.isEmpty) {
+      _videoController?.dispose();
+      _videoController = null;
+      _loadedClipIndex = -1;
+    } else {
+      _syncVideoToPlayhead(forceReload: true);
+    }
+  }
+
+  // ---------- Volume ----------
+  void _openVolumeSheet() {
+    final clip = _activeClip;
+    if (clip == null) return;
+    _pushUndo();
+    showModalBottomSheet(
+      context: context,
+      backgroundColor: const Color(0xFF16161C),
+      builder: (_) => StatefulBuilder(
+        builder: (ctx, setModalState) => Padding(
+          padding: const EdgeInsets.all(20),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text('Volume: ${(clip.volume * 100).round()}%',
+                  style: const TextStyle(
+                      fontSize: 16, fontWeight: FontWeight.bold)),
+              Slider(
+                value: clip.volume,
+                min: 0.0,
+                max: 2.0,
+                activeColor: const Color(0xFF00E5FF),
+                onChanged: (v) {
+                  setModalState(() => clip.volume = v);
+                  // Preview player caps at 100%; export can boost to 200%.
+                  _videoController?.setVolume(v.clamp(0.0, 1.0));
+                },
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  // ---------- Timeline: trim handles + ruler ----------
+  void _trimClip(EditorClip clip,
+      {required bool leftEdge, required double dxPx}) {
+    final deltaSrc = dxPx / _pxPerSec * clip.speed;
+    setState(() {
+      if (leftEdge) {
+        final d = deltaSrc.clamp(-clip.trimStartSec, clip.duration - 0.5);
+        clip.trimStartSec += d;
+        clip.duration -= d;
+      } else {
+        final maxLen = clip.sourceDuration - clip.trimStartSec;
+        clip.duration = (clip.duration + deltaSrc).clamp(0.5, maxLen);
+      }
+    });
+    _syncVideoToPlayhead();
+  }
+
+  Widget _trimHandle(EditorClip clip, {required bool leftEdge}) {
+    return Positioned(
+      left: leftEdge ? 0 : null,
+      right: leftEdge ? null : 0,
+      top: 0,
+      bottom: 0,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onHorizontalDragStart: (_) => _pushUndo(),
+        onHorizontalDragUpdate: (d) =>
+            _trimClip(clip, leftEdge: leftEdge, dxPx: d.delta.dx),
+        child: Container(
+          width: 14,
+          color: Colors.white,
+          alignment: Alignment.center,
+          child: Container(width: 2, height: 18, color: Colors.black45),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildClipTile(int i) {
+    final clip = _clips[i];
+    final selected = _selectedClipIndex == i;
+    return GestureDetector(
+      onTap: () => setState(() => _selectedClipIndex = i),
+      child: Container(
+        width: (clip.effectiveDuration * _pxPerSec).clamp(48.0, 2000.0),
+        height: 54,
+        decoration: BoxDecoration(
+          color: const Color(0xFF1F1F28),
+          borderRadius: BorderRadius.circular(8),
+          border: Border.all(
+            color: selected ? Colors.white : Colors.white12,
+            width: selected ? 2.5 : 1,
+          ),
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            Row(
+              children: clip.thumbnails
+                  .map((bytes) => Expanded(
+                        child: bytes != null
+                            ? Image.memory(bytes, height: 54, fit: BoxFit.cover)
+                            : Container(color: Colors.white10),
+                      ))
+                  .toList(),
+            ),
+            if (selected) ...[
+              _trimHandle(clip, leftEdge: true),
+              _trimHandle(clip, leftEdge: false),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildRuler() {
+    final secs = _totalTimelineSeconds.ceil().clamp(1, 600);
+    return Row(
+      children: List.generate(
+        secs,
+        (s) => SizedBox(
+          width: _pxPerSec,
+          child: Text('${s}s',
+              style: const TextStyle(fontSize: 9, color: Colors.white38)),
         ),
       ),
     );
