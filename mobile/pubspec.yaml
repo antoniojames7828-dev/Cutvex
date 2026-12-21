@@ -1,23 +1,10 @@
-name: cutvex
-description: CutVex Pro Mobile Video Editor
-publish_to: 'none'
-version: 1.0.0+1
-
-environment:
-  sdk: '>=3.2.0 <4.0.0'
-
 dependencies:
   flutter:
     sdk: flutter
-  gal: ^2.3.0
-  http: ^1.2.0
-  path_provider: ^2.1.2
-  photo_manager: ^3.0.0
-  video_player: ^2.8.6
-  fc_native_video_thumbnail: ^0.17.2
-  ffmpeg_kit_flutter_new_min_gpl: ^4.0.0
+  shared_preferences: ^2.3.0
+  uuid: ^4.5.1
+  photo_manager: ^3.6.0
+  file_picker: ^8.1.0
+  video_player: ^2.9.0
+  ffmpeg_kit_flutter_new_min_gpl: ^1.0.0
   google_mlkit_selfie_segmentation: ^0.10.0
-  file_picker: ^13.6.3
-
-flutter:
-  uses-material-design: true
