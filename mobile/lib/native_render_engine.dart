@@ -14,16 +14,21 @@ class NativeRenderEngine {
     if (resolution == '2K') shortSide = 1440;
     if (resolution == '4K') shortSide = 2160;
 
+    int even(num v) {
+      final r = v.round();
+      return r.isEven ? r : r + 1;
+    }
+
     switch (aspectRatio) {
       case '16:9':
-        return [(shortSide * 16 / 9).round(), shortSide];
+        return [even(shortSide * 16 / 9), shortSide];
       case '1:1':
         return [shortSide, shortSide];
       case '4:5':
-        return [shortSide, (shortSide * 5 / 4).round()];
+        return [shortSide, even(shortSide * 5 / 4)];
       case '9:16':
       default:
-        return [shortSide, (shortSide * 16 / 9).round()];
+        return [shortSide, even(shortSide * 16 / 9)];
     }
   }
 
@@ -64,6 +69,22 @@ class NativeRenderEngine {
     }
   }
 
+  /// atempo only accepts 0.5-2.0 on many FFmpeg builds, so chain it.
+  static String _atempoChain(double speed) {
+    final parts = <String>[];
+    double s = speed;
+    while (s > 2.0) {
+      parts.add('atempo=2.0');
+      s /= 2.0;
+    }
+    while (s < 0.5) {
+      parts.add('atempo=0.5');
+      s /= 0.5;
+    }
+    parts.add('atempo=${s.toStringAsFixed(4)}');
+    return parts.join(',');
+  }
+
   static Future<bool> _hasAudioStream(String filePath) async {
     try {
       final session = await FFprobeKit.getMediaInformation(filePath);
@@ -74,6 +95,30 @@ class NativeRenderEngine {
       }
     } catch (_) {}
     return false;
+  }
+
+  /// drawtext needs a real font file on Android.
+  static String _fontOption() {
+    if (!Platform.isAndroid) return '';
+    const candidates = [
+      '/system/fonts/Roboto-Regular.ttf',
+      '/system/fonts/DroidSans.ttf',
+      '/system/fonts/NotoSans-Regular.ttf',
+    ];
+    for (final f in candidates) {
+      if (File(f).existsSync()) return "fontfile='$f':";
+    }
+    return '';
+  }
+
+  static String _escapeDrawText(String text) {
+    return text
+        .replaceAll('\\', '\\\\')
+        .replaceAll("'", '\u2019')
+        .replaceAll('"', '\u201D')
+        .replaceAll(':', '\\:')
+        .replaceAll('%', '\\%')
+        .replaceAll('\n', ' ');
   }
 
   static Future<Uint8List?> generateAiPersonMask(String imagePath) async {
@@ -107,8 +152,18 @@ class NativeRenderEngine {
     required void Function(double progress) onProgress,
     required void Function(String outputPath) onSuccess,
     required void Function(String error) onError,
+    // New, optional: timeline timing for the upper tracks.
+    double textStartSec = 0.0,
+    double? textDurSec,
+    double audioStartSec = 0.0,
+    double? audioDurSec,
   }) async {
     try {
+      if (clips.isEmpty) {
+        onError('Add at least one clip before exporting.');
+        return;
+      }
+
       final dir = await getTemporaryDirectory();
       final outPath =
           '${dir.path}/cutvex_${DateTime.now().millisecondsSinceEpoch}.mp4';
@@ -121,6 +176,7 @@ class NativeRenderEngine {
       final List<String> filterChains = [];
       final List<double> effectiveDurations = [];
 
+      // ------------------------------------------------------------ clips
       for (int i = 0; i < clips.length; i++) {
         final clip = clips[i];
         inputs.add('-i "${clip.sourcePath}"');
@@ -141,25 +197,26 @@ class NativeRenderEngine {
           '[$i:v]trim=start=${trimStart.toStringAsFixed(3)}:duration=${dur.toStringAsFixed(3)},'
           'setpts=(PTS-STARTPTS)/$speed,'
           'scale=$outW:$outH:force_original_aspect_ratio=increase,crop=$outW:$outH,'
-          'fps=$fps,$colorFilter,format=yuv420p[v$i]',
+          'setsar=1,fps=$fps,$colorFilter,format=yuv420p[v$i]',
         );
 
         final hasAudio = await _hasAudioStream(clip.sourcePath);
         if (hasAudio && vol > 0.01) {
           filterChains.add(
             '[$i:a]atrim=start=${trimStart.toStringAsFixed(3)}:duration=${dur.toStringAsFixed(3)},'
-            'asetpts=PTS-STARTPTS,atempo=$speed,volume=$vol,'
-            'aresample=44100:async=1[a$i]',
+            'asetpts=PTS-STARTPTS,${_atempoChain(speed)},volume=${vol.toStringAsFixed(2)},'
+            'aresample=44100:async=1,aformat=sample_fmts=fltp:channel_layouts=stereo[a$i]',
           );
         } else {
           final outDur = (dur / speed).toStringAsFixed(3);
           filterChains.add(
             'anullsrc=channel_layout=stereo:sample_rate=44100,'
-            'atrim=duration=$outDur[a$i]',
+            'atrim=duration=$outDur,aformat=sample_fmts=fltp:channel_layouts=stereo[a$i]',
           );
         }
       }
 
+      // ------------------------------------------- joins and transitions
       String lastVideoLabel = '[v0]';
       String lastAudioLabel = '[a0]';
 
@@ -199,40 +256,81 @@ class NativeRenderEngine {
 
       int nextInputIdx = clips.length;
 
+      // ------------------------------------------------------ overlay (PiP)
       if (pipOverlay != null) {
-        inputs.add('-i "${pipOverlay.path}"');
-        final pipW = (outW * pipOverlay.scale).round();
+        final bool pipIsVideo = pipOverlay.isVideo == true;
+        final double pipStart =
+            (pipOverlay.startSec as num).toDouble().clamp(0.0, 99999.0);
+        final double pipDur =
+            (pipOverlay.durSec as num).toDouble().clamp(0.2, 99999.0);
+        final double pipEnd = pipStart + pipDur;
+
+        if (pipIsVideo) {
+          inputs.add('-i "${pipOverlay.path}"');
+        } else {
+          // A still image must be looped so it lasts for its duration.
+          inputs.add(
+            '-loop 1 -framerate $fps -t ${pipDur.toStringAsFixed(3)} -i "${pipOverlay.path}"',
+          );
+        }
+
+        final pipW = (((outW * (pipOverlay.scale as num)) / 2).round()) * 2;
         final pipX = ((pipOverlay.normX * outW) - (pipW / 2)).round();
         final pipY =
             ((pipOverlay.normY * outH) - ((pipW / pipOverlay.aspectRatio) / 2))
                 .round();
 
-        filterChains.add('[$nextInputIdx:v]scale=$pipW:-1[pipv]');
+        final trimPart = pipIsVideo
+            ? 'trim=duration=${pipDur.toStringAsFixed(3)},'
+            : '';
+        // Shift the overlay stream so it begins at its timeline start.
         filterChains.add(
-          '$lastVideoLabel[pipv]overlay=$pipX:$pipY:shortest=1[vpip]',
+          '[$nextInputIdx:v]${trimPart}format=rgba,'
+          'setpts=PTS-STARTPTS+${pipStart.toStringAsFixed(3)}/TB,'
+          'scale=$pipW:-2[pipv]',
+        );
+        filterChains.add(
+          '$lastVideoLabel[pipv]overlay=$pipX:$pipY:format=auto:eof_action=pass:'
+          "enable='between(t,${pipStart.toStringAsFixed(3)},${pipEnd.toStringAsFixed(3)})'[vpip]",
         );
         lastVideoLabel = '[vpip]';
         nextInputIdx++;
       }
 
+      // ------------------------------------------------------ custom audio
       if (customAudioPath != null &&
           customAudioPath.isNotEmpty &&
           await File(customAudioPath).exists()) {
         inputs.add('-i "$customAudioPath"');
+        final delayMs = (audioStartSec * 1000).round().clamp(0, 9999999);
+        final lenPart = (audioDurSec != null && audioDurSec > 0.05)
+            ? 'atrim=duration=${audioDurSec.toStringAsFixed(3)},'
+            : '';
         filterChains.add(
-          '$lastAudioLabel[$nextInputIdx:a]amix=inputs=2:duration=first:dropout_transition=2[aout]',
+          '[$nextInputIdx:a]${lenPart}asetpts=PTS-STARTPTS,'
+          'aresample=44100,aformat=sample_fmts=fltp:channel_layouts=stereo,'
+          'adelay=$delayMs:all=1[cust]',
+        );
+        filterChains.add(
+          '$lastAudioLabel[cust]amix=inputs=2:duration=first:'
+          'dropout_transition=0:normalize=0[aout]',
         );
         lastAudioLabel = '[aout]';
         nextInputIdx++;
       }
 
+      // ------------------------------------------------------------- text
       if (overlayText.isNotEmpty) {
-        final safeText =
-            overlayText.replaceAll("'", "\\'").replaceAll(':', '\\:');
+        final safeText = _escapeDrawText(overlayText);
+        final tStart = textStartSec.clamp(0.0, 99999.0);
+        final tEnd = (textDurSec != null && textDurSec > 0.05)
+            ? tStart + textDurSec
+            : 99999.0;
         filterChains.add(
-          '$lastVideoLabel drawtext=text=\'$safeText\':fontcolor=white:'
+          '$lastVideoLabel drawtext=${_fontOption()}text=\'$safeText\':fontcolor=white:'
           'fontsize=${(outH * 0.036).round()}:box=1:boxcolor=black@0.65:'
-          'boxborderw=14:x=(w-text_w)/2:y=h-th-${(outH * 0.09).round()}[vout]',
+          'boxborderw=14:x=(w-text_w)/2:y=h-th-${(outH * 0.09).round()}:'
+          "enable='between(t,${tStart.toStringAsFixed(3)},${tEnd.toStringAsFixed(3)})'[vout]",
         );
         lastVideoLabel = '[vout]';
       }
@@ -246,13 +344,22 @@ class NativeRenderEngine {
       await FFmpegKit.executeAsync(
         command,
         (session) async {
-          final code = await session.getReturnCode();
-          if (ReturnCode.isSuccess(code)) {
-            await Gal.putVideo(outPath);
-            onSuccess(outPath);
-          } else {
-            final log = await session.getOutput();
-            onError(log?.split('\n').last ?? 'FFmpeg render failed');
+          try {
+            final code = await session.getReturnCode();
+            if (ReturnCode.isSuccess(code)) {
+              if (!await Gal.hasAccess()) await Gal.requestAccess();
+              await Gal.putVideo(outPath);
+              onSuccess(outPath);
+            } else {
+              final log = await session.getOutput();
+              final lines = (log ?? '')
+                  .split('\n')
+                  .where((l) => l.trim().isNotEmpty)
+                  .toList();
+              onError(lines.isEmpty ? 'FFmpeg render failed' : lines.last);
+            }
+          } catch (e) {
+            onError(e.toString());
           }
         },
         null,
