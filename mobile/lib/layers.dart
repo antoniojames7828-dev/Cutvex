@@ -103,12 +103,18 @@ class AudioLayer {
   });
 
   AudioLayer copy({String? newId}) => AudioLayer(
-        id: newId ?? id,
-        path: path,
-        name: name,
-        startSec: startSec,
-        durSec: durSec,
-        inSec: inSec,
-        volume: volume,
-      );
+      class EditorClip {
+  final String id;
+  final Duration effectiveDuration;
+  final bool transitionToHere;
+  final double speed;
+  final List<dynamic> thumbnails;
+
+  const EditorClip({
+    required this.id,
+    this.effectiveDuration = Duration.zero,
+    this.transitionToHere = false,
+    this.speed = 1.0,
+    this.thumbnails = const [],
+  });
 }
