@@ -145,18 +145,15 @@ class NativeRenderEngine {
     required String resolution,
     required String aspectRatio,
     required int fps,
-    required String overlayText,
-    required dynamic pipOverlay,
-    String? customAudioPath,
+    // Any number of layers; each needs the fields of OverlayLayer,
+    // TextLayer and AudioLayer (see layers.dart).
+    List<dynamic> overlays = const [],
+    List<dynamic> texts = const [],
+    List<dynamic> audios = const [],
     required double totalDurationSec,
     required void Function(double progress) onProgress,
     required void Function(String outputPath) onSuccess,
     required void Function(String error) onError,
-    // New, optional: timeline timing for the upper tracks.
-    double textStartSec = 0.0,
-    double? textDurSec,
-    double audioStartSec = 0.0,
-    double? audioDurSec,
   }) async {
     try {
       if (clips.isEmpty) {
@@ -256,83 +253,100 @@ class NativeRenderEngine {
 
       int nextInputIdx = clips.length;
 
-      // ------------------------------------------------------ overlay (PiP)
-      if (pipOverlay != null) {
-        final bool pipIsVideo = pipOverlay.isVideo == true;
-        final double pipStart =
-            (pipOverlay.startSec as num).toDouble().clamp(0.0, 99999.0);
-        final double pipDur =
-            (pipOverlay.durSec as num).toDouble().clamp(0.2, 99999.0);
-        final double pipEnd = pipStart + pipDur;
+      // --------------------------------------------------------- overlays
+      for (int k = 0; k < overlays.length; k++) {
+        final o = overlays[k];
+        final bool isVideo = o.isVideo == true;
+        final double st = (o.startSec as num).toDouble().clamp(0.0, 99999.0);
+        final double du = (o.durSec as num).toDouble().clamp(0.2, 99999.0);
+        final double inS = (o.inSec as num).toDouble().clamp(0.0, 99999.0);
+        final double en = st + du;
+        final int idx = nextInputIdx++;
 
-        if (pipIsVideo) {
-          inputs.add('-i "${pipOverlay.path}"');
+        if (isVideo) {
+          // Loop short videos so the layer can be longer than the file.
+          inputs.add('-stream_loop -1 -i "${o.path}"');
         } else {
-          // A still image must be looped so it lasts for its duration.
           inputs.add(
-            '-loop 1 -framerate $fps -t ${pipDur.toStringAsFixed(3)} -i "${pipOverlay.path}"',
+            '-loop 1 -framerate $fps -t ${du.toStringAsFixed(3)} -i "${o.path}"',
           );
         }
 
-        final pipW = (((outW * (pipOverlay.scale as num)) / 2).round()) * 2;
-        final pipX = ((pipOverlay.normX * outW) - (pipW / 2)).round();
-        final pipY =
-            ((pipOverlay.normY * outH) - ((pipW / pipOverlay.aspectRatio) / 2))
-                .round();
+        final double sc = (o.scale as num).toDouble();
+        final pipW = ((outW * sc) / 2).round() * 2;
+        final pipX = (((o.normX as num) * outW) - (pipW / 2)).round();
+        final pipY = (((o.normY as num) * outH) -
+                ((pipW / (o.aspectRatio as num)) / 2))
+            .round();
 
-        final trimPart = pipIsVideo
-            ? 'trim=duration=${pipDur.toStringAsFixed(3)},'
+        final trimPart = isVideo
+            ? 'trim=start=${inS.toStringAsFixed(3)}:duration=${du.toStringAsFixed(3)},'
             : '';
-        // Shift the overlay stream so it begins at its timeline start.
         filterChains.add(
-          '[$nextInputIdx:v]${trimPart}format=rgba,'
-          'setpts=PTS-STARTPTS+${pipStart.toStringAsFixed(3)}/TB,'
-          'scale=$pipW:-2[pipv]',
+          '[$idx:v]${trimPart}format=rgba,'
+          'setpts=PTS-STARTPTS+${st.toStringAsFixed(3)}/TB,'
+          'scale=$pipW:-2[pv$k]',
         );
         filterChains.add(
-          '$lastVideoLabel[pipv]overlay=$pipX:$pipY:format=auto:eof_action=pass:'
-          "enable='between(t,${pipStart.toStringAsFixed(3)},${pipEnd.toStringAsFixed(3)})'[vpip]",
+          '$lastVideoLabel[pv$k]overlay=$pipX:$pipY:format=auto:eof_action=pass:'
+          "enable='between(t,${st.toStringAsFixed(3)},${en.toStringAsFixed(3)})'[vo$k]",
         );
-        lastVideoLabel = '[vpip]';
-        nextInputIdx++;
+        lastVideoLabel = '[vo$k]';
       }
 
-      // ------------------------------------------------------ custom audio
-      if (customAudioPath != null &&
-          customAudioPath.isNotEmpty &&
-          await File(customAudioPath).exists()) {
-        inputs.add('-i "$customAudioPath"');
-        final delayMs = (audioStartSec * 1000).round().clamp(0, 9999999);
-        final lenPart = (audioDurSec != null && audioDurSec > 0.05)
-            ? 'atrim=duration=${audioDurSec.toStringAsFixed(3)},'
-            : '';
+      // ------------------------------------------------------- audio tracks
+      final List<String> audioLabels = [lastAudioLabel];
+      for (int k = 0; k < audios.length; k++) {
+        final a = audios[k];
+        final String path = a.path as String;
+        if (!await File(path).exists()) continue;
+        final double st = (a.startSec as num).toDouble().clamp(0.0, 99999.0);
+        final double du = (a.durSec as num).toDouble();
+        final double inS = (a.inSec as num).toDouble().clamp(0.0, 99999.0);
+        final double vol = (a.volume as num).toDouble().clamp(0.0, 2.0);
+        final delayMs = (st * 1000).round();
+        final int idx = nextInputIdx++;
+        inputs.add('-i "$path"');
+        final lenPart = du > 0.05
+            ? 'atrim=start=${inS.toStringAsFixed(3)}:duration=${du.toStringAsFixed(3)},'
+            : (inS > 0 ? 'atrim=start=${inS.toStringAsFixed(3)},' : '');
         filterChains.add(
-          '[$nextInputIdx:a]${lenPart}asetpts=PTS-STARTPTS,'
+          '[$idx:a]${lenPart}asetpts=PTS-STARTPTS,'
           'aresample=44100,aformat=sample_fmts=fltp:channel_layouts=stereo,'
-          'adelay=$delayMs:all=1[cust]',
+          'volume=${vol.toStringAsFixed(2)},adelay=$delayMs:all=1[ca$k]',
         );
+        audioLabels.add('[ca$k]');
+      }
+      if (audioLabels.length > 1) {
         filterChains.add(
-          '$lastAudioLabel[cust]amix=inputs=2:duration=first:'
+          '${audioLabels.join()}amix=inputs=${audioLabels.length}:duration=first:'
           'dropout_transition=0:normalize=0[aout]',
         );
         lastAudioLabel = '[aout]';
-        nextInputIdx++;
       }
 
-      // ------------------------------------------------------------- text
-      if (overlayText.isNotEmpty) {
-        final safeText = _escapeDrawText(overlayText);
-        final tStart = textStartSec.clamp(0.0, 99999.0);
-        final tEnd = (textDurSec != null && textDurSec > 0.05)
-            ? tStart + textDurSec
-            : 99999.0;
+      // ------------------------------------------------------- text layers
+      final fontOpt = _fontOption();
+      for (int k = 0; k < texts.length; k++) {
+        final t = texts[k];
+        final String raw = (t.text as String).trim();
+        if (raw.isEmpty) continue;
+        final safeText = _escapeDrawText(raw);
+        final double st = (t.startSec as num).toDouble().clamp(0.0, 99999.0);
+        final double en = st + (t.durSec as num).toDouble();
+        final double nx = (t.normX as num).toDouble();
+        final double ny = (t.normY as num).toDouble();
+        final int fs = (outH * 0.036 * (t.fontScale as num).toDouble())
+            .round()
+            .clamp(10, 600);
+        final String hex = (t.rgb as int).toRadixString(16).padLeft(6, '0');
         filterChains.add(
-          '$lastVideoLabel drawtext=${_fontOption()}text=\'$safeText\':fontcolor=white:'
-          'fontsize=${(outH * 0.036).round()}:box=1:boxcolor=black@0.65:'
-          'boxborderw=14:x=(w-text_w)/2:y=h-th-${(outH * 0.09).round()}:'
-          "enable='between(t,${tStart.toStringAsFixed(3)},${tEnd.toStringAsFixed(3)})'[vout]",
+          '$lastVideoLabel drawtext=${fontOpt}text=\'$safeText\':fontcolor=0x$hex:'
+          'fontsize=$fs:box=1:boxcolor=black@0.65:boxborderw=14:'
+          'x=(w*${nx.toStringAsFixed(4)}-text_w/2):y=(h*${ny.toStringAsFixed(4)}-text_h/2):'
+          "enable='between(t,${st.toStringAsFixed(3)},${en.toStringAsFixed(3)})'[vt$k]",
         );
-        lastVideoLabel = '[vout]';
+        lastVideoLabel = '[vt$k]';
       }
 
       final command =
