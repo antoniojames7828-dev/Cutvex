@@ -9,6 +9,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:photo_manager/photo_manager.dart';
 import 'package:video_player/video_player.dart';
 import 'native_render_engine.dart';
+import 'timeline.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
@@ -100,6 +101,8 @@ class PipOverlayItem {
   double normY;
   double scale;
   double aspectRatio;
+  double startSec;
+  double durSec;
 
   PipOverlayItem({
     required this.path,
@@ -108,6 +111,8 @@ class PipOverlayItem {
     this.normY = 0.35,
     this.scale = 0.38,
     this.aspectRatio = 1.0,
+    this.startSec = 0.0,
+    this.durSec = 3.0,
   });
 }
 
@@ -125,7 +130,17 @@ class _CutVexHomeScreenState extends State<CutVexHomeScreen> {
   int _selectedClipIndex = -1;
   bool _isPlaying = false;
   bool _isBusy = false;
-  double _playheadSec = 0.0;
+  final ValueNotifier<double> _playhead = ValueNotifier<double>(0.0);
+  double get _playheadSec => _playhead.value;
+  set _playheadSec(double v) => _playhead.value = v;
+  TrackKind? _selectedLayer;
+  double _textStart = 0.0;
+  double _textDur = 3.0;
+  double _audioStart = 0.0;
+  double _audioDur = 0.0;
+  bool _scrubBusy = false;
+  bool _scrubPending = false;
+  int _lastVisSig = -1;
 
   String _aspectRatio = '9:16';
   String _exportResolution = '1080p';
@@ -143,9 +158,6 @@ class _CutVexHomeScreenState extends State<CutVexHomeScreen> {
   VideoPlayerController? _pipController;
   int _loadedClipIndex = -1;
   Timer? _playbackTimer;
-  final ScrollController _timelineScroll = ScrollController();
-
-  static const double _pxPerSec = 52.0;
 
   double get _totalTimelineSeconds {
     if (_clips.isEmpty) return 0.0;
@@ -165,7 +177,7 @@ class _CutVexHomeScreenState extends State<CutVexHomeScreen> {
     _playbackTimer?.cancel();
     _videoController?.dispose();
     _pipController?.dispose();
-    _timelineScroll.dispose();
+    _playhead.dispose();
     super.dispose();
   }
 
@@ -355,6 +367,7 @@ class _CutVexHomeScreenState extends State<CutVexHomeScreen> {
     _pipController?.dispose();
     _pipController = null;
     double ar = 1.0;
+    double dur = 3.0;
 
     if (isVideo) {
       final ctrl = VideoPlayerController.file(File(path));
@@ -362,6 +375,7 @@ class _CutVexHomeScreenState extends State<CutVexHomeScreen> {
       await ctrl.setLooping(true);
       await ctrl.setVolume(0);
       ar = ctrl.value.aspectRatio;
+      dur = math.max(0.5, ctrl.value.duration.inMilliseconds / 1000.0);
       _pipController = ctrl;
     }
 
@@ -370,6 +384,8 @@ class _CutVexHomeScreenState extends State<CutVexHomeScreen> {
         path: path,
         isVideo: isVideo,
         aspectRatio: ar,
+        startSec: _playheadSec,
+        durSec: _fitLayerDur(_playheadSec, dur),
       );
     });
   }
@@ -377,9 +393,19 @@ class _CutVexHomeScreenState extends State<CutVexHomeScreen> {
      Future<void> _pickAudioTrack() async {
     final result = await FilePicker.pickFiles(type: FileType.audio);
     if (result != null && result.isNotEmpty && result.single.path != null) {
+      final path = result.single.path!;
+      double dur = _totalTimelineSeconds;
+      try {
+        final c = VideoPlayerController.file(File(path));
+        await c.initialize();
+        dur = c.value.duration.inMilliseconds / 1000.0;
+        await c.dispose();
+      } catch (_) {}
       setState(() {
-        _customAudioPath = result.single.path;
+        _customAudioPath = path;
         _customAudioName = result.single.name;
+        _audioStart = _playheadSec;
+        _audioDur = _fitLayerDur(_playheadSec, dur);
       });
       _showSnack('Added audio: $_customAudioName');
     }
@@ -479,13 +505,8 @@ class _CutVexHomeScreenState extends State<CutVexHomeScreen> {
         }
         final prevIdx = _loadedClipIndex;
         final newIdx = _clipIndexAtTime(nextT);
-        setState(() => _playheadSec = nextT);
-        if (_timelineScroll.hasClients) {
-          _timelineScroll.jumpTo(
-            (_playheadSec * _pxPerSec)
-                .clamp(0.0, _timelineScroll.position.maxScrollExtent),
-          );
-        }
+        _playheadSec = nextT;
+        _afterPlayheadChange();
         if (newIdx != prevIdx) {
           await _syncVideoToPlayhead(forceReload: true);
         }
@@ -634,7 +655,14 @@ class _CutVexHomeScreenState extends State<CutVexHomeScreen> {
                     foregroundColor: Colors.black,
                   ),
                   onPressed: () {
-                    setState(() => _overlayText = ctrl.text.trim());
+                    final wasEmpty = _overlayText.isEmpty;
+                    setState(() {
+                      _overlayText = ctrl.text.trim();
+                      if (wasEmpty && _overlayText.isNotEmpty) {
+                        _textStart = _playheadSec;
+                        _textDur = _fitLayerDur(_playheadSec, 3.0);
+                      }
+                    });
                     Navigator.pop(ctx);
                   },
                   child: const Text('Done',
@@ -887,6 +915,10 @@ class _CutVexHomeScreenState extends State<CutVexHomeScreen> {
       pipOverlay: _pipOverlay,
       customAudioPath: _customAudioPath,
       totalDurationSec: _totalTimelineSeconds,
+      textStartSec: _textStart,
+      textDurSec: _textDur,
+      audioStartSec: _audioStart,
+      audioDurSec: _audioDur,
       onProgress: (pct) => progressNotifier.value = pct,
       onSuccess: (outPath) {
         if (mounted) Navigator.pop(context);
@@ -927,6 +959,7 @@ class _CutVexHomeScreenState extends State<CutVexHomeScreen> {
   @override
   Widget build(BuildContext context) {
     final activeClip = _activeClip;
+    _lastVisSig = _visSig();
     return Scaffold(
       body: SafeArea(
         child: Column(
@@ -1079,7 +1112,7 @@ class _CutVexHomeScreenState extends State<CutVexHomeScreen> {
                               ),
 
                             // Draggable PiP Overlay
-                            if (_pipOverlay != null)
+                            if (_pipOverlay != null && _pipVisible)
                               Positioned(
                                 left: (_pipOverlay!.normX * box.maxWidth) -
                                     ((box.maxWidth * _pipOverlay!.scale) / 2),
@@ -1118,7 +1151,7 @@ class _CutVexHomeScreenState extends State<CutVexHomeScreen> {
                               ),
 
                             // Draggable Text Overlay
-                            if (_overlayText.isNotEmpty)
+                            if (_textVisible)
                               Positioned(
                                 left: (_textNormPos.dx * box.maxWidth) - 90,
                                 top: (_textNormPos.dy * box.maxHeight) - 20,
@@ -1170,12 +1203,15 @@ class _CutVexHomeScreenState extends State<CutVexHomeScreen> {
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
               child: Row(
                 children: [
-                  Text(
-                    '${_formatTime(_playheadSec)} / ${_formatTime(_totalTimelineSeconds)}',
-                    style: const TextStyle(
-                        fontSize: 12,
-                        color: Colors.white70,
-                        fontFeatures: [FontFeature.tabularFigures()]),
+                  ValueListenableBuilder<double>(
+                    valueListenable: _playhead,
+                    builder: (_, t, __) => Text(
+                      '${_formatTime(t)} / ${_formatTime(_totalTimelineSeconds)}',
+                      style: const TextStyle(
+                          fontSize: 12,
+                          color: Colors.white70,
+                          fontFeatures: [FontFeature.tabularFigures()]),
+                    ),
                   ),
                   const Spacer(),
                   IconButton(
@@ -1199,147 +1235,59 @@ class _CutVexHomeScreenState extends State<CutVexHomeScreen> {
               ),
             ),
 
-            // 4. Multi-Track CapCut Timeline
+            // 4. Multi-track timeline (see timeline.dart)
             Expanded(
               flex: 4,
-              child: Container(
-                color: const Color(0xFF111116),
-                child: Stack(
-                  children: [
-                    NotificationListener<ScrollNotification>(
-                      onNotification: (notif) {
-                        if (!_isPlaying &&
-                            notif is ScrollUpdateNotification &&
-                            _clips.isNotEmpty) {
-                          final t = (_timelineScroll.offset / _pxPerSec)
-                              .clamp(0.0, _totalTimelineSeconds);
-                          setState(() => _playheadSec = t);
-                          _syncVideoToPlayhead();
-                        }
-                        return false;
-                      },
-                      child: SingleChildScrollView(
-                        controller: _timelineScroll,
-                        scrollDirection: Axis.horizontal,
-                        padding: EdgeInsets.symmetric(
-                          horizontal: MediaQuery.of(context).size.width * 0.5,
-                          vertical: 12,
-                        ),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            _buildRuler(),
-                            const SizedBox(height: 6),
-                            // Track 1: Video Strip + Transition Boxes
-                            Row(
-                              children: [
-                                for (int i = 0; i < _clips.length; i++) ...[
-                                  if (i > 0)
-                                    GestureDetector(
-                                      onTap: () => _openTransitionSheet(i),
-                                      child: Container(
-                                        width: 24,
-                                        height: 24,
-                                        margin: const EdgeInsets.symmetric(
-                                            horizontal: 2),
-                                        decoration: BoxDecoration(
-                                          color: _clips[i].transitionToHere ==
-                                                  'None'
-                                              ? Colors.white
-                                              : const Color(0xFF00E5FF),
-                                          borderRadius:
-                                              BorderRadius.circular(5),
-                                        ),
-                                        child: const Icon(Icons.compare_arrows,
-                                            size: 15, color: Colors.black),
-                                      ),
-                                    ),
-                                  _buildClipTile(i),
-                                ],
-                              ],
-                            ),
-                            const SizedBox(height: 8),
-
-                            // Track 2: Dedicated Audio Waveform Track
-                            GestureDetector(
-                              onTap: _pickAudioTrack,
-                              child: Container(
-                                width: math.max(
-                                    160.0, _totalTimelineSeconds * _pxPerSec),
-                                height: 30,
-                                padding:
-                                    const EdgeInsets.symmetric(horizontal: 10),
-                                decoration: BoxDecoration(
-                                  color: _customAudioPath != null
-                                      ? const Color(0xFF0E3A42)
-                                      : const Color(0xFF1A1A22),
-                                  borderRadius: BorderRadius.circular(6),
-                                  border: Border.all(
-                                    color: _customAudioPath != null
-                                        ? const Color(0xFF00E5FF)
-                                        : Colors.white12,
-                                  ),
-                                ),
-                                child: Row(
-                                  children: [
-                                    const Icon(Icons.music_note,
-                                        size: 15, color: Color(0xFF00E5FF)),
-                                    const SizedBox(width: 6),
-                                    Text(
-                                      _customAudioName ?? '+ Add audio',
-                                      style: const TextStyle(
-                                          fontSize: 12, color: Colors.white),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            ),
-
-                            // Track 3: Text Track Bar
-                            if (_overlayText.isNotEmpty) ...[
-                              const SizedBox(height: 6),
-                              GestureDetector(
-                                onTap: _openTextEditor,
-                                child: Container(
-                                  width: math.max(
-                                      140.0, _totalTimelineSeconds * _pxPerSec),
-                                  height: 26,
-                                  padding: const EdgeInsets.symmetric(
-                                      horizontal: 10),
-                                  decoration: BoxDecoration(
-                                    color: const Color(0xFF3A1E35),
-                                    borderRadius: BorderRadius.circular(6),
-                                    border:
-                                        Border.all(color: Colors.pinkAccent),
-                                  ),
-                                  alignment: Alignment.centerLeft,
-                                  child: Text(
-                                    'T  $_overlayText',
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: const TextStyle(fontSize: 11),
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ],
-                        
-                        ),
+              child: CutVexTimeline(
+                clips: _clips,
+                selectedIndex: _selectedClipIndex,
+                selectedLayer: _selectedLayer,
+                playhead: _playhead,
+                totalSeconds: _totalTimelineSeconds,
+                overlay: _pipOverlay == null
+                    ? null
+                    : TimelineLayer(
+                        label: _pipOverlay!.isVideo ? 'Overlay video' : 'Overlay photo',
+                        start: _pipOverlay!.startSec,
+                        duration: _pipOverlay!.durSec,
+                        fill: const Color(0xFF2B2250),
+                        border: const Color(0xFF9B7BFF),
+                        icon: Icons.layers,
                       ),
-                    ),
-
-                    // Center White Playhead Needle
-                    IgnorePointer(
-                      child: Center(
-                        child: Container(
-                          width: 2.5,
-                          height: double.infinity,
-                          color: Colors.white,
-                        ),
+                text: _overlayText.isEmpty
+                    ? null
+                    : TimelineLayer(
+                        label: 'T  $_overlayText',
+                        start: _textStart,
+                        duration: _textDur,
+                        fill: const Color(0xFF3A1E35),
+                        border: Colors.pinkAccent,
+                        icon: Icons.text_fields,
                       ),
-                    ),
-                  ],
-                ),
+                audio: _customAudioPath == null
+                    ? null
+                    : TimelineLayer(
+                        label: _customAudioName ?? 'Audio',
+                        start: _audioStart,
+                        duration: _audioDur,
+                        fill: const Color(0xFF0E3A42),
+                        border: const Color(0xFF00E5FF),
+                        icon: Icons.music_note,
+                        waveform: true,
+                      ),
+                onSeek: _onTimelineSeek,
+                onScrubStart: _onScrubStart,
+                onClipTap: (i) => setState(() {
+                  _selectedClipIndex = i;
+                  _selectedLayer = null;
+                }),
+                onLayerSelect: (k) => setState(() => _selectedLayer = k),
+                onLayerTap: _onLayerTap,
+                onLayerChanged: _onLayerChanged,
+                onTrimBegin: _pushUndo,
+                onTrimClip: _trimClip,
+                onTransitionTap: _openTransitionSheet,
+                onAddClip: () => _openMediaPicker(),
               ),
             ),
 
@@ -1427,6 +1375,27 @@ class _CutVexHomeScreenState extends State<CutVexHomeScreen> {
   }
 
   void _deleteSelected() {
+    final layer = _selectedLayer;
+    if (layer != null) {
+      setState(() {
+        switch (layer) {
+          case TrackKind.overlay:
+            _pipController?.dispose();
+            _pipController = null;
+            _pipOverlay = null;
+            break;
+          case TrackKind.text:
+            _overlayText = '';
+            break;
+          case TrackKind.audio:
+            _customAudioPath = null;
+            _customAudioName = null;
+            break;
+        }
+        _selectedLayer = null;
+      });
+      return;
+    }
     if (_clips.isEmpty || _selectedClipIndex < 0) {
       _showSnack('Tap a clip first.');
       return;
@@ -1481,10 +1450,101 @@ class _CutVexHomeScreenState extends State<CutVexHomeScreen> {
     );
   }
 
-  // ---------- Timeline: trim handles + ruler ----------
-  void _trimClip(EditorClip clip,
-      {required bool leftEdge, required double dxPx}) {
-    final deltaSrc = dxPx / _pxPerSec * clip.speed;
+  // ---------- Timeline glue ----------
+  double _fitLayerDur(double start, double wanted) {
+    final total = _totalTimelineSeconds;
+    final room = total > 0 ? total - start : wanted;
+    return math.max(0.5, math.min(wanted, room));
+  }
+
+  bool get _textVisible =>
+      _overlayText.isNotEmpty &&
+      _playheadSec >= _textStart - 0.001 &&
+      _playheadSec <= _textStart + _textDur;
+
+  bool get _pipVisible {
+    final p = _pipOverlay;
+    return p != null &&
+        _playheadSec >= p.startSec - 0.001 &&
+        _playheadSec <= p.startSec + p.durSec;
+  }
+
+  int _visSig() =>
+      (_textVisible ? 1 : 0) |
+      (_pipVisible ? 2 : 0) |
+      (_clipIndexAtTime(_playheadSec) << 2);
+
+  /// Rebuild the screen only when something visible actually changes.
+  void _afterPlayheadChange() {
+    final sig = _visSig();
+    if (sig != _lastVisSig) {
+      _lastVisSig = sig;
+      if (mounted) setState(() {});
+    }
+  }
+
+  /// Coalesce rapid seeks so the video player never gets flooded.
+  Future<void> _scrubSync() async {
+    if (_scrubBusy) {
+      _scrubPending = true;
+      return;
+    }
+    _scrubBusy = true;
+    do {
+      _scrubPending = false;
+      await _syncVideoToPlayhead();
+    } while (_scrubPending);
+    _scrubBusy = false;
+  }
+
+  void _onTimelineSeek(double t) {
+    _playheadSec = t;
+    _afterPlayheadChange();
+    _scrubSync();
+  }
+
+  void _onScrubStart() {
+    if (_isPlaying) _togglePlayback();
+  }
+
+  void _onLayerTap(TrackKind k) {
+    switch (k) {
+      case TrackKind.overlay:
+        _openMediaPicker(asPip: true);
+        break;
+      case TrackKind.text:
+        _openTextEditor();
+        break;
+      case TrackKind.audio:
+        _pickAudioTrack();
+        break;
+    }
+  }
+
+  void _onLayerChanged(TrackKind k, double start, double dur) {
+    setState(() {
+      switch (k) {
+        case TrackKind.overlay:
+          _pipOverlay
+            ?..startSec = start
+            ..durSec = dur;
+          break;
+        case TrackKind.text:
+          _textStart = start;
+          _textDur = dur;
+          break;
+        case TrackKind.audio:
+          _audioStart = start;
+          _audioDur = dur;
+          break;
+      }
+    });
+  }
+
+  void _trimClip(int i, bool leftEdge, double dxSec) {
+    if (i < 0 || i >= _clips.length) return;
+    final clip = _clips[i];
+    final deltaSrc = dxSec * clip.speed;
     setState(() {
       if (leftEdge) {
         final d = deltaSrc.clamp(-clip.trimStartSec, clip.duration - 0.5);
@@ -1494,82 +1554,9 @@ class _CutVexHomeScreenState extends State<CutVexHomeScreen> {
         final maxLen = clip.sourceDuration - clip.trimStartSec;
         clip.duration = (clip.duration + deltaSrc).clamp(0.5, maxLen);
       }
+      _playheadSec = _playheadSec.clamp(0.0, _totalTimelineSeconds);
     });
-    _syncVideoToPlayhead();
-  }
-
-  Widget _trimHandle(EditorClip clip, {required bool leftEdge}) {
-    return Positioned(
-      left: leftEdge ? 0 : null,
-      right: leftEdge ? null : 0,
-      top: 0,
-      bottom: 0,
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onHorizontalDragStart: (_) => _pushUndo(),
-        onHorizontalDragUpdate: (d) =>
-            _trimClip(clip, leftEdge: leftEdge, dxPx: d.delta.dx),
-        child: Container(
-          width: 14,
-          color: Colors.white,
-          alignment: Alignment.center,
-          child: Container(width: 2, height: 18, color: Colors.black45),
-        ),
-      ),
-    );
-  }
-
-  Widget _buildClipTile(int i) {
-    final clip = _clips[i];
-    final selected = _selectedClipIndex == i;
-    return GestureDetector(
-      onTap: () => setState(() => _selectedClipIndex = i),
-      child: Container(
-        width: (clip.effectiveDuration * _pxPerSec).clamp(48.0, 2000.0),
-        height: 54,
-        decoration: BoxDecoration(
-          color: const Color(0xFF1F1F28),
-          borderRadius: BorderRadius.circular(8),
-          border: Border.all(
-            color: selected ? Colors.white : Colors.white12,
-            width: selected ? 2.5 : 1,
-          ),
-        ),
-        clipBehavior: Clip.antiAlias,
-        child: Stack(
-          fit: StackFit.expand,
-          children: [
-            Row(
-              children: clip.thumbnails
-                  .map((bytes) => Expanded(
-                        child: bytes != null
-                            ? Image.memory(bytes, height: 54, fit: BoxFit.cover)
-                            : Container(color: Colors.white10),
-                      ))
-                  .toList(),
-            ),
-            if (selected) ...[
-              _trimHandle(clip, leftEdge: true),
-              _trimHandle(clip, leftEdge: false),
-            ],
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _buildRuler() {
-    final secs = _totalTimelineSeconds.ceil().clamp(1, 600);
-    return Row(
-      children: List.generate(
-        secs,
-        (s) => SizedBox(
-          width: _pxPerSec,
-          child: Text('${s}s',
-              style: const TextStyle(fontSize: 9, color: Colors.white38)),
-        ),
-      ),
-    );
+    _scrubSync();
   }
 
   Widget _toolBtn(IconData icon, String label, VoidCallback onTap) {
