@@ -456,7 +456,7 @@ class _CutVexTimelineState extends State<CutVexTimeline>
         child: _clipTile(i),
       ));
       if (i > 0) {
-        final hasTr = c.transitionToHere != 'None';
+       final hasTr = c.transitionToHere;
         transitions.add(Positioned(
           left: x - 11,
           top: (_mainH - 22) / 2,
