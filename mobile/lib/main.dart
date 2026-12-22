@@ -23,7 +23,7 @@ class KineoStudioApp extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
-      title: 'Kineo Studio',
+      title: 'Cutvex Editor',
       debugShowCheckedModeBanner: false,
       theme: ThemeData.dark().copyWith(
         scaffoldBackgroundColor: const Color(0xFF0D0F14),
@@ -243,9 +243,9 @@ class _StudioHomePageState extends State<StudioHomePage> {
     }
     try {
       if (active.isVideo) {
-        await Gal.putVideo(active.path, album: 'Kineo Studio');
+        await Gal.putVideo(active.path, album: 'Cutvex Editor');
       } else {
-        await Gal.putImage(active.path, album: 'Kineo Studio');
+        await Gal.putImage(active.path, album: 'Cutvex Editor');
       }
       if (!mounted) return;
       setState(() => _statusMessage = 'Saved ${active.label} to gallery');
@@ -264,7 +264,7 @@ class _StudioHomePageState extends State<StudioHomePage> {
             uri,
             headers: {'Content-Type': 'application/json'},
             body: jsonEncode({
-              'project': 'Kineo Studio',
+              'project': 'Cutvex Editor',
               'timeline': _clips.map((c) => c.toJson()).toList(),
             }),
           )
@@ -285,7 +285,7 @@ class _StudioHomePageState extends State<StudioHomePage> {
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Kineo Studio'),
+        title: const Text('Cutvex Editor'),
         actions: [
           IconButton(
             onPressed: _isSavingDraft ? null : _saveDraft,

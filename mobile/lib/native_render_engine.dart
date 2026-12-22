@@ -5,7 +5,7 @@ import 'dart:ui';
 typedef RenderProgressCallback = void Function(double progress);
 typedef RenderErrorCallback = void Function(String message);
 
-/// Studio-safe render engine for Kineo Studio.
+/// Studio-safe render engine for Cutvex Editor.
 ///
 /// Keeps the full public API surface (`getDimensions`, `even`,
 /// `probeDurationSec`, `createSegmentMaskImage`, `renderTimeline`) while
@@ -84,7 +84,7 @@ class NativeRenderEngine {
     required RenderErrorCallback onError,
     String? outputPath,
     bool saveToGallery = false,
-    String albumName = 'Kineo Studio',
+    String albumName = 'Cutvex Editor',
   }) async {
     if (inputPaths.isEmpty) {
       onError('No input media provided');
