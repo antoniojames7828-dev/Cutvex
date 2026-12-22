@@ -27,7 +27,13 @@ class TimelineLayer {
     required this.border,
     required this.icon,
     this.waveform = false,
-  });
+    });
+
+  Duration get effectiveDuration =>
+      Duration(milliseconds: (duration * 1000).round());
+  bool get transitionToHere => false;
+  double get speed => 1.0;
+  List<dynamic> get thumbnails => const [];
 }
 
 class _Span {
