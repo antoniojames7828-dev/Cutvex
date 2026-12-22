@@ -29,8 +29,8 @@ class TimelineLayer {
     this.waveform = false,
     });
 
-  Duration get effectiveDuration =>
-      Duration(milliseconds: (duration * 1000).round());
+double get effectiveDuration =>
+      duration / (speed == 0 ? 1.0 : speed);
   bool get transitionToHere => false;
   double get speed => 1.0;
   List<dynamic> get thumbnails => const [];
