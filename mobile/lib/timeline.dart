@@ -383,7 +383,7 @@ class _CutVexTimelineState extends State<CutVexTimeline>
                               color: Colors.white,
                               boxShadow: [
                                 BoxShadow(
-                                  color: Colors.black.withOpacity(0.6),
+                                 color: Colors.black.withValues(alpha: 0.6),
                                   blurRadius: 3,
                                 ),
                               ],
@@ -672,7 +672,7 @@ class _CutVexTimelineState extends State<CutVexTimeline>
               if (l.waveform)
                 CustomPaint(
                   painter: _WavePainter(
-                      l.border.withOpacity(0.55), l.label.hashCode % 97),
+                     l.border.withValues(alpha: 0.55), l.label.hashCode % 97),
                 ),
               Padding(
                 padding: const EdgeInsets.only(left: 18, right: 18),
