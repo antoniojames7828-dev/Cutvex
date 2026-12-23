@@ -117,19 +117,64 @@ class Compositor(private val context: Context) {
     }
     private data class Pass(val from: Tex, val to: Tex, val dx: Float, val dy: Float)
 
+    /** Text, stickers and drawings, redrawn only when they change. */
+    private val drawn = LinkedHashMap<String, Tex>(16, .75f, true)
+
+    private fun drawn(l: JSONObject, style: JSONObject, pose: Drawn.Pose, canvas: Tex): Tex? {
+        val type = l.getString("type")
+        val source = l.getString("source")
+        val key: String
+        val make: () -> android.graphics.Bitmap
+        if (type == "text") {
+            val text = l.getString("text")
+            val shown = if (pose.letters >= 1f) text.length else (text.length * pose.letters).toInt()
+            val word = word(style, l.getLong("localUs"))
+            key = "$text|$style|${canvas.width}x${canvas.height}|$shown|$word"
+            make = { Drawn.text(text, style, canvas.width, canvas.height, shown, word) }
+        } else if (source.startsWith("emoji:")) {
+            key = source
+            make = { Drawn.emoji(source.removePrefix("emoji:")) }
+        } else if (source.startsWith("doodle:")) {
+            val sec = style.optDouble("drawSec", 0.0)
+            val k = if (sec <= 0) 1.0 else (l.getLong("localUs") / 1e6 / sec).coerceIn(0.0, 1.0)
+            val step = (k * 60).toInt()
+            key = "${l.getString("clipId")}|${style.hashCode()}${style.optJSONArray("strokes").toString().hashCode()}|${canvas.width}x${canvas.height}|$step"
+            make = { Drawn.doodle(style, canvas.width, canvas.height, step / 60.0) }
+        } else return null
+        drawn[key]?.let { return it }
+        val t = Tex.of(make())
+        drawn[key] = t
+        while (drawn.size > 24) { val old = drawn.keys.first(); drawn.remove(old)!!.release() }
+        return t
+    }
+
+    /** Which word of a caption is being spoken; -1 for none. */
+    private fun word(style: JSONObject, localUs: Long): Int {
+        val times = style.optJSONArray("wordsUs") ?: return -1
+        var w = -1
+        for (i in 0 until times.length()) if (times.getLong(i) <= localUs) w = i
+        return w
+    }
+
     private fun place(l: JSONObject, canvas: Tex, used: MutableSet<String>) {
-        val t = picture(l, maxOf(canvas.width, canvas.height), used) ?: return
+        val style = l.optJSONObject("style") ?: EMPTY
+        val pose = Drawn.pose(style, l.optLong("localUs"), l.optLong("durationUs", 1))
+        val t = drawn(l, style, pose, canvas) ?: picture(l, maxOf(canvas.width, canvas.height), used) ?: return
+        val text = l.getString("type") == "text"
+        val width = if (text) t.width * l.getDouble("scale").toFloat() else (l.getDouble("w") * canvas.width).toFloat()
+        val height = if (text) t.height * l.getDouble("scale").toFloat() else (l.getDouble("h") * canvas.height).toFloat()
         var x = l.getDouble("x").toFloat(); var y = l.getDouble("y").toFloat()
         var turn = l.getDouble("rotation").toFloat(); var grow = 1f
         nudge?.takeIf { it.optString("id") == l.getString("clipId") }?.let {
             x += it.optDouble("x", 0.0).toFloat(); y += it.optDouble("y", 0.0).toFloat()
             turn += it.optDouble("rotation", 0.0).toFloat(); grow = it.optDouble("scale", 1.0).toFloat()
         }
+        x += pose.x; y += pose.y; turn += pose.turn; grow *= pose.scale
         canvas.target(clear = false)
         glEnable(GL_BLEND)
         glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA)
-        layer.use().bind("image", 0, t.id).set("opacity", l.getDouble("opacity").toFloat())
-            .draw(matrix(canvas, x, y, (l.getDouble("w") * canvas.width).toFloat() * grow, (l.getDouble("h") * canvas.height).toFloat() * grow, turn))
+        layer.use().bind("image", 0, t.id).set("opacity", l.getDouble("opacity").toFloat() * pose.opacity.coerceIn(0f, 1f))
+            .draw(matrix(canvas, x, y, width * grow, height * grow, turn))
         glDisable(GL_BLEND)
     }
 
@@ -189,12 +234,13 @@ class Compositor(private val context: Context) {
 
     fun release() {
         pictures.values.forEach { it.release() }
-        pictures.clear(); pool.release(); background?.second?.release(); background = null
+        pictures.clear(); drawn.values.forEach { it.release() }; drawn.clear(); pool.release(); background?.second?.release(); background = null
     }
 
     private fun color(s: String) = try { Color.parseColor(s) } catch (_: Exception) { Color.BLACK }
 
     private companion object {
+        val EMPTY = JSONObject()
         val TRANSITIONS = listOf("dissolve", "fadeBlack", "fadeWhite", "slide", "push", "wipe", "whipPan", "zoom",
             "spin", "shake", "glitch", "rgbSplit", "lightLeak", "blur")
     }

@@ -29,6 +29,23 @@ class Clip {
         transition = (json['transition'] as Map?)?['type'] as String?,
         transitionUs = (json['transition'] as Map?)?['durationUs'] as int? ?? 0;
 
+  Map<String, dynamic> get style => json['style'] as Map<String, dynamic>;
+  Map<String, dynamic> get sound => json['sound'] as Map<String, dynamic>? ?? const {};
+  List<int> get markers => ((json['markers'] as List?) ?? const []).cast<int>();
+  List<dynamic> keyframes(String prop) => (json['keyframes'] as Map)[prop] as List? ?? const [];
+  bool get isText => type == 'text';
+  bool get isSticker => type == 'sticker';
+  bool get isAudio => type == 'audio';
+  bool get isDoodle => source.startsWith('doodle:');
+
+  /// Beat markers as timeline positions.
+  Iterable<int> get beats sync* {
+    for (final m in markers) {
+      if (m < inUs || m > outUs || frozen) continue;
+      yield startUs + ((reversed ? outUs - m : m - inUs) / speed).round();
+    }
+  }
+
   bool get isImage => type == 'image';
   bool get isVideo => type == 'video';
   bool get onMain => trackIndex == 0;

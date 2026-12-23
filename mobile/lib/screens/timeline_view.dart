@@ -14,7 +14,7 @@ import '../core/thumbs.dart';
 class TimelineView extends StatefulWidget {
   final EditorController controller;
   final ThumbCache thumbs;
-  final VoidCallback onAdd, onTouch;
+  final VoidCallback onAdd, onTouch, onText, onAudio;
   final ValueChanged<p.Clip> onSeam;
   final ValueChanged<String> onError;
   const TimelineView(
@@ -23,6 +23,8 @@ class TimelineView extends StatefulWidget {
       required this.thumbs,
       required this.onAdd,
       required this.onTouch,
+      required this.onText,
+      required this.onAudio,
       required this.onSeam,
       required this.onError});
   @override
@@ -142,7 +144,8 @@ class _TimelineViewState extends State<TimelineView> with SingleTickerProviderSt
   int get _heldStart {
     final c = _held!;
     final raw = c.startUs + ((_heldAt.dx - _heldFrom.dx) / _pps * 1e6).round();
-    final edges = <int>[0, _c.playhead.value, for (final m in _c.project.clips) ...[m.startUs, m.endUs]];
+    final edges = <int>[0, _c.playhead.value, for (final m in _c.project.clips) ...[m.startUs, m.endUs],
+      for (final m in _c.project.all) if (m.id != c.id) ...m.beats];
     for (final e in edges) {
       if (_x(raw - e).abs() < 8) return e;
       if (_x(raw + c.durationUs - e).abs() < 8) return math.max(0, e - c.durationUs);
@@ -414,7 +417,27 @@ class _TimelineViewState extends State<TimelineView> with SingleTickerProviderSt
         ),
       );
     }
-    return Container(color: const Color(0xFF23252F));
+    final first = Color(switch (c.type) { 'text' => 0xFF6B4BD8, 'audio' => 0xFF1F6F5C, _ => 0xFFB4583A });
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(6),
+      child: Container(
+        color: first,
+        alignment: Alignment.centerLeft,
+        child: c.isAudio
+            ? CustomPaint(
+                size: Size(w, h),
+                painter: _Wave(c, widget.thumbs.wave(c.source), _pps, left, view, skippedUs))
+            : Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 8),
+                child: Text(
+                    c.isText ? c.text.replaceAll('\n', ' ') : c.isDoodle ? 'Drawing' : c.source.replaceFirst('emoji:', ''),
+                    maxLines: 1,
+                    overflow: TextOverflow.clip,
+                    softWrap: false,
+                    style: const TextStyle(fontSize: 12.5)),
+              ),
+      ),
+    );
   }
 
   Widget _tileOf(p.Clip c, int second) {
@@ -493,12 +516,12 @@ class _TimelineViewState extends State<TimelineView> with SingleTickerProviderSt
   List<Widget> _extra(double origin, double width) {
     final n = _c.project.layers.length;
     return [
-      _row('Add audio', Icons.music_note_rounded, _top(n), origin, width),
-      _row('Add text', Icons.title_rounded, _top(n + 1), origin, width),
+      _row('Add audio', Icons.music_note_rounded, _top(n), origin, width, widget.onAudio),
+      _row('Add text', Icons.title_rounded, _top(n + 1), origin, width, widget.onText),
     ];
   }
 
-  Widget _row(String name, IconData icon, double top, double origin, double width) {
+  Widget _row(String name, IconData icon, double top, double origin, double width, VoidCallback onTap) {
     final left = math.max(8.0, origin);
     return Positioned(
       left: left,
@@ -506,7 +529,7 @@ class _TimelineViewState extends State<TimelineView> with SingleTickerProviderSt
       height: _rowH,
       width: math.max(150, math.min(_x(_c.project.durationUs) + origin, width + 40) - left),
       child: GestureDetector(
-        onTap: () => notYet(context, name, 3, above: kEditorPanel),
+        onTap: _c.project.clips.isEmpty ? null : onTap,
         child: Container(
           padding: const EdgeInsets.symmetric(horizontal: 12),
           decoration: BoxDecoration(color: Look.black.card, borderRadius: BorderRadius.circular(8)),
@@ -514,8 +537,6 @@ class _TimelineViewState extends State<TimelineView> with SingleTickerProviderSt
             Icon(icon, size: 16, color: Look.black.dim),
             const SizedBox(width: 7),
             Text(name, style: TextStyle(fontSize: 12.5, color: Look.black.dim)),
-            const SizedBox(width: 8),
-            Flexible(child: PhaseTag(3, color: Look.black.dim)),
           ]),
         ),
       ),
@@ -546,4 +567,38 @@ class _Ruler extends CustomPainter {
 
   @override
   bool shouldRepaint(_Ruler o) => o.origin != origin || o.pps != pps;
+}
+
+/// Loudness of a sound clip, with its beat markers.
+class _Wave extends CustomPainter {
+  final p.Clip c;
+  final List<int>? peaks;
+  final double pps, left, view;
+  final int skipped;
+  const _Wave(this.c, this.peaks, this.pps, this.left, this.view, this.skipped);
+
+  @override
+  void paint(Canvas canvas, Size s) {
+    final paint = Paint()
+      ..color = const Color(0xFF8FE3CB)
+      ..strokeWidth = 1.6;
+    final w = peaks;
+    if (w != null) {
+      for (var x = math.max(0.0, -left); x < math.min(s.width, view - left); x += 2.5) {
+        final us = skipped + x / pps * 1e6;
+        final at = ((c.reversed ? c.outUs - us * c.speed : c.inUs + us * c.speed) / 40000).floor();
+        if (at < 0 || at >= w.length) continue;
+        final h = math.max(1.5, w[at] / 255 * s.height * .9);
+        canvas.drawLine(Offset(x, (s.height - h) / 2), Offset(x, (s.height + h) / 2), paint);
+      }
+    }
+    final dot = Paint()..color = const Color(0xFFFFD60A);
+    for (final b in c.beats) {
+      final x = (b - c.startUs - skipped) / 1e6 * pps;
+      if (x >= -left && x <= view - left) canvas.drawCircle(Offset(x, s.height - 4), 2.4, dot);
+    }
+  }
+
+  @override
+  bool shouldRepaint(_Wave o) => true;
 }

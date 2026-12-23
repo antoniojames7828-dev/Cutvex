@@ -1,0 +1,141 @@
+import 'package:flutter/material.dart';
+
+import '../core/look.dart';
+
+/// The common shape of every drawer above the timeline.
+class SheetFrame extends StatelessWidget {
+  final String? title;
+  final Widget? tabs;
+  final Widget child;
+  final double height;
+  const SheetFrame({super.key, this.title, this.tabs, required this.child, this.height = 324});
+
+  @override
+  Widget build(BuildContext context) => Padding(
+        padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
+        child: SizedBox(
+          height: height,
+          child: Column(children: [
+            Row(children: [
+              Expanded(
+                child: tabs ??
+                    Padding(
+                      padding: const EdgeInsets.only(left: 18),
+                      child: Text(title ?? '', style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
+                    ),
+              ),
+              IconButton(
+                  onPressed: () => Navigator.pop(context),
+                  icon: const Icon(Icons.check_rounded, semanticLabel: 'Done')),
+            ]),
+            Expanded(child: child),
+          ]),
+        ),
+      );
+}
+
+class Label extends StatelessWidget {
+  final String text;
+  const Label(this.text, {super.key});
+  @override
+  Widget build(BuildContext context) => Padding(
+      padding: const EdgeInsets.only(top: 14, bottom: 8),
+      child: Text(text, style: const TextStyle(fontWeight: FontWeight.w600)));
+}
+
+class Choices extends StatelessWidget {
+  final Map<String, String> options;
+  final String value;
+  final ValueChanged<String> onChanged;
+  const Choices({super.key, required this.options, required this.value, required this.onChanged});
+  @override
+  Widget build(BuildContext context) => Wrap(spacing: 8, runSpacing: 0, children: [
+        for (final e in options.entries)
+          ChoiceChip(label: Text(e.value), selected: e.key == value, onSelected: (_) => onChanged(e.key)),
+      ]);
+}
+
+/// A named slider that reports once, when the finger lifts.
+class Setting extends StatefulWidget {
+  final String name, unit;
+  final double value, min, max;
+  final bool percent;
+  final ValueChanged<double> onChanged;
+  const Setting(this.name, this.value, this.min, this.max, this.onChanged,
+      {super.key, this.unit = '', this.percent = false});
+  @override
+  State<Setting> createState() => _SettingState();
+}
+
+class _SettingState extends State<Setting> {
+  double? _live;
+  @override
+  Widget build(BuildContext context) {
+    final v = (_live ?? widget.value).clamp(widget.min, widget.max);
+    final text = widget.percent ? '${(v * 100).round()}%' : '${v.toStringAsFixed(widget.max >= 20 ? 0 : 1)}${widget.unit}';
+    return Row(children: [
+      SizedBox(width: 108, child: Text(widget.name, style: const TextStyle(fontSize: 13))),
+      Expanded(
+        child: Slider(
+          value: v,
+          min: widget.min,
+          max: widget.max,
+          semanticFormatterCallback: (_) => '${widget.name} $text',
+          onChanged: (x) => setState(() => _live = x),
+          onChangeEnd: (x) {
+            setState(() => _live = null);
+            widget.onChanged(x);
+          },
+        ),
+      ),
+      SizedBox(width: 50, child: Text(text, textAlign: TextAlign.end, style: const TextStyle(fontSize: 12.5))),
+    ]);
+  }
+}
+
+const kSwatches = {
+  '#FFFFFF': 'White', '#000000': 'Black', '#9AA0AC': 'Grey', '#FF3B30': 'Red', '#FF9500': 'Orange', '#FFD60A': 'Yellow',
+  '#34C759': 'Green', '#00C7BE': 'Teal', '#4F8CFF': 'Blue', '#8B5CFF': 'Violet', '#FF4D8D': 'Pink', '#A2672D': 'Brown',
+};
+
+Color colorOf(String hex) {
+  final h = hex.replaceFirst('#', '');
+  return Color(int.tryParse(h.length == 6 ? 'FF$h' : h, radix: 16) ?? 0);
+}
+
+/// A row of colours.
+class Colors2 extends StatelessWidget {
+  final String value;
+  final bool none;
+  final ValueChanged<String> onChanged;
+  const Colors2({super.key, required this.value, required this.onChanged, this.none = false});
+  @override
+  Widget build(BuildContext context) => SizedBox(
+        height: 44,
+        child: ListView(scrollDirection: Axis.horizontal, children: [
+          for (final e in {if (none) '': 'None', ...kSwatches}.entries)
+            Semantics(
+              button: true,
+              label: e.value,
+              selected: e.key.toUpperCase() == value.toUpperCase(),
+              child: GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTap: () => onChanged(e.key),
+                child: Container(
+                  width: 34,
+                  height: 34,
+                  margin: const EdgeInsets.only(right: 8, top: 5, bottom: 5),
+                  decoration: BoxDecoration(
+                    color: colorOf(e.key),
+                    shape: BoxShape.circle,
+                    border: Border.all(
+                        color: e.key.toUpperCase() == value.toUpperCase() ? Colors.white : Look.black.line,
+                        width: e.key.toUpperCase() == value.toUpperCase() ? 3 : 1.5),
+                  ),
+                  child: e.key.isEmpty ? Icon(Icons.block_rounded, size: 18, color: Look.black.dim) : null,
+                ),
+              ),
+            ),
+        ]),
+      );
+}

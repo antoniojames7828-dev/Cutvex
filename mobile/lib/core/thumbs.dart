@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:flutter/widgets.dart';
 
@@ -31,6 +32,20 @@ class ThumbCache extends ChangeNotifier {
     }
     return null;
   }
+
+  /// Loudness values, 25 for every second, or null while they are being worked out.
+  Uint8List? wave(String uri) {
+    final w = _waves[uri];
+    if (w == null && _asked.add('wave $uri')) {
+      Media.peaks(uri, 25).then((p) {
+        _waves[uri] = p;
+        if (!_closed) notifyListeners();
+      }, onError: (_) {});
+    }
+    return w;
+  }
+
+  final _waves = <String, Uint8List>{};
 
   Future<void> _run() async {
     while (_queue.isNotEmpty && !_closed) {

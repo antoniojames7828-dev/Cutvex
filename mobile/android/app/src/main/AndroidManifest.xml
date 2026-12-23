@@ -1,5 +1,7 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="android.permission.INTERNET"/>
+    <!-- Asked for only when the voiceover recorder is used. -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO"/>
     <!-- Saving exports on Android 10 and older. Import uses the system picker and needs no permission. -->
     <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="29"/>
     <application

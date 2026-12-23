@@ -11,6 +11,7 @@ import 'app_state.dart';
 import 'engine.dart';
 import 'media.dart';
 import 'project.dart';
+import 'subtitles.dart';
 
 /// Connects one open project: engine state, native preview and playhead.
 class EditorController extends ChangeNotifier {
@@ -186,6 +187,123 @@ class EditorController extends ChangeNotifier {
     }
     return failed;
   }
+
+  /// Adds something that floats above the video at the playhead and selects it.
+  String? _float(Map<String, Object?> clip, String kind, {Map<String, Object?> props = const {}, double seconds = 3}) {
+    final total = project.durationUs;
+    final length = (seconds * 1e6).round();
+    final from = math.max<int>(0, math.min<int>(playhead.value, total - math.min<int>(length, 1000000)));
+    final error = edit('batch', {
+      'commands': [
+        {
+          'command': 'addClip',
+          'params': {
+            ...clip,
+            'startSec': from / 1e6,
+            'durationSec': seconds,
+            'trackIndex': project.layerWithRoom(kind, from - frameUs, from + length + frameUs),
+          }
+        },
+        if (props.isNotEmpty)
+          {
+            'command': 'setClipProperties',
+            'params': {'clipId': r'$0.clipId', ...props}
+          },
+      ]
+    });
+    if (error == null) select(((result['results'] as List).first as Map)['clipId'] as String);
+    return error;
+  }
+
+  String? addText(String text, Map<String, Object?> style, {Map<String, Object?> props = const {}}) =>
+      _float({'type': 'text', 'text': text, 'style': style}, 'text', props: props);
+
+  String? addSticker(String emoji) => _float(
+      {'type': 'sticker', 'source': 'emoji:$emoji', 'width': 512, 'height': 512, 'style': {'in': 'pop'}}, 'overlay',
+      props: {'scale': .35});
+
+  String? addDoodle(List<Map<String, Object?>> strokes, {required bool animate}) => _float({
+        'type': 'sticker',
+        'source': 'doodle:${DateTime.now().microsecondsSinceEpoch}',
+        'width': (project.aspect * 1000).round(),
+        'height': 1000,
+        'style': {'strokes': strokes, if (animate) 'drawSec': 1.5},
+      }, 'overlay');
+
+  /// Adds a sound at the playhead, or from the start for music.
+  Future<String?> addSound(String uri, {bool music = false, int? atUs}) async {
+    final MediaInfo m;
+    try {
+      m = await Media.probe(uri);
+    } on PlatformException catch (e) {
+      return e.message;
+    }
+    if (_closed) return null;
+    if (m.type != 'audio') return 'That file is not a sound';
+    final from = atUs ?? (music ? 0 : math.min<int>(playhead.value, math.max<int>(0, project.durationUs - 100000)));
+    var length = m.durationUs;
+    // Music ends with the video instead of running on over black.
+    if (music) length = math.min<int>(length, math.max<int>(500000, project.durationUs - from));
+    final error = edit('batch', {
+      'commands': [
+        {
+          'command': 'addClip',
+          'params': {
+            'type': 'audio', 'source': uri, 'sourceDurationSec': m.durationUs / 1e6, 'durationSec': length / 1e6,
+            'startSec': from / 1e6,
+            'trackIndex': project.layerWithRoom('audio', from - frameUs, from + length + frameUs),
+          }
+        },
+        if (music)
+          {
+            'command': 'setClipProperties',
+            'params': {'clipId': r'$0.clipId', 'fadeOutSec': math.min<double>(1, length / 2e6)}
+          },
+      ]
+    });
+    if (error == null) select(((result['results'] as List).first as Map)['clipId'] as String);
+    return error;
+  }
+
+  Future<String?> findBeats(Clip c) async {
+    final List<double> beats;
+    try {
+      beats = await Media.beats(c.source);
+    } on PlatformException catch (e) {
+      return e.message;
+    }
+    if (beats.length < 4) return 'No steady beat was found in this sound';
+    return _closed ? null : edit('setMarkers', {'clipId': c.id, 'timesSec': beats});
+  }
+
+  String? importCues(List<Cue> cues, Map<String, Object?> style) {
+    if (cues.isEmpty) return 'No subtitles were found in this file';
+    final track = project.layers.length;
+    return edit('batch', {
+      'commands': [
+        for (final (i, c) in cues.indexed) ...[
+          {
+            'command': 'addClip',
+            'params': {
+              'type': 'text', 'text': c.text, 'style': style, 'trackIndex': track,
+              'startSec': (c.startUs / frameUs).ceil() * frameUs / 1e6,
+              'durationSec': math.max<int>(frameUs, c.endUs - c.startUs - frameUs) / 1e6,
+            }
+          },
+          {
+            'command': 'setClipProperties',
+            'params': {'clipId': '\$${i * 2}.clipId', 'y': .34}
+          },
+        ]
+      ]
+    });
+  }
+
+  List<Cue> get cues => [
+        for (final l in project.layers)
+          if (l.kind == 'text')
+            for (final c in l.clips) Cue(c.startUs, c.endUs, c.text)
+      ]..sort((a, b) => a.startUs.compareTo(b.startUs));
 
   String? split() {
     final c = selected;
@@ -398,5 +516,25 @@ class EditorController extends ChangeNotifier {
     engine.close();
     playhead.dispose();
     super.dispose();
+  }
+}
+
+/// Several choices made in one drawer that together form a single undo step.
+class EditSession {
+  EditSession(this.controller);
+  final EditorController controller;
+  final _values = <String, Object?>{};
+  bool _open = false;
+
+  /// Repeats the command with everything chosen so far.
+  String? set(String command, Map<String, Object?> change) {
+    for (final e in change.entries) {
+      final old = _values[e.key];
+      _values[e.key] = old is Map && e.value is Map ? {...old, ...e.value! as Map} : e.value;
+    }
+    if (_open) controller.undo();
+    final error = controller.edit(command, _values);
+    _open = error == null;
+    return error;
   }
 }

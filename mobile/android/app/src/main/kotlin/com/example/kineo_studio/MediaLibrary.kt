@@ -27,6 +27,10 @@ class MediaLibrary(private val activity: Activity, messenger: BinaryMessenger) {
     private val main = Handler(Looper.getMainLooper())
     private val workers = Executors.newFixedThreadPool(2)
     private var pending: MethodChannel.Result? = null
+    private var saving: Pair<File, MethodChannel.Result>? = null
+    private var opening: MethodChannel.Result? = null
+    private var asking: (() -> Unit)? = null
+    private var recorder: Recorder? = null
 
     init {
         channel.setMethodCallHandler { call, result ->
@@ -34,6 +38,12 @@ class MediaLibrary(private val activity: Activity, messenger: BinaryMessenger) {
                 "pick" -> pick(result)
                 "probe" -> background(result) { probe(Uri.parse(call.argument<String>("uri")!!)) }
                 "thumbnails" -> background(result) { thumbnails(call) }
+                "peaks" -> background(result) { listen(call) { Listen.peaks(it, call.argument<Int>("perSecond")!!) } }
+                "beats" -> background(result) { listen(call) { Listen.beats(it) } }
+                "openDocument" -> open(call, result)
+                "saveDocument" -> save(call, result)
+                "record" -> record(call, result)
+                "stopRecording" -> { recorder?.stop(result) ?: result.success(null); recorder = null }
                 "capabilities" -> background(result) { capabilities() }
                 else -> result.notImplemented()
             }
@@ -87,7 +97,75 @@ class MediaLibrary(private val activity: Activity, messenger: BinaryMessenger) {
         result.error("NO_PICKER", "this phone has no gallery picker", null)
     }
 
+    private fun <T> listen(call: MethodCall, work: (PcmFile) -> T): T {
+        val pcm = Listen.open(activity, call.argument<String>("uri")!!)
+        try { return work(pcm) } finally { pcm.release() }
+    }
+
+    // ---- files: subtitles, fonts and sounds go through Android's own file chooser ----
+
+    @Suppress("DEPRECATION")
+    private fun open(call: MethodCall, result: MethodChannel.Result) {
+        opening?.success(null)
+        opening = result
+        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*")
+            .putExtra(Intent.EXTRA_MIME_TYPES, call.argument<List<String>>("mimes")!!.toTypedArray())
+        try { activity.startActivityForResult(intent, OPEN) } catch (e: Exception) { opening = null; result.error("NO_PICKER", "this phone has no file chooser", null) }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun save(call: MethodCall, result: MethodChannel.Result) {
+        saving = File(call.argument<String>("path")!!) to result
+        val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
+            .setType(call.argument<String>("mime")).putExtra(Intent.EXTRA_TITLE, call.argument<String>("name"))
+        try { activity.startActivityForResult(intent, SAVE) } catch (e: Exception) { saving = null; result.error("NO_PICKER", "this phone has no file chooser", null) }
+    }
+
+    private fun opened(uri: Uri?) {
+        val result = opening ?: return
+        opening = null
+        if (uri == null) { result.success(null); return }
+        background(result) {
+            val name = name(uri)
+            val copy = File(activity.cacheDir, "opened/${System.nanoTime()}_${name.replace(Regex("[^A-Za-z0-9._-]"), "_")}")
+            copy.parentFile?.mkdirs()
+            activity.contentResolver.openInputStream(uri)!!.use { i -> copy.outputStream().use { i.copyTo(it) } }
+            mapOf("name" to name, "path" to copy.path)
+        }
+    }
+
+    private fun saved(uri: Uri?) {
+        val (file, result) = saving ?: return
+        saving = null
+        if (uri == null) { result.success(false); return }
+        background(result) { activity.contentResolver.openOutputStream(uri)!!.use { o -> file.inputStream().use { it.copyTo(o) } }; true }
+    }
+
+    // ---- voice recording ----
+
+    private fun record(call: MethodCall, result: MethodChannel.Result) {
+        val begin = {
+            try {
+                recorder = Recorder(File(call.argument<String>("path")!!)) { level -> main.post { channel.invokeMethod("level", level) } }
+                result.success(true)
+            } catch (e: Exception) { result.error("MICROPHONE", "the microphone could not be opened", null) }
+        }
+        if (activity.checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED) begin()
+        else {
+            asking = {
+                if (activity.checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED) begin()
+                else result.success(false)
+            }
+            activity.requestPermissions(arrayOf(android.Manifest.permission.RECORD_AUDIO), REQUEST)
+        }
+    }
+
+    fun onPermission(code: Int) { if (code == REQUEST) { asking?.invoke(); asking = null } }
+
     fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?): Boolean {
+        val uri = if (resultCode == Activity.RESULT_OK) data?.data else null
+        if (requestCode == OPEN) { opened(uri); return true }
+        if (requestCode == SAVE) { saved(uri); return true }
         if (requestCode != REQUEST) return false
         val result = pending ?: return true
         pending = null
@@ -139,7 +217,12 @@ class MediaLibrary(private val activity: Activity, messenger: BinaryMessenger) {
                 "height" to if (turned) o.outWidth else o.outHeight
             )
         }
-        require(mime.startsWith("video/")) { "not a photo or video" }
+        if (mime.startsWith("audio/") || mime == "application/ogg") return retriever(uri) { r ->
+            val ms = r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
+            require(ms > 0) { "the sound cannot be read" }
+            mapOf("type" to "audio", "mime" to mime, "name" to name(uri), "durationUs" to ms * 1000, "hasAudio" to true, "width" to 0, "height" to 0)
+        }
+        require(mime.startsWith("video/")) { "not a photo, video or sound" }
         return retriever(uri) { r ->
             fun number(key: Int) = r.extractMetadata(key)?.toLongOrNull() ?: 0L
             val w = number(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH).toInt()
@@ -240,5 +323,47 @@ class MediaLibrary(private val activity: Activity, messenger: BinaryMessenger) {
 
     private companion object {
         const val REQUEST = 7101
+        const val OPEN = 7102
+        const val SAVE = 7103
+    }
+}
+
+/** Records the microphone to a WAV file and reports the level for the live waveform. */
+@android.annotation.SuppressLint("MissingPermission")
+class Recorder(private val file: File, private val onLevel: (Double) -> Unit) {
+    @Volatile private var running = true
+    private val size = android.media.AudioRecord.getMinBufferSize(RATE, android.media.AudioFormat.CHANNEL_IN_MONO, android.media.AudioFormat.ENCODING_PCM_16BIT)
+    private val mic = android.media.AudioRecord(android.media.MediaRecorder.AudioSource.MIC, RATE,
+        android.media.AudioFormat.CHANNEL_IN_MONO, android.media.AudioFormat.ENCODING_PCM_16BIT, maxOf(size, 9600))
+    private val thread: Thread
+
+    init {
+        check(mic.state == android.media.AudioRecord.STATE_INITIALIZED) { mic.release(); "microphone" }
+        file.parentFile?.mkdirs()
+        mic.startRecording()
+        thread = Thread {
+            java.io.RandomAccessFile(file, "rw").use { f ->
+                f.setLength(0); f.write(ByteArray(44))
+                val b = ShortArray(960); val bytes = java.nio.ByteBuffer.allocate(1920).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+                var total = 0; var peak = 0; var blocks = 0
+                while (running) {
+                    val n = mic.read(b, 0, b.size)
+                    if (n <= 0) break
+                    bytes.clear()
+                    for (i in 0 until n) { bytes.putShort(b[i]); peak = maxOf(peak, kotlin.math.abs(b[i].toInt())) }
+                    f.write(bytes.array(), 0, n * 2); total += n * 2
+                    if (++blocks % 2 == 0) { onLevel(peak / 32768.0); peak = 0 }
+                }
+                val h = java.nio.ByteBuffer.allocate(44).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+                h.put("RIFF".toByteArray()).putInt(36 + total).put("WAVEfmt ".toByteArray()).putInt(16).putShort(1).putShort(1)
+                    .putInt(RATE).putInt(RATE * 2).putShort(2).putShort(16).put("data".toByteArray()).putInt(total)
+                f.seek(0); f.write(h.array())
+            }
+        }.also { it.start() }
+    }
+
+    fun stop(result: MethodChannel.Result) {
+        running = false
+        Thread { thread.join(1000); try { mic.stop() } catch (_: Exception) {}; mic.release(); Handler(Looper.getMainLooper()).post { result.success(file.path) } }.start()
     }
 }

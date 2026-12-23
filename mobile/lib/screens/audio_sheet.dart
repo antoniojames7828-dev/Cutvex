@@ -1,0 +1,278 @@
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+
+import '../core/editor_controller.dart';
+import '../core/look.dart';
+import '../core/media.dart';
+import '../core/project.dart' as p;
+import 'parts.dart';
+
+const _music = {
+  'music_sunny_walk': 'Sunny walk', 'music_night_drive': 'Night drive', 'music_soft_morning': 'Soft morning',
+  'music_lofi_desk': 'Lo-fi desk', 'music_big_energy': 'Big energy', 'music_tension': 'Tension',
+};
+const _effects = {
+  'sfx_whoosh': 'Whoosh', 'sfx_pop': 'Pop', 'sfx_click': 'Click', 'sfx_ding': 'Ding', 'sfx_boom': 'Boom',
+  'sfx_riser': 'Riser', 'sfx_glitch': 'Glitch', 'sfx_shutter': 'Camera', 'sfx_typing': 'Typing', 'sfx_applause': 'Applause',
+};
+
+/// Music, effects, files from the phone and voice recording.
+class AddAudioSheet extends StatefulWidget {
+  final EditorController controller;
+  final ValueChanged<String> onMessage;
+  const AddAudioSheet({super.key, required this.controller, required this.onMessage});
+  @override
+  State<AddAudioSheet> createState() => _AddAudioSheetState();
+}
+
+class _AddAudioSheetState extends State<AddAudioSheet> {
+  bool _busy = false, _recording = false;
+  final _levels = <double>[];
+  int _from = 0;
+  final _watch = Stopwatch();
+
+  EditorController get _c => widget.controller;
+
+  @override
+  void dispose() {
+    if (_recording) unawaited(Media.stopRecording());
+    super.dispose();
+  }
+
+  Future<void> _add(Future<String> source, {bool music = false}) async {
+    if (_busy) return;
+    setState(() => _busy = true);
+    final error = await _c.addSound(await source, music: music);
+    if (!mounted) return;
+    Navigator.pop(context);
+    if (error != null) widget.onMessage(error);
+  }
+
+  Future<void> _file() async {
+    try {
+      final f = await Media.openDocument(const ['audio/*', 'application/ogg']);
+      if (f != null && mounted) {
+        // Kept with the project, because the chosen file could move or disappear.
+        await _add(Future.value(Uri.file(_c.app.keep(_c.draftId, f.path, f.name)).toString()), music: true);
+      }
+    } on PlatformException catch (e) {
+      if (mounted) toast(context, e.message ?? 'The file could not be opened', above: 340);
+    }
+  }
+
+  Future<void> _record() async {
+    if (_recording) {
+      final path = await Media.stopRecording();
+      _recording = false;
+      if (!mounted || path == null) return;
+      final error = await _c.addSound(Uri.file(path).toString(), atUs: _from);
+      if (!mounted) return;
+      Navigator.pop(context);
+      if (error != null) widget.onMessage(error);
+      return;
+    }
+    _from = _c.playhead.value >= _c.project.durationUs - 200000 ? 0 : _c.playhead.value;
+    try {
+      final path = _c.app.projectFile(_c.draftId, 'voice_${DateTime.now().millisecondsSinceEpoch}.wav');
+      final ok = await Media.record(path, (l) {
+        if (mounted) setState(() => _levels.add(l));
+      });
+      if (!mounted) return;
+      if (!ok) {
+        toast(context, 'Allow the microphone to record your voice', above: 340);
+        return;
+      }
+      _levels.clear();
+      _watch
+        ..reset()
+        ..start();
+      setState(() => _recording = true);
+    } on PlatformException catch (e) {
+      if (mounted) toast(context, e.message ?? 'The microphone could not be opened', above: 340);
+    }
+  }
+
+  Widget _list(Map<String, String> items, IconData icon, {required bool music}) => ListView(children: [
+        for (final e in items.entries)
+          ListTile(
+            leading: Icon(icon, color: kBlue),
+            title: Text(e.value),
+            trailing: const Icon(Icons.add_rounded),
+            onTap: _busy ? null : () => _add(_c.app.soundFile(e.key), music: music),
+          ),
+      ]);
+
+  @override
+  Widget build(BuildContext context) => DefaultTabController(
+        length: 4,
+        child: SheetFrame(
+          tabs: const TabBar(
+              isScrollable: true,
+              tabAlignment: TabAlignment.start,
+              tabs: [Tab(text: 'Music'), Tab(text: 'Effects'), Tab(text: 'Your files'), Tab(text: 'Voice')]),
+          child: TabBarView(children: [
+            _list(_music, Icons.music_note_rounded, music: true),
+            _list(_effects, Icons.graphic_eq_rounded, music: false),
+            Center(
+              child: FilledButton.icon(
+                  onPressed: _busy ? null : _file,
+                  icon: const Icon(Icons.folder_open_rounded),
+                  label: const Text('Choose a sound file')),
+            ),
+            Padding(
+              padding: const EdgeInsets.all(18),
+              child: Column(children: [
+                Expanded(
+                  child: _levels.isEmpty
+                      ? Center(
+                          child: Text(
+                              _recording ? 'Listening...' : 'Your voice is placed at the playhead.',
+                              style: TextStyle(color: Look.black.dim)))
+                      : CustomPaint(size: Size.infinite, painter: LevelPainter(_levels)),
+                ),
+                Text(p.clock(_watch.elapsedMicroseconds, tenths: true)),
+                const SizedBox(height: 10),
+                FilledButton.icon(
+                  style: FilledButton.styleFrom(backgroundColor: _recording ? Colors.white : const Color(0xFFE5383B),
+                      foregroundColor: _recording ? Colors.black : Colors.white),
+                  onPressed: _record,
+                  icon: Icon(_recording ? Icons.stop_rounded : Icons.mic_rounded),
+                  label: Text(_recording ? 'Stop and add' : 'Record'),
+                ),
+              ]),
+            ),
+          ]),
+        ),
+      );
+}
+
+class LevelPainter extends CustomPainter {
+  final List<double> levels;
+  final int count;
+  LevelPainter(this.levels) : count = levels.length;
+  @override
+  void paint(Canvas canvas, Size s) {
+    final paint = Paint()
+      ..color = kBlue
+      ..strokeWidth = 3
+      ..strokeCap = StrokeCap.round;
+    final n = s.width ~/ 5;
+    final from = count > n ? count - n : 0;
+    for (var i = from; i < count; i++) {
+      final h = (levels[i] * s.height * .9).clamp(2.0, s.height);
+      final x = (i - from) * 5.0 + 2;
+      canvas.drawLine(Offset(x, (s.height - h) / 2), Offset(x, (s.height + h) / 2), paint);
+    }
+  }
+
+  @override
+  bool shouldRepaint(LevelPainter o) => o.count != count;
+}
+
+/// Volume, fades, voice effects, equaliser and beats of one clip.
+class SoundSheet extends StatefulWidget {
+  final EditorController controller;
+  final String clipId;
+  const SoundSheet({super.key, required this.controller, required this.clipId});
+  @override
+  State<SoundSheet> createState() => _SoundSheetState();
+}
+
+class _SoundSheetState extends State<SoundSheet> {
+  static const _voices = {
+    'none': 'Normal', 'deep': 'Deep', 'chipmunk': 'Chipmunk', 'robot': 'Robot', 'monster': 'Monster',
+    'echo': 'Echo', 'hall': 'Hall', 'phone': 'Phone', 'radio': 'Radio',
+  };
+  static const _bands = ['60 Hz', '230 Hz', '910 Hz', '3.6 kHz', '14 kHz'];
+  bool _listening = false;
+
+  EditorController get _c => widget.controller;
+
+  void _do(String command, Map<String, Object?> params) {
+    final error = _c.edit(command, {'clipId': widget.clipId, ...params});
+    if (error != null) toast(context, error, above: 340);
+  }
+
+  Future<void> _beats(p.Clip c) async {
+    setState(() => _listening = true);
+    final error = await _c.findBeats(c);
+    if (!mounted) return;
+    setState(() => _listening = false);
+    toast(context, error ?? '${_c.clip(c.id)?.markers.length ?? 0} beats marked. Clips snap to them when you move them.', above: 340);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = _c.clip(widget.clipId);
+    if (c == null) return const SizedBox(height: 40);
+    final eq = [for (final v in (c.sound['eq'] as List?) ?? [0, 0, 0, 0, 0]) (v as num).toDouble()];
+    final keys = c.keyframes('volume');
+    return DefaultTabController(
+      length: 3,
+      child: SheetFrame(
+        tabs: const TabBar(tabs: [Tab(text: 'Volume'), Tab(text: 'Voice'), Tab(text: 'Equaliser')]),
+        child: TabBarView(children: [
+          ListView(padding: const EdgeInsets.fromLTRB(16, 4, 16, 16), children: [
+            Setting('Volume', keys.isEmpty ? c.prop('volume') : _valueNow(c), 0, 2, (v) {
+              if (keys.isEmpty) {
+                _do('setClipProperties', {'volume': v});
+              } else {
+                _do('setKeyframe', {'property': 'volume', 'value': v, 'clipTimeSec': _local(c)});
+              }
+            }, percent: true),
+            Wrap(spacing: 8, children: [
+              ActionChip(
+                  label: Text(keys.isEmpty ? 'Add volume point here' : 'Add point here (${keys.length})'),
+                  onPressed: () => _do('setKeyframe', {'property': 'volume', 'value': _valueNow(c), 'clipTimeSec': _local(c)})),
+              if (keys.isNotEmpty)
+                ActionChip(label: const Text('Clear points'), onPressed: () => _do('clearKeyframes', {'property': 'volume'})),
+              FilterChip(label: const Text('Mute'), selected: c.muted, onSelected: (v) => _do('setClipProperties', {'muted': v})),
+            ]),
+            Setting('Fade in', (c.json['fadeInUs'] as int) / 1e6, 0, 5, (v) => _do('setClipProperties', {'fadeInSec': v}), unit: ' s'),
+            Setting('Fade out', (c.json['fadeOutUs'] as int) / 1e6, 0, 5, (v) => _do('setClipProperties', {'fadeOutSec': v}), unit: ' s'),
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              title: const Text('Quieter while others speak'),
+              subtitle: const Text('For music under speech'),
+              value: c.sound['duck'] as bool? ?? false,
+              onChanged: (v) => _do('setSound', {'duck': v}),
+            ),
+            if (c.isAudio)
+              FilledButton.tonalIcon(
+                onPressed: _listening ? null : () => _beats(c),
+                icon: const Icon(Icons.auto_graph_rounded),
+                label: Text(_listening ? 'Listening...' : 'Find the beat'),
+              ),
+          ]),
+          ListView(padding: const EdgeInsets.all(16), children: [
+            Choices(options: _voices, value: c.sound['voice'] as String? ?? 'none', onChanged: (v) => _do('setSound', {'voice': v})),
+          ]),
+          ListView(padding: const EdgeInsets.fromLTRB(16, 4, 16, 16), children: [
+            for (final (i, name) in _bands.indexed)
+              Setting(name, eq[i], -15, 15, (v) => _do('setSound', {'eq': [...eq]..[i] = v}), unit: ' dB'),
+            TextButton(onPressed: () => _do('setSound', {'eq': [0, 0, 0, 0, 0]}), child: const Text('Reset')),
+          ]),
+        ]),
+      ),
+    );
+  }
+
+  double _local(p.Clip c) => (_c.playhead.value - c.startUs).clamp(0, c.durationUs) / 1e6;
+
+  /// Volume at the playhead, between two volume points.
+  double _valueNow(p.Clip c) {
+    final keys = c.keyframes('volume');
+    if (keys.isEmpty) return c.prop('volume');
+    final t = _local(c) * 1e6;
+    dynamic before, after;
+    for (final k in keys) {
+      if ((k['tUs'] as int) <= t) before = k; else after ??= k;
+    }
+    double v(dynamic k) => (k['v'] as num).toDouble();
+    if (before == null) return v(after);
+    if (after == null) return v(before);
+    return v(before) + (v(after) - v(before)) * (t - (before['tUs'] as int)) / ((after['tUs'] as int) - (before['tUs'] as int));
+  }
+}

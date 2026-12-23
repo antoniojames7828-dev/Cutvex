@@ -4,11 +4,16 @@ import 'package:flutter/material.dart';
 
 import '../core/editor_controller.dart';
 import '../core/project.dart' as p;
+import 'sticker_sheet.dart';
 
 /// The live picture. A selected layer can be moved, scaled and turned with the fingers.
 class PreviewView extends StatefulWidget {
   final EditorController controller;
-  const PreviewView({super.key, required this.controller});
+
+  /// Set while the user draws on the picture.
+  final Pen? pen;
+  final VoidCallback onPen;
+  const PreviewView({super.key, required this.controller, this.pen, required this.onPen});
   @override
   State<PreviewView> createState() => _PreviewViewState();
 }
@@ -22,6 +27,22 @@ class _PreviewViewState extends State<PreviewView> {
 
   Rect _box(p.Clip c, Size s) {
     final canvas = _c.project.aspect;
+    if (c.isText) {
+      final style = c.style;
+      final t = TextPainter(
+        text: TextSpan(
+            text: c.text,
+            style: TextStyle(
+                fontSize: ((style['size'] as num?)?.toDouble() ?? .09) * s.shortestSide,
+                fontWeight: style['bold'] as bool? ?? true ? FontWeight.bold : null)),
+        textDirection: TextDirection.ltr,
+      )..layout(maxWidth: s.width * .92);
+      final k = c.prop('scale') * _scale;
+      return Rect.fromCenter(
+          center: Offset((c.prop('x') + .5) * s.width + _move.dx, (c.prop('y') + .5) * s.height + _move.dy),
+          width: math.max(40, t.width * k + 16),
+          height: math.max(30, t.height * k + 10));
+    }
     final k = c.prop('scale') * _scale;
     final w = (c.aspect >= canvas ? 1.0 : c.aspect / canvas) * k * s.width;
     final h = (c.aspect >= canvas ? canvas / c.aspect : 1.0) * k * s.height;
@@ -75,6 +96,31 @@ class _PreviewViewState extends State<PreviewView> {
             final size = box.biggest;
             final c = _c.selected;
             final edits = c != null && !c.onMain && c.type != 'audio';
+            final pen = widget.pen;
+            if (pen != null) {
+              return GestureDetector(
+                onPanStart: (d) {
+                  final at = d.localPosition;
+                  pen.strokes.add({
+                    'color': pen.color, 'width': pen.width, 'glow': pen.glow,
+                    'points': <double>[at.dx / size.width, at.dy / size.height],
+                  });
+                  widget.onPen();
+                },
+                onPanUpdate: (d) {
+                  final at = d.localPosition;
+                  (pen.strokes.last['points']! as List<double>).addAll([
+                    (at.dx / size.width * 1000).round() / 1000,
+                    (at.dy / size.height * 1000).round() / 1000,
+                  ]);
+                  widget.onPen();
+                },
+                child: Stack(fit: StackFit.expand, children: [
+                  if (_c.textureId != null) Texture(textureId: _c.textureId!),
+                  CustomPaint(painter: PenPainter(pen)),
+                ]),
+              );
+            }
             return GestureDetector(
               behavior: HitTestBehavior.opaque,
               onTapUp: (d) => _c.select(_topmost(d.localPosition, size)),

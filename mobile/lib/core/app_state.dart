@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart' show rootBundle;
 import 'package:path_provider/path_provider.dart';
 
 import 'engine.dart';
@@ -51,6 +52,15 @@ class AppState extends ChangeNotifier {
   String draftPath(String id) => '${_projects.path}/$id/draft.json';
   String coverPath(String id) => '${_projects.path}/$id/cover.jpg';
 
+  /// A file that lives and dies with the project.
+  String projectFile(String id, String name) => '${_projects.path}/$id/$name';
+
+  String keep(String id, String path, String name) {
+    final to = projectFile(id, '${DateTime.now().millisecondsSinceEpoch}_${name.replaceAll(RegExp(r'[^A-Za-z0-9._-]'), '_')}');
+    File(path).copySync(to);
+    return to;
+  }
+
   String newDraftId() {
     final id = DateTime.now().microsecondsSinceEpoch.toString();
     Directory('${_projects.path}/$id').createSync(recursive: true);
@@ -77,6 +87,34 @@ class AppState extends ChangeNotifier {
     found.sort((a, b) => b.edited.compareTo(a.edited));
     drafts = found;
     notifyListeners();
+  }
+
+  /// Fonts the user has added: file path to name.
+  Map<String, String> get fonts {
+    final d = Directory('${root.path}/fonts');
+    if (!d.existsSync()) return const {};
+    return {
+      for (final f in d.listSync().whereType<File>())
+        f.path: f.uri.pathSegments.last.replaceFirst(RegExp(r'\.[^.]+$'), '')
+    };
+  }
+
+  String addFont(String path, String name) {
+    final to = '${root.path}/fonts/$name';
+    Directory('${root.path}/fonts').createSync(recursive: true);
+    File(path).copySync(to);
+    return to;
+  }
+
+  /// Library sounds are packed inside the app; the engine needs them as files.
+  Future<String> soundFile(String name) async {
+    final f = File('${root.path}/sounds/$name.m4a');
+    if (!f.existsSync()) {
+      f.parent.createSync(recursive: true);
+      final data = await rootBundle.load('assets/sounds/$name.m4a');
+      f.writeAsBytesSync(data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes));
+    }
+    return Uri.file(f.path).toString();
   }
 
   void delete(String id) {

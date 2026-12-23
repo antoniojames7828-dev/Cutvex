@@ -8,8 +8,11 @@ import '../core/look.dart';
 import '../core/media.dart';
 import '../core/project.dart' as p;
 import '../core/thumbs.dart';
+import 'audio_sheet.dart';
 import 'export.dart';
 import 'preview_view.dart';
+import 'sticker_sheet.dart';
+import 'text_sheet.dart';
 import 'timeline_view.dart';
 import 'transition_sheet.dart';
 
@@ -113,6 +116,53 @@ class _EditorScreenState extends State<EditorScreen>
     }
   }
 
+  Pen? _pen;
+
+  void _say(String m) {
+    if (mounted) toast(context, m, above: kEditorPanel);
+  }
+
+  /// Opens a drawer that leaves the preview visible.
+  Future<T?> _sheet<T>(Widget Function() child) {
+    _glide.stop();
+    final c = _c!;
+    if (c.playing) c.pause();
+    return showModalBottomSheet<T>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Look.black.card,
+      barrierColor: Colors.transparent,
+      builder: (_) => ListenableBuilder(listenable: c, builder: (_, __) => child()),
+    );
+  }
+
+  Future<void> _addText() async {
+    final c = _c!;
+    final added = await _sheet<bool>(() => AddTextSheet(controller: c, onMessage: _say));
+    if (added == true && mounted) await _style();
+  }
+
+  Future<void> _addAudio() => _sheet<void>(() => AddAudioSheet(controller: _c!, onMessage: _say));
+
+  Future<void> _style() async {
+    final id = _c!.selectedId;
+    if (id != null) await _sheet<void>(() => StyleSheet(controller: _c!, clipId: id));
+  }
+
+  Future<void> _sound() async {
+    final t = _c!.target;
+    if (t == null || !t.hasAudio) {
+      _say('This clip has no sound');
+      return;
+    }
+    await _sheet<void>(() => SoundSheet(controller: _c!, clipId: t.id));
+  }
+
+  Future<void> _sticker() async {
+    final e = await _sheet<String>(() => const StickerSheet());
+    if (e != null && mounted) _run(() => _c!.addSticker(e));
+  }
+
   Future<void> _seam(p.Clip before) async {
     _glide.stop();
     final c = _c!;
@@ -172,7 +222,22 @@ class _EditorScreenState extends State<EditorScreen>
           listenable: c,
           builder: (context, _) => Column(children: [
             _top(c),
-            Expanded(child: ClipRect(child: PreviewView(controller: c))),
+            Expanded(child: ClipRect(child: PreviewView(controller: c, pen: _pen, onPen: () => setState(() {})))),
+            if (_pen != null)
+              SizedBox(
+                height: 330,
+                child: PenBar(
+                  pen: _pen!,
+                  onChanged: () => setState(() {}),
+                  onCancel: () => setState(() => _pen = null),
+                  onDone: () {
+                    final pen = _pen!;
+                    setState(() => _pen = null);
+                    _run(() => c.addDoodle(pen.strokes, animate: pen.animate));
+                  },
+                ),
+              )
+            else ...[
             _controls(c),
             SizedBox(
               height: 214,
@@ -182,10 +247,13 @@ class _EditorScreenState extends State<EditorScreen>
                 onAdd: _pickMore,
                 onTouch: _glide.stop,
                 onSeam: _seam,
+                onText: _addText,
+                onAudio: _addAudio,
                 onError: (m) => toast(context, m, above: kEditorPanel),
               ),
             ),
             _toolbar(c),
+            ],
           ]),
         ),
       ),
@@ -272,6 +340,8 @@ class _EditorScreenState extends State<EditorScreen>
       height: 74,
       decoration: BoxDecoration(border: Border(top: BorderSide(color: Look.black.line))),
       child: ListView(key: const ValueKey('toolbar'), scrollDirection: Axis.horizontal, padding: const EdgeInsets.symmetric(horizontal: 6), children: [
+        if (c.selected != null && (c.selected!.isText || c.selected!.isSticker))
+          _button(c.selected!.isText ? 'Edit text' : 'Animate', Icons.edit_rounded, _style),
         _button('Add media', Icons.add_photo_alternate_outlined, _pickMore),
         _button('Split', Icons.vertical_split_rounded, has ? _split : null),
         _button('Delete', Icons.delete_outline_rounded, has ? () => _run(c.delete) : null),
@@ -282,8 +352,13 @@ class _EditorScreenState extends State<EditorScreen>
         if (c.selected != null && !c.selected!.onMain && c.project.layers[c.selected!.trackIndex].clips.length > 1)
           _button('Close gaps', Icons.compress_rounded,
               () => _run(() => c.edit('closeGaps', {'trackIndex': c.selected!.trackIndex}))),
-        _button('Text', Icons.title_rounded, null, 3),
-        _button('Audio', Icons.music_note_rounded, null, 3),
+        _button('Text', Icons.title_rounded, has ? _addText : null),
+        _button('Audio', Icons.music_note_rounded, has ? _addAudio : null),
+        _button('Stickers', Icons.emoji_emotions_outlined, has ? _sticker : null),
+        _button('Draw', Icons.draw_rounded, has ? () { if (c.playing) c.pause(); setState(() => _pen = Pen()); } : null),
+        _button('Sound', Icons.volume_up_rounded, has ? _sound : null),
+        _button('Extract audio', Icons.multitrack_audio_rounded,
+            has ? () => _run(() => c.edit('extractAudio', {'clipId': c.target!.id})) : null),
         _button('Speed', Icons.speed_rounded, null, 4),
         _button('Filters', Icons.tune_rounded, null, 4),
         _button('AI Agent', Icons.auto_awesome_rounded, null, 5),
