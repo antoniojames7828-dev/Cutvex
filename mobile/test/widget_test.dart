@@ -303,7 +303,7 @@ void main() {
     expect(saved().clips.first.durationUs, 2000000);
     await t.tap(find.text('Curve'));
     await settle(t);
-    await t.tap(find.text('Bullet'));
+    await t.tap(find.text('Ramp up'));
     await settle(t);
     expect(saved().clips.first.curved, isTrue);
     await t.tap(find.bySemanticsLabel('Done'));

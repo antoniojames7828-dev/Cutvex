@@ -172,6 +172,21 @@ tap("^Find the beat$"); beats = wait("beats marked|No steady beat", 60)[0][0]; p
 if not re.search(r"^(6[5-9]|7\d) beats", beats): failures.append("128 bpm music should give about 72 beats: " + beats)
 tap("^Done$"); time.sleep(5)
 print("layers:", [n[0] for n in nodes() if re.match("Clip|Layer|Seam", n[0])]); shot("timeline-3")
+# ---- Phase 4 ----
+adb("shell", f"input tap {size[0]//5} {int(size[1]*.645)}"); time.sleep(1)      # ruler: nothing selected
+tool("Canvas"); tap("^Blurred video$"); time.sleep(3); picture("canvas-blur"); tap("^Done$"); time.sleep(1)
+tap("^Clip 1"); time.sleep(1)
+tool("Speed"); tap("^2x$"); time.sleep(2); tap("^Curve"); time.sleep(1); tap("^Ramp up$"); time.sleep(4); shot("speed-curve"); tap("^Done$"); time.sleep(1)
+tool("Colour"); tap("^Noir$"); time.sleep(3); picture("noir")
+f = f"{OUT}/{shots:02d}-noir.png"
+r, g, b = sh("ffmpeg", "-v", "error", "-i", f, "-vf", "crop=8:8:iw*0.1:ih*0.45,scale=1:1,format=rgb24", "-f", "rawvideo", "-", binary=True)[:3]
+print("gap noir pixel:", (r, g, b))
+if max(r, g, b) - min(r, g, b) > 12: failures.append("the Noir filter left colour behind")
+tap("^Wheels"); time.sleep(2); shot("wheels"); tap("^Curves"); time.sleep(2); shot("curves"); tap("^Done$"); time.sleep(1)
+tool("Cutout"); tap("^Mask"); time.sleep(1); tap("^Circle$"); time.sleep(3); picture("mask"); tap("^Done$"); time.sleep(1)
+tool("Motion"); tap("^Zoom in$"); time.sleep(3); shot("motion"); tap("^Done$"); time.sleep(1)
+tool("Layer look"); shot("layer-look"); tap("^Done$"); time.sleep(1)
+tool("Crop"); tap("^Mirror$"); time.sleep(2); picture("crop"); tap("^Done$"); time.sleep(1)
 tap("^Export$"); wait("Frame rate"); time.sleep(1); shot("export")
 total = None
 tap("about .*B")
