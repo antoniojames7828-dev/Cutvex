@@ -32,16 +32,6 @@ class CutvexLogo extends StatelessWidget {
       );
 }
 
-/// Says when a tool arrives. Used on everything that does not work yet.
-class PhaseTag extends StatelessWidget {
-  final int phase;
-  final Color color;
-  const PhaseTag(this.phase, {super.key, required this.color});
-  @override
-  Widget build(BuildContext context) => Text('Phase $phase',
-      style: TextStyle(fontSize: 10, fontWeight: FontWeight.w600, color: color));
-}
-
 /// [above] keeps the message clear of buttons at the bottom of the screen.
 void toast(BuildContext context, String text, {double above = 12}) {
   ScaffoldMessenger.of(context)
@@ -52,9 +42,6 @@ void toast(BuildContext context, String text, {double above = 12}) {
       margin: EdgeInsets.fromLTRB(16, 0, 16, above),
     ));
 }
-
-void notYet(BuildContext context, String tool, int phase, {double above = 12}) =>
-    toast(context, '$tool is not built yet. It comes in Phase $phase.', above: above);
 
 /// Height of the editor's controls, timeline and toolbar; messages appear above them.
 const kEditorPanel = 350.0;

@@ -9,7 +9,9 @@ import 'package:gal/gal.dart';
 
 import '../core/editor_controller.dart';
 import '../core/look.dart';
+import '../core/media.dart';
 import '../core/project.dart' as p;
+import 'cover_sheet.dart';
 
 enum _Stage { choose, working, saved, failed }
 
@@ -27,12 +29,16 @@ class _ExportScreenState extends State<ExportScreen> {
   late final StreamSubscription<dynamic> _sub;
   late String _resolution = _supported('1080p') ? '1080p' : '720p';
   int _fps = 30;
+  String _format = 'mp4'; // mp4 | mp3 | gif
+  bool _hevc = false;
+  double _quality = 1;    // factor on the recommended bitrate
+  String? _published, _mime;
   _Stage _stage = _Stage.choose;
   double _progress = 0;
   String _detail = '';
 
   EditorController get _c => widget.controller;
-  bool _supported(String r) => int.parse(r.replaceAll('p', '')) <= _c.app.maxShortSide;
+  bool _supported(String r) => (switch (r) { '2K' => 1440, '4K' => 2160, _ => int.parse(r.replaceAll('p', '')) }) <= _c.app.maxShortSide;
 
   @override
   void initState() {
@@ -47,22 +53,45 @@ class _ExportScreenState extends State<ExportScreen> {
     super.dispose();
   }
 
-  Map<String, dynamic> get _plan =>
-      _c.engine.run('getExportPlan', {'resolution': _resolution, 'fps': _fps});
+  Map<String, dynamic> _planFor(double? kbps) => _c.engine.run('getExportPlan', {
+        'resolution': _resolution, 'fps': _fps, 'codec': _hevc ? 'hevc' : 'h264',
+        if (kbps != null) 'videoKbps': kbps.clamp(100, 400000),
+      });
+
+  Map<String, dynamic> get _plan => _planFor((_planFor(null)['videoKbps'] as num) * _quality);
+
+  /// GIFs are small and short, or they become huge.
+  ({int w, int h}) get _gifSize {
+    final a = _c.project.aspect;
+    final w = a >= 1 ? 480 : (480 * a).round(), h = a >= 1 ? (480 / a).round() : 480;
+    return (w: w ~/ 2 * 2, h: h ~/ 2 * 2);
+  }
+
+  int get _bytes => switch (_format) {
+        'mp3' => (_c.project.durationUs / 1e6 * 192000 / 8).round(),
+        'gif' => (_c.project.durationUs / 1e6 * 10 * _gifSize.w * _gifSize.h * .45).round(),
+        _ => _plan['estimatedBytes'] as int,
+      };
 
   Future<void> _start() async {
     final plan = _plan;
+    if (_format == 'gif' && _c.project.durationUs > 30000000) {
+      toast(context, 'A GIF can be at most 30 seconds long. Shorten the video first.');
+      return;
+    }
     setState(() {
       _stage = _Stage.working;
       _progress = 0;
+      _published = null;
     });
+    final gif = _format == 'gif';
     try {
-      // Written to a temporary file first; only a finished video reaches the gallery.
+      // Written to a temporary file first; only a finished file reaches the gallery.
       await _channel.invokeMethod('start', {
-        'json': jsonEncode(_c.project.json), 'codec': 'h264',
-        'width': plan['width'], 'height': plan['height'], 'fps': _fps,
-        'bitrate': ((plan['videoKbps'] as num) * 1000).round(),
-        'path': '${_c.app.cache.path}/export/Cutvex_${DateTime.now().millisecondsSinceEpoch}.mp4',
+        'json': jsonEncode(_c.project.json), 'format': _format, 'codec': _hevc ? 'hevc' : 'h264',
+        'width': gif ? _gifSize.w : plan['width'], 'height': gif ? _gifSize.h : plan['height'], 'fps': gif ? 10 : _fps,
+        'bitrate': _format == 'mp3' ? 192000 : ((plan['videoKbps'] as num) * 1000).round(),
+        'path': '${_c.app.cache.path}/export/Cutvex_${DateTime.now().millisecondsSinceEpoch}.$_format',
       });
     } on PlatformException catch (e) {
       _fail(e.message);
@@ -88,10 +117,12 @@ class _ExportScreenState extends State<ExportScreen> {
       case 'done':
         final file = File(e['path'] as String);
         try {
+          // Only Android 9 and older ask for permission here.
           if (!await Gal.hasAccess(toAlbum: true)) await Gal.requestAccess(toAlbum: true);
-          await Gal.putVideo(file.path, album: 'Cutvex');
-        } on GalException catch (x) {
-          _fail('the gallery did not accept the video (${x.type.message})');
+          _mime = switch (_format) { 'mp3' => 'audio/mpeg', 'gif' => 'image/gif', _ => 'video/mp4' };
+          _published = await Media.publish(file.path, _mime!);
+        } on PlatformException catch (x) {
+          _fail(x.message);
           return;
         } finally {
           if (file.existsSync()) file.deleteSync();
@@ -104,9 +135,14 @@ class _ExportScreenState extends State<ExportScreen> {
         setState(() {
           _stage = _Stage.saved;
           _progress = 1;
-          _detail = '$w × $h, ${p.fileSize(e['bytes'] as int)}';
+          _detail = '${_format == 'mp3' ? 'MP3' : '$w × $h'}, ${p.fileSize(e['bytes'] as int)}';
         });
     }
+  }
+
+  Object? get _coverTime {
+    final f = File(_c.app.coverPath(_c.draftId));
+    return f.existsSync() ? f.lastModifiedSync() : null;
   }
 
   Future<void> _cancel() async {
@@ -135,7 +171,7 @@ class _ExportScreenState extends State<ExportScreen> {
                 const SizedBox(width: 4),
                 const Text('Export', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
               ]),
-              Expanded(child: Padding(padding: const EdgeInsets.all(28), child: Center(child: _box()))),
+              Expanded(child: Padding(padding: const EdgeInsets.fromLTRB(28, 14, 28, 22), child: Center(child: _box()))),
               Padding(padding: const EdgeInsets.fromLTRB(20, 0, 20, 20), child: _panel()),
             ]),
           ),
@@ -152,6 +188,7 @@ class _ExportScreenState extends State<ExportScreen> {
               color: Look.black.card,
               child: Stack(fit: StackFit.expand, children: [
                 Image.file(File(_c.app.coverPath(_c.draftId)),
+                    key: ValueKey(_coverTime),
                     fit: BoxFit.contain, errorBuilder: (_, __, ___) => const SizedBox.shrink()),
                 if (_stage == _Stage.working || _stage == _Stage.saved)
                   ColoredBox(
@@ -181,11 +218,16 @@ class _ExportScreenState extends State<ExportScreen> {
         ]);
       case _Stage.saved:
         return Column(children: [
-          const Text('Saved to your gallery', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700)),
+          Text(_format == 'mp3' ? 'Saved to Music' : 'Saved to your gallery', style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700)),
           const SizedBox(height: 4),
           Text(_detail, style: TextStyle(color: Look.black.dim)),
           const SizedBox(height: 14),
-          _main('Back to editor', () => Navigator.of(context).pop()),
+          _main('Share', () => Media.share(_published!, _mime!)),
+          const SizedBox(height: 8),
+          SizedBox(
+              width: double.infinity,
+              height: 46,
+              child: OutlinedButton(onPressed: () => Navigator.of(context).pop(), child: const Text('Back to editor'))),
         ]);
       case _Stage.failed:
         return Column(children: [
@@ -194,28 +236,59 @@ class _ExportScreenState extends State<ExportScreen> {
           _main('Change settings', () => setState(() => _stage = _Stage.choose)),
         ]);
       case _Stage.choose:
-        final plan = _plan;
+        final plan = _format == 'mp4' ? _plan : null;
         return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          _label('Resolution'),
           Row(children: [
-            for (final r in const ['720p', '750p', '1080p'])
-              _choice(r, _resolution == r, _supported(r) ? () => setState(() => _resolution = r) : null),
-            _choice('2K', false, () => notYet(context, '2K export', 6), 6),
-            _choice('4K', false, () => notYet(context, '4K export', 6), 6),
+            _choice('Video', _format == 'mp4', () => setState(() => _format = 'mp4')),
+            _choice('GIF', _format == 'gif', () => setState(() => _format = 'gif')),
+            _choice('MP3', _format == 'mp3', () => setState(() => _format = 'mp3')),
+            _choice('Cover', false, _cover),
           ]),
+          if (plan != null) ...[
+            const SizedBox(height: 12),
+            _label('Resolution'),
+            Row(children: [
+              for (final r in const ['720p', '750p', '1080p', '2K', '4K'])
+                _choice(r, _resolution == r, _supported(r)
+                    ? () => setState(() => _resolution = r)
+                    : () => toast(context, 'This phone cannot make $r videos.'), !_supported(r)),
+            ]),
+            const SizedBox(height: 12),
+            _label('Frame rate and format'),
+            Row(children: [
+              for (final f in const [24, 30, 60]) _choice('$f', _fps == f, () => setState(() => _fps = f)),
+              const SizedBox(width: 10),
+              _choice('H.264', !_hevc, () => setState(() => _hevc = false)),
+              _choice('HEVC', _hevc, _c.app.hevc
+                  ? () => setState(() => _hevc = true)
+                  : () => toast(context, 'This phone cannot make HEVC videos.'), !_c.app.hevc),
+            ]),
+            Row(children: [
+              const Text('Bitrate'),
+              Expanded(
+                  child: Slider(value: _quality, min: .3, max: 3, onChanged: (v) => setState(() => _quality = v))),
+              Text('${((plan['videoKbps'] as num) / 1000).toStringAsFixed(1)} Mbit/s', style: const TextStyle(fontSize: 12.5)),
+            ]),
+            Text('A higher frame rate does not add new frames to slower videos.',
+                style: TextStyle(fontSize: 12, color: Look.black.dim)),
+          ] else
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 14),
+              child: Text(
+                  _format == 'gif'
+                      ? 'A silent, repeating picture, ${_gifSize.w} × ${_gifSize.h}, up to 30 seconds.'
+                      : 'Only the sound, 192 kbit/s.',
+                  style: TextStyle(color: Look.black.dim)),
+            ),
           const SizedBox(height: 14),
-          _label('Frame rate'),
-          Row(children: [
-            for (final f in const [24, 30, 60])
-              _choice('$f fps', _fps == f, () => setState(() => _fps = f)),
-          ]),
-          const SizedBox(height: 8),
-          Text('A higher frame rate does not add new frames to slower videos.',
-              style: TextStyle(fontSize: 12, color: Look.black.dim)),
-          const SizedBox(height: 16),
-          _main('Export  ·  about ${p.fileSize(plan['estimatedBytes'] as int)}', _start),
+          _main('Export  ·  about ${p.fileSize(_bytes)}', _start),
         ]);
     }
+  }
+
+  Future<void> _cover() async {
+    await Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => CoverScreen(controller: _c)));
+    if (mounted) setState(() {});
   }
 
   Widget _label(String t) => Padding(
@@ -232,7 +305,7 @@ class _ExportScreenState extends State<ExportScreen> {
         ),
       );
 
-  Widget _choice(String t, bool on, VoidCallback? onTap, [int phase = 0]) => Expanded(
+  Widget _choice(String t, bool on, VoidCallback? onTap, [bool off = false]) => Expanded(
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 3),
           child: Semantics(
@@ -253,10 +326,9 @@ class _ExportScreenState extends State<ExportScreen> {
                             fontWeight: FontWeight.w600,
                             color: on
                                 ? Colors.black
-                                : phase > 0 || onTap == null
+                                : off || onTap == null
                                     ? Look.black.dim
                                     : Colors.white)),
-                    if (phase > 0) PhaseTag(phase, color: Look.black.dim),
                   ])),
                 ),
               ),

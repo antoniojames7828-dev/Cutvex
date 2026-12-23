@@ -28,7 +28,9 @@ void main() {
         case 'pick':
           return gallery;
         case 'capabilities':
-          return {'maxShortSide': 1080};
+          return {'maxShortSide': 1440, 'hevc': true};
+        case 'publish':
+          return 'content://done';
         case 'probe':
           final uri = (c.arguments as Map)['uri'] as String;
           if (uri.contains('broken')) throw PlatformException(code: 'MEDIA', message: 'cannot be read');
@@ -124,10 +126,32 @@ void main() {
     expect(find.textContaining('about'), findsOneWidget);
     await t.tap(find.textContaining('about'));
     await settle(t);
-    expect(exports.single['width'], 1080);
-    expect(exports.single['height'], 1920);
-    expect(((jsonDecode(exports.single['json'] as String) as Map)['tracks'] as List).first['clips'], hasLength(3));
+    expect(exports.first['width'], 1080);
+    expect(exports.first['height'], 1920);
+    expect(((jsonDecode(exports.first['json'] as String) as Map)['tracks'] as List).first['clips'], hasLength(3));
     expect(find.text('0%'), findsOneWidget);
+    await t.binding.defaultBinaryMessenger.handlePlatformMessage('cutvex/export/events', const StandardMethodCodec().encodeSuccessEnvelope({'state': 'progress', 'progress': .5}), (_) {});
+    await settle(t);
+    expect(find.text('50%'), findsOneWidget);
+    await t.tap(find.text('Cancel export'));
+    await settle(t);
+    await t.tap(find.text('2K'));
+    await t.tap(find.text('HEVC'));
+    await t.tap(find.text('4K')); // not on this phone
+    await settle(t);
+    await t.tap(find.textContaining('about'));
+    await settle(t);
+    expect((exports.last['width'], exports.last['height'], exports.last['codec']), (1440, 2560, 'hevc'));
+    await t.binding.defaultBinaryMessenger.handlePlatformMessage('cutvex/export/events', const StandardMethodCodec().encodeSuccessEnvelope({'state': 'error', 'message': 'no space'}), (_) {});
+    await settle(t);
+    expect(find.textContaining('no space'), findsOneWidget);
+    await t.tap(find.text('Change settings'));
+    await settle(t);
+    await t.tap(find.text('GIF'));
+    await settle(t);
+    await t.tap(find.textContaining('about'));
+    await settle(t);
+    expect((exports.last['format'], exports.last['width'], exports.last['height']), ('gif', 270, 480));
     await t.tap(find.text('Cancel export'));
     await settle(t);
     await t.tap(find.byTooltip('Back to editor'));

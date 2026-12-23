@@ -430,18 +430,17 @@ class _EditorScreenState extends State<EditorScreen>
     );
   }
 
-  Widget _button(String name, IconData icon, VoidCallback? onTap, [int phase = 0]) {
-    final color = phase > 0 || onTap == null ? Look.black.dim : Colors.white;
+  Widget _button(String name, IconData icon, VoidCallback? onTap) {
+    final color = onTap == null ? Look.black.dim : Colors.white;
     return InkWell(
       borderRadius: BorderRadius.circular(12),
-      onTap: phase > 0 ? () => notYet(context, name, phase, above: kEditorPanel) : onTap,
+      onTap: onTap,
       child: SizedBox(
         width: 76,
         child: FittedBox(fit: BoxFit.scaleDown, child: Column(mainAxisSize: MainAxisSize.min, children: [
-          Icon(icon, size: 23, color: phase > 0 ? color.withValues(alpha: .6) : color),
+          Icon(icon, size: 23, color: color),
           const SizedBox(height: 4),
           Text(name, maxLines: 1, style: TextStyle(fontSize: 12, color: color)),
-          if (phase > 0) PhaseTag(phase, color: color),
         ])),
       ),
     );
