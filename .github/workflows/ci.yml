@@ -2,7 +2,7 @@ name: CutVex CI Check
 
 on:
   push:
-    branches: [ main ]
+    paths: [ 'backend/**', '.github/workflows/ci.yml' ]
 
 jobs:
   verify-backend:
@@ -17,8 +17,8 @@ jobs:
         run: |
           cd backend
           pip install -r requirements.txt
-      - name: Verify Python syntax
+      - name: Test the server
         run: |
           cd backend
-          python -m py_compile main.py agent.py renderer.py schemas.py
+          pip install -q pytest && python -m pytest -q
 
