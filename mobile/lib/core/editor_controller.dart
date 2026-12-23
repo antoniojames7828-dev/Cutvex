@@ -191,8 +191,9 @@ class EditorController extends ChangeNotifier {
   /// Adds something that floats above the video at the playhead and selects it.
   String? _float(Map<String, Object?> clip, String kind, {Map<String, Object?> props = const {}, double seconds = 3}) {
     final total = project.durationUs;
-    final length = (seconds * 1e6).round();
-    final from = math.max<int>(0, math.min<int>(playhead.value, total - math.min<int>(length, 1000000)));
+    final from = math.max<int>(0, math.min<int>(playhead.value, total - 1000000));
+    // Never longer than the video, which would add black at the end.
+    final length = math.min<int>((seconds * 1e6).round(), math.max<int>(500000, total - from));
     final error = edit('batch', {
       'commands': [
         {
@@ -200,7 +201,7 @@ class EditorController extends ChangeNotifier {
           'params': {
             ...clip,
             'startSec': from / 1e6,
-            'durationSec': seconds,
+            'durationSec': length / 1e6,
             'trackIndex': project.layerWithRoom(kind, from - frameUs, from + length + frameUs),
           }
         },
