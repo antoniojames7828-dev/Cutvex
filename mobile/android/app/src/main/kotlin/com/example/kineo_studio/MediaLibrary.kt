@@ -60,7 +60,8 @@ class MediaLibrary(private val activity: Activity, messenger: BinaryMessenger) {
             try {
                 val value = work()
                 main.post { result.success(value) }
-            } catch (e: Exception) {
+            } catch (e: Throwable) {
+                android.util.Log.e("Cutvex", "media", e)
                 main.post { result.error("MEDIA", e.message ?: e.javaClass.simpleName, null) }
             }
         }

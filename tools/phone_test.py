@@ -52,6 +52,17 @@ def moving(a, b):
     if d < 12: diagnose(); failures.append(f"the preview stands still between {a} and {b}")
 
 
+def settle(limit=40):
+    """The emulator draws in software; wait until its preview stops changing."""
+    last = None
+    for _ in range(limit // 2):
+        raw = adb("exec-out", "screencap", "-p", binary=True)
+        open("/tmp/s.png", "wb").write(raw)
+        now = sh("ffmpeg", "-v", "error", "-y", "-i", "/tmp/s.png", "-vf", "crop=iw:ih*0.44:0:ih*0.14,scale=32:32,format=gray", "-f", "rawvideo", "-", binary=True)
+        if last is not None and max(abs(a - b) for a, b in zip(now, last)) < 6: return
+        last = now; time.sleep(2)
+
+
 def picture(name):
     """Fails when the preview area is black."""
     shot(name)
@@ -148,7 +159,7 @@ for attempt in range(1, 4):
     if position() != before: break
 tap("^Split$"); wait("^Clip 4"); time.sleep(1); picture("split"); yellow_bar("split")
 seen = [n for n in nodes() if n[0].startswith("Clip")]
-mid = max((n for n in seen if n[1][0] > 60), key=lambda n: min(n[1][2], size[0]*.85) - n[1][0])  # widest clip whose start is visible
+mid = max((n for n in seen if n[1][0] > 150), key=lambda n: min(n[1][2], size[0]*.85) - n[1][0])  # widest clip whose start is visible
 adb("shell", f"input tap {int((mid[1][0] + min(mid[1][2], size[0]*.85))/2)} {(mid[1][1]+mid[1][3])//2}"); time.sleep(1)
 end = wait("^Trim start$")[0][1]; shot("selected")
 cx, cy = (end[0]+end[2])//2, (end[1]+end[3])//2
@@ -168,13 +179,13 @@ tap("^Done$"); time.sleep(1.5)
 seams = [n[0] for n in nodes() if n[0].startswith("Seam")]; print("layers seams:", seams)
 if not any("whipPan" in x for x in seams): failures.append("the transition was not applied")
 scroll_tools()
-tap("^Overlay$"); pick_first(); picture("overlay")
+tap("^Overlay$"); pick_first(); time.sleep(4); settle(); picture("overlay")
 adb("shell", f"input swipe {size[0]//2} {int(info_h*.36)} {int(size[0]*.75)} {int(info_h*.36)} 900"); time.sleep(2); shot("overlay-moved")
 adb("shell", f"input swipe {size[0]//4} {ry+20} {size[0]*3//4} {ry+20} 900"); time.sleep(2)
 adb("shell", f"input swipe {size[0]//4} {ry+20} {size[0]*3//4} {ry+20} 900"); time.sleep(3)
 print("before reverse:", [n[0] for n in nodes()]); tap("^Clip 1"); time.sleep(1)
-scroll_tools(); tap("^Reverse$"); time.sleep(3); picture("reversed")
-tap("^Play$"); time.sleep(2.5); picture("reversed-playing"); time.sleep(1); picture("reversed-later"); moving("reversed-playing", "reversed-later"); time.sleep(5)
+scroll_tools(); tap("^Reverse$"); time.sleep(3); time.sleep(4); settle(); picture("reversed")
+tap("^Play$"); time.sleep(4); picture("reversed-playing"); time.sleep(1); picture("reversed-later"); moving("reversed-playing", "reversed-later"); time.sleep(5)
 print("layers:", [n[0] for n in nodes() if re.match("Clip|Layer|Seam", n[0])])
 # ---- Phase 3 ----
 def tool(name, seconds=30):
@@ -219,6 +230,7 @@ adb("shell", f"am force-stop {APP}"); adb("shell", f"am start -W -n {APP}/.MainA
 tap("^Open project"); wait("^Clip "); time.sleep(3); picture("reopened")
 crashes = [l for l in adb("logcat", "-d", check=False).splitlines() if "FATAL EXCEPTION" in l or ("flutter" in l and "Exception" in l)]
 print("crashes:", crashes)
+print("\n".join(l[-90:] for l in adb("logcat", "-d", "-s", "Cutvex", check=False).splitlines()[-60:]))
 v = next(s for s in info["streams"] if s["codec_type"] == "video")
 assert {v["width"], v["height"]} & {1080}, "export is not 1080p"
 assert any(s["codec_type"] == "audio" for s in info["streams"]), "export has no sound"
