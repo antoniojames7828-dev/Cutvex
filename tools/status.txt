@@ -3,4 +3,9 @@
 93: (P, "Loads the engine and checks the encoder; no graphics warm-up"),
 94: (P, "AI Agent card waits for Phase 5"),
 98: (P, "720p, 750p, 1080p; 2K and 4K in Phase 6"),
+4: (D, ""), 6: (D, "Hold a clip, then drag"), 7: (P, "Video and photo layers; text, stickers and audio come in Phase 3"),
+8: (D, "Main track closes by itself; Close gaps for layers"), 9: (D, ""), 10: (D, "Preview of reversed clips can be slow on weak phones"),
+11: (D, ""), 12: (D, "100 steps, until the project is closed"),
+27: (D, ""), 28: (D, ""), 29: (D, ""), 30: (D, ""), 31: (D, "Dissolve, fade black/white, slide, push, wipe"),
+32: (D, ""), 33: (D, ""), 34: (D, ""), 95: (D, "Saved after every edit, with a backup copy"),
 }

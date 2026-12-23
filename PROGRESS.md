@@ -2,30 +2,30 @@
 
 To continue in a new session: read this file, PLAN.md and `engine/README.md`, then go on with "Next step".
 
-- **Current phase:** 2 (branch `phase-2`)
-- **Next step:** new shared GPU renderer, then features 4, 6-12, 27-34, 95
-- **APKs:** Phase 1: cutvex-11 (run 51427840106)
+- **Current phase:** 3 (branch `phase-3`)
+- **Next step:** features 75-79, 81, 83-85, 88-92 (engine part and sound files are ready)
+- **APKs:** Phase 1: [cutvex-11](https://github.com/antoniojames7828-dev/Cutvex/actions/runs/51427840106/artifacts/17703705837), Phase 2: [cutvex-18](https://github.com/antoniojames7828-dev/Cutvex/actions/runs/51449162190/artifacts/17711991869)
 - **Rules:** one branch per phase, never merge into main, no placeholder shown as working, no invented API keys
 - **Waiting for you:** the screen design images mentioned in PLAN.md section 7
 
 "Done" means built and checked by automated tests or on the emulated phone, not on a real phone.
 
-**Totals:** Done: 4, Not done: 93, Partly done: 3
+**Totals:** Done: 20, Partly done: 4, Not done: 76
 
 | # | Feature | Phase | Status | Notes |
 |---|---|---|---|---|
 | 1 | Seamless `clip|clip` timeline | 1 | Done |  |
 | 2 | Auto-tail append & playhead scroll to back | 1 | Done |  |
 | 3 | Multi-select native gallery importer (video & image) | 1 | Done | Some phones return files in their own order, not the tapped order |
-| 4 | Native-ratio overlay track | 2 | Not done |  |
+| 4 | Native-ratio overlay track | 2 | Done |  |
 | 5 | Frame-accurate trim & split | 1 | Done |  |
-| 6 | Drag-and-drop clip reordering | 2 | Not done |  |
-| 7 | Unlimited multi-track layering (video, overlay, text, sticker, audio) | 2 | Not done |  |
-| 8 | Ripple delete & gap closer | 2 | Not done |  |
-| 9 | Freeze frame generator | 2 | Not done |  |
-| 10 | Reverse playback | 2 | Not done |  |
-| 11 | Duplicate/copy clip with effects & keyframes | 2 | Not done |  |
-| 12 | Multi-step Undo/Redo command history stack | 2 | Not done |  |
+| 6 | Drag-and-drop clip reordering | 2 | Done | Hold a clip, then drag |
+| 7 | Unlimited multi-track layering (video, overlay, text, sticker, audio) | 2 | Partly done | Video and photo layers; text, stickers and audio come in Phase 3 |
+| 8 | Ripple delete & gap closer | 2 | Done | Main track closes by itself; Close gaps for layers |
+| 9 | Freeze frame generator | 2 | Done |  |
+| 10 | Reverse playback | 2 | Done | Preview of reversed clips can be slow on weak phones |
+| 11 | Duplicate/copy clip with effects & keyframes | 2 | Done |  |
+| 12 | Multi-step Undo/Redo command history stack | 2 | Done | 100 steps, until the project is closed |
 | 13 | AI Text-to-Video generator (inserts directly to timeline) | 5 | Not done |  |
 | 14 | AI Image-to-Video animator | 5 | Not done |  |
 | 15 | AI Text-to-Image generator | 5 | Not done |  |
@@ -40,14 +40,14 @@ To continue in a new session: read this file, PLAN.md and `engine/README.md`, th
 | 24 | AI Auto-B-Roll overlay inserter | 5 | Not done |  |
 | 25 | AI Digital Avatar presenter | 5 | Not done |  |
 | 26 | AI One-Click "Make It Viral" full-timeline polish | 5 | Not done |  |
-| 27 | Tappable `clip|clip` seam trigger | 2 | Not done |  |
-| 28 | 2-second auto-loop GPU seam preview on tap | 2 | Not done |  |
-| 29 | Transition duration slider (`0.1s`–`3.0s`) | 2 | Not done |  |
-| 30 | "Apply to All" seam sync | 2 | Not done |  |
-| 31 | Basic & dissolve transitions | 2 | Not done |  |
-| 32 | Camera & movement transitions (whip pan, zoom, spin, shake) | 2 | Not done |  |
-| 33 | Glitch & RGB distortion transitions | 2 | Not done |  |
-| 34 | Light leak & blur transitions | 2 | Not done |  |
+| 27 | Tappable `clip|clip` seam trigger | 2 | Done |  |
+| 28 | 2-second auto-loop GPU seam preview on tap | 2 | Done |  |
+| 29 | Transition duration slider (`0.1s`–`3.0s`) | 2 | Done |  |
+| 30 | "Apply to All" seam sync | 2 | Done |  |
+| 31 | Basic & dissolve transitions | 2 | Done | Dissolve, fade black/white, slide, push, wipe |
+| 32 | Camera & movement transitions (whip pan, zoom, spin, shake) | 2 | Done |  |
+| 33 | Glitch & RGB distortion transitions | 2 | Done |  |
+| 34 | Light leak & blur transitions | 2 | Done |  |
 | 35 | Uniform speed controller (`0.1x`–`100x`) | 4 | Not done |  |
 | 36 | Custom Bezier speed curves / velocity presets | 4 | Not done |  |
 | 37 | Optical flow AI slow-motion frame interpolation | 5 | Not done |  |
@@ -108,7 +108,7 @@ To continue in a new session: read this file, PLAN.md and `engine/README.md`, th
 | 92 | 5-Band parametric audio equalizer (EQ) | 3 | Not done |  |
 | 93 | 3-second brand splash & background C++/GPU warm-up | 1 | Partly done | Loads the engine and checks the encoder; no graphics warm-up |
 | 94 | Dual-entry front page (AI Agent Studio + Manual Gallery Edit + Saved Drafts) | 1 | Partly done | AI Agent card waits for Phase 5 |
-| 95 | Real-time auto-save & crash recovery | 2 | Not done |  |
+| 95 | Real-time auto-save & crash recovery | 2 | Done | Saved after every edit, with a backup copy |
 | 96 | Optional cloud draft backup & sync (Cloudflare R2 / AWS S3) | 6 | Not done |  |
 | 97 | Custom video cover & thumbnail designer | 6 | Not done |  |
 | 98 | Hardware-accelerated export (720p/750p up to 1080p, 2K, 4K at 24/30/60fps) | 1 | Partly done | 720p, 750p, 1080p; 2K and 4K in Phase 6 |
