@@ -164,7 +164,7 @@ def tool(name, seconds=30):
         adb("shell", f"input swipe {size[0]*3//4} {tools_y} {size[0]//3} {tools_y} 500"); time.sleep(1)
     raise SystemExit(f"FAILED: no tool {name}")
 wait("^Play$", 60)
-tool("Text"); tap("^Sunset$"); time.sleep(3); picture("text-look"); tap("^Animation$"); time.sleep(1); shot("text-animation"); tap("^Done$"); time.sleep(1)
+tool("Text"); tap("^Sunset$"); time.sleep(3); picture("text-look"); tap("^Animation"); time.sleep(1); shot("text-animation"); tap("^Done$"); time.sleep(1)
 tool("Stickers"); tap("🔥|😀"); time.sleep(3); picture("sticker")
 tool("Audio"); tap("^Big energy$"); time.sleep(6); shot("music")
 tool("Sound"); shot("sound"); adb("shell", f"input swipe {size[0]//2} {int(size[1]*.9)} {size[0]//2} {int(size[1]*.66)} 400"); time.sleep(1)
