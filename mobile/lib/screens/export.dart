@@ -128,7 +128,7 @@ class _ExportScreenState extends State<ExportScreen> {
                   IconButton(
                       tooltip: 'Back to editor',
                       onPressed: () => Navigator.of(context).pop(),
-                      icon: const Icon(Icons.arrow_back_rounded))
+                      icon: const Icon(Icons.arrow_back_rounded, semanticLabel: 'Back to editor'))
                 else
                   const SizedBox(height: 48),
                 const SizedBox(width: 4),

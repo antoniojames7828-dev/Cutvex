@@ -66,6 +66,8 @@ class MediaLibrary(private val activity: Activity, messenger: BinaryMessenger) {
         val gallery = if (Build.VERSION.SDK_INT >= 33) {
             Intent(MediaStore.ACTION_PICK_IMAGES)
                 .putExtra(MediaStore.EXTRA_PICK_IMAGES_MAX, MediaStore.getPickImagesMaxLimit())
+                // MediaStore.EXTRA_PICK_IMAGES_IN_ORDER: return files in the order they were tapped.
+                .putExtra("android.provider.extra.PICK_IMAGES_IN_ORDER", true)
         } else null
         val documents = Intent(Intent.ACTION_OPEN_DOCUMENT)
             .addCategory(Intent.CATEGORY_OPENABLE)

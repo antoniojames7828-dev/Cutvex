@@ -165,7 +165,7 @@ class _EditorScreenState extends State<EditorScreen>
           IconButton(
               tooltip: 'Close project',
               onPressed: () => Navigator.of(context).pop(),
-              icon: const Icon(Icons.close_rounded)),
+              icon: const Icon(Icons.close_rounded, semanticLabel: 'Close project')),
           const Spacer(),
           FilledButton(
             onPressed: c.project.clips.isEmpty || c.importing ? null : _export,
@@ -254,7 +254,8 @@ class _EditorScreenState extends State<EditorScreen>
                         _glide.stop();
                         c.togglePlay();
                       },
-                icon: Icon(c.playing ? Icons.pause_rounded : Icons.play_arrow_rounded),
+                icon: Icon(c.playing ? Icons.pause_rounded : Icons.play_arrow_rounded,
+                    semanticLabel: c.playing ? 'Pause' : 'Play'),
               ),
             ),
           ),
@@ -264,11 +265,11 @@ class _EditorScreenState extends State<EditorScreen>
               IconButton(
                   tooltip: 'Undo',
                   onPressed: c.canUndo ? c.undo : null,
-                  icon: const Icon(Icons.undo_rounded)),
+                  icon: const Icon(Icons.undo_rounded, semanticLabel: 'Undo')),
               IconButton(
                   tooltip: 'Redo',
                   onPressed: c.canRedo ? c.redo : null,
-                  icon: const Icon(Icons.redo_rounded)),
+                  icon: const Icon(Icons.redo_rounded, semanticLabel: 'Redo')),
             ]),
           ),
         ]),

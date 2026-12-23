@@ -48,7 +48,7 @@ class _SplashScreenState extends State<SplashScreen> with SingleTickerProviderSt
   Widget build(BuildContext context) => Scaffold(
         backgroundColor: const Color(0xFF0B0B10),
         body: SafeArea(
-          child: Column(children: [
+          child: Center(child: Column(children: [
             const Spacer(flex: 5),
             const CutvexLogo(size: 104),
             const SizedBox(height: 24),
@@ -77,7 +77,7 @@ class _SplashScreenState extends State<SplashScreen> with SingleTickerProviderSt
                 ),
               ),
             const SizedBox(height: 56),
-          ]),
+          ])),
         ),
       );
 }
