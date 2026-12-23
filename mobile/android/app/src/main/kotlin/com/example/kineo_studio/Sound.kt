@@ -15,6 +15,9 @@ import kotlin.math.tanh
 
 const val RATE = 48000
 
+/** Every mixing step; also the overlap of the time stretcher. */
+const val BLOCK = 1024
+
 /** One file's sound, decoded once to 48 kHz stereo on disk so any moment can be read at once. */
 class PcmFile(private val context: Context, private val uri: Uri, private val file: File) {
     @Volatile private var frames = 0L
@@ -140,7 +143,7 @@ class PcmFile(private val context: Context, private val uri: Uri, private val fi
 
 /** Mixes every audible clip, asking the engine what plays when. Used by preview and export. */
 class Mixer(private val context: Context, private val waitMs: Long) {
-    private class Voice(val pcm: PcmFile) { var position = -1L; var gain = -1f; var fresh = true; var chain: SoundChain? = null; var recipe = "" }
+    private class Voice(val pcm: PcmFile) { var position = -1L; var gain = -1f; var fresh = true; var chain: SoundChain? = null; var recipe = ""; val tail = FloatArray(BLOCK * 2); var stretched = false; var lastWanted = 0L }
     private val files = HashMap<String, PcmFile>()
     private val voices = HashMap<String, Voice>()
     private val pair = FloatArray(2)
@@ -177,7 +180,7 @@ class Mixer(private val context: Context, private val waitMs: Long) {
             val step = if (a.getBoolean("reversed")) -1 else 1
             val wanted = a.getLong("sourceTimeUs") * RATE / 1000000
             // Rounding differs by a sample or two between blocks; only follow real jumps.
-            if (v.fresh || abs(wanted - v.position) > 96) v.position = wanted
+            if (v.fresh || a.getBoolean("curved") || abs(a.getDouble("speed") - 1) > .001 || abs(wanted - v.position) > 96) v.position = wanted
             val gain = a.getDouble("gain").toFloat()
             var g = if (v.fresh) gain else v.gain
             v.fresh = false
@@ -187,8 +190,12 @@ class Mixer(private val context: Context, private val waitMs: Long) {
             val recipe = sound?.toString() ?: "{}"
             if (recipe != v.recipe) { v.recipe = recipe; v.chain = sound?.let { SoundChain.of(it) } }
             val bus = if (sound?.optBoolean("duck") == true) music else out
+            val moving = a.getBoolean("curved") || abs(a.getDouble("speed") - 1) > .001
+            if (moving && n == BLOCK) {
+                if (sound?.optBoolean("keepPitch", true) != false) stretch(v, wanted, step) else glide(v, wanted, step, a.getDouble("speed"))
+            } else v.stretched = false
             for (i in 0 until n) {
-                v.pcm.sample(v.position, pair)
+                if (moving && n == BLOCK) { pair[0] = work[i * 2]; pair[1] = work[i * 2 + 1] } else v.pcm.sample(v.position, pair)
                 v.chain?.run(pair)
                 bus[i * 2] += pair[0] * g; bus[i * 2 + 1] += pair[1] * g
                 g += slope
@@ -207,6 +214,56 @@ class Mixer(private val context: Context, private val waitMs: Long) {
         }
         // Rounds off peaks above full level instead of clipping them hard.
         for (i in out.indices) { val s = out[i]; if (abs(s) > .8f) out[i] = (if (s > 0) 1 else -1) * (.8f + .2f * tanh((abs(s) - .8f) / .2f)) }
+    }
+
+    private val work = FloatArray(BLOCK * 2)
+    private val fade = FloatArray(BLOCK) { val x = kotlin.math.sin(Math.PI / 2 * (it + .5) / BLOCK).toFloat(); x * x }
+
+    /**
+     * Changes speed without changing pitch: every block is a fresh piece of the source, laid over the
+     * end of the previous piece where the two waves line up best.
+     */
+    private fun stretch(v: Voice, wanted: Long, step: Int) {
+        var best = 0
+        if (v.stretched) {
+            fun match(shift: Int, every: Int): Float {
+                var dot = 0f; var power = 1e-6f
+                var i = 0
+                while (i < BLOCK) {
+                    v.pcm.sample(wanted + (shift + i) * step, pair)
+                    val x = pair[0] + pair[1]; val y = v.tail[i * 2] + v.tail[i * 2 + 1]
+                    dot += x * y; power += x * x
+                    i += every
+                }
+                return dot / kotlin.math.sqrt(power)
+            }
+            var top = -1e9f
+            for (s in -560..560 step 14) { val m = match(s, 8); if (m > top) { top = m; best = s } }
+            val middle = best; top = -1e9f
+            for (s in middle - 13..middle + 13) { val m = match(s, 4); if (m > top) { top = m; best = s } }
+        }
+        for (i in 0 until BLOCK) {
+            v.pcm.sample(wanted + (best + i) * step, pair)
+            val a = if (v.stretched) fade[i] else 1f
+            work[i * 2] = pair[0] * a + v.tail[i * 2] * (1 - a)
+            work[i * 2 + 1] = pair[1] * a + v.tail[i * 2 + 1] * (1 - a)
+            v.pcm.sample(wanted + (best + BLOCK + i) * step, pair)
+            v.tail[i * 2] = pair[0]; v.tail[i * 2 + 1] = pair[1]
+        }
+        v.stretched = true
+    }
+
+    /** Like a record played faster or slower: the pitch moves with the speed. */
+    private fun glide(v: Voice, wanted: Long, step: Int, speed: Double) {
+        val rate = if (v.stretched) (wanted - v.lastWanted).toDouble() / BLOCK else speed * step
+        val from = if (v.stretched) v.lastWanted else wanted
+        val other = FloatArray(2)
+        for (i in 0 until BLOCK) {
+            val x = from + i * rate; val k = Math.floor(x).toLong(); val f = (x - k).toFloat()
+            v.pcm.sample(k, pair); v.pcm.sample(k + 1, other)
+            work[i * 2] = pair[0] + (other[0] - pair[0]) * f; work[i * 2 + 1] = pair[1] + (other[1] - pair[1]) * f
+        }
+        v.lastWanted = wanted; v.stretched = true
     }
 
     fun release() { files.values.forEach { it.release() }; files.clear(); voices.clear() }

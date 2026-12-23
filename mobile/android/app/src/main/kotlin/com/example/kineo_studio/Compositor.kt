@@ -18,6 +18,7 @@ class Compositor(private val context: Context) {
     private val transition = Program(context, "transition.frag")
     private val blur = Program(context, "blur.frag")
     private val pool = TexPool()
+    private val looks = Looks(context, pool)
     private val pictures = HashMap<String, Picture>()
     private val broken = HashSet<String>()
     private var background: Pair<String, Tex>? = null
@@ -53,11 +54,15 @@ class Compositor(private val context: Context) {
         // Blending over opaque black keeps the result opaque even where a layer was see-through.
         glClearColor(0f, 0f, 0f, 1f); glClear(GL_COLOR_BUFFER_BIT)
         glEnable(GL_BLEND); glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA)
-        layer.use().bind("image", 0, canvas.id).set("opacity", 1f).draw()
+        plain(canvas.id).draw()
         glDisable(GL_BLEND)
         pool.give(canvas)
         tidy(timeline, us, used, maxOf(w, h))
     }
+
+    /** The layer program with nothing switched on. */
+    private fun plain(texture: Int, opacity: Float = 1f) = layer.use().bind("image", 0, texture).bind("under", 1, texture).bind("maskImage", 2, texture)
+        .set("opacity", opacity).set("radius", 0f).set("border", 0f).set("shadow", 0f).set("blend", 0).set("maskType", 0)
 
     /** Background plus one main-track clip. */
     private fun scene(l: JSONObject?, bg: JSONObject?, target: Tex, used: MutableSet<String>) {
@@ -90,14 +95,14 @@ class Compositor(private val context: Context) {
         val t = Tex(1, 2, px)
         target.target()
         glDisable(GL_BLEND)
-        layer.use().bind("image", 0, t.id).set("opacity", 1f).draw()
+        plain(t.id).draw()
         t.release()
     }
 
     private fun cover(t: Tex, target: Tex) {
         val s = maxOf(target.width.toFloat() / t.width, target.height.toFloat() / t.height)
         glDisable(GL_BLEND)
-        layer.use().bind("image", 0, t.id).set("opacity", 1f)
+        plain(t.id)
             .draw(matrix(target, 0f, 0f, t.width * s, t.height * s, 0f))
     }
 
@@ -111,7 +116,7 @@ class Compositor(private val context: Context) {
                 .set("step", dx / small.width, dy / small.height).draw()
         }
         target.target()
-        layer.use().bind("image", 0, small.id).set("opacity", .75f).draw()
+        plain(small.id, .75f).draw()
         glClearColor(0f, 0f, 0f, 1f)
         pool.give(small); pool.give(other)
     }
@@ -157,9 +162,11 @@ class Compositor(private val context: Context) {
     }
 
     private fun place(l: JSONObject, canvas: Tex, used: MutableSet<String>) {
+        if (l.getString("type") == "adjust") { adjust(l, canvas); return }
         val style = l.optJSONObject("style") ?: EMPTY
         val pose = Drawn.pose(style, l.optLong("localUs"), l.optLong("durationUs", 1))
-        val t = drawn(l, style, pose, canvas) ?: picture(l, maxOf(canvas.width, canvas.height), used) ?: return
+        val raw = drawn(l, style, pose, canvas) ?: picture(l, maxOf(canvas.width, canvas.height), used) ?: return
+        val t = if (looks.needed(l)) looks.apply(raw, l, l.optLong("localUs")) else raw
         val text = l.getString("type") == "text"
         val width = if (text) t.width * l.getDouble("scale").toFloat() else (l.getDouble("w") * canvas.width).toFloat()
         val height = if (text) t.height * l.getDouble("scale").toFloat() else (l.getDouble("h") * canvas.height).toFloat()
@@ -170,12 +177,60 @@ class Compositor(private val context: Context) {
             turn += it.optDouble("rotation", 0.0).toFloat(); grow = it.optDouble("scale", 1.0).toFloat()
         }
         x += pose.x; y += pose.y; turn += pose.turn; grow *= pose.scale
+        val wide = width * grow; val high = height * grow
+        val look = l.optJSONObject("look") ?: EMPTY
+        val frame = look.optJSONObject("frame")
+        val side = minOf(wide, high)
+        val radius = (frame?.optDouble("radius", 0.0) ?: 0.0).toFloat() * side
+        val opacity = l.getDouble("opacity").toFloat() * pose.opacity.coerceIn(0f, 1f)
+        val blend = BLENDS.indexOf(l.optString("blendMode", "normal")).coerceAtLeast(0)
+        val under = if (blend > 0) pool.take(canvas.width, canvas.height).also { u -> u.target(); glDisable(GL_BLEND); plain(canvas.id).draw() } else null
+
         canvas.target(clear = false)
         glEnable(GL_BLEND)
         glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA)
-        layer.use().bind("image", 0, t.id).set("opacity", l.getDouble("opacity").toFloat() * pose.opacity.coerceIn(0f, 1f))
-            .draw(matrix(canvas, x, y, width * grow, height * grow, turn))
+        val shadow = (frame?.optDouble("shadow", 0.0) ?: 0.0).toFloat() * side * .15f
+        if (shadow > .5f) {
+            plain(t.id, opacity).set("size", wide, high).set("canvas", canvas.width.toFloat(), canvas.height.toFloat())
+                .set("radius", radius).set("shadow", shadow)
+                .draw(matrix(canvas, x, y + shadow * .5f / canvas.height, wide + 4 * shadow, high + 4 * shadow, turn))
+        }
+        val edge = try { Color.parseColor(frame?.optString("color", "#FFFFFF") ?: "#FFFFFF") } catch (_: Exception) { Color.WHITE }
+        plain(t.id, opacity).set("size", wide, high).set("canvas", canvas.width.toFloat(), canvas.height.toFloat())
+            .set("radius", radius).set("border", (frame?.optDouble("border", 0.0) ?: 0.0).toFloat() * side)
+            .set("borderColor", Color.red(edge) / 255f, Color.green(edge) / 255f, Color.blue(edge) / 255f, 1f)
+        if (under != null) layer.bind("under", 1, under.id).set("blend", blend)
+        look.optJSONObject("mask")?.let { mask(it, l, t) }
+        layer.draw(matrix(canvas, x, y, wide, high, turn))
         glDisable(GL_BLEND)
+        if (under != null) pool.give(under)
+        if (t !== raw) pool.give(t)
+    }
+
+    private fun mask(m: JSONObject, l: JSONObject, t: Tex) {
+        val type = MASKS.indexOf(m.optString("type")).coerceAtLeast(0)
+        val pose = l.optJSONArray("maskPose")
+        layer.set("maskType", type)
+            .set("maskPose", (pose?.getDouble(0) ?: 0.0).toFloat(), (pose?.getDouble(1) ?: 0.0).toFloat(), (pose?.getDouble(2) ?: 1.0).toFloat(),
+                Math.toRadians(pose?.getDouble(3) ?: 0.0).toFloat())
+            .set("maskShape", m.optDouble("w", .7).toFloat(), m.optDouble("h", .7).toFloat(), m.optDouble("feather", 0.0).toFloat(), if (m.optBoolean("invert")) 1f else 0f)
+        if (type == 7) {
+            val w = minOf(720, t.width); val h = maxOf(2, w * t.height / t.width)
+            val key = "mask ${m.toString().hashCode()} ${m.toString().length} ${w}x$h"
+            val tex = drawn[key] ?: Tex.of(Paint2.mask(m, w, h)).also { drawn[key] = it }
+            layer.use().bind("maskImage", 2, tex.id)
+        }
+    }
+
+    /** An adjustment layer recolours everything below it. */
+    private fun adjust(l: JSONObject, canvas: Tex) {
+        if (!looks.needed(l)) return
+        val t = looks.apply(canvas, l, l.optLong("localUs"))
+        canvas.target(clear = false)
+        glEnable(GL_BLEND); glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA)
+        plain(t.id, l.getDouble("opacity").toFloat()).draw()
+        glDisable(GL_BLEND)
+        pool.give(t)
     }
 
     /** x and y are fractions of the canvas from its centre, y pointing down; sizes are pixels. */
@@ -234,13 +289,15 @@ class Compositor(private val context: Context) {
 
     fun release() {
         pictures.values.forEach { it.release() }
-        pictures.clear(); drawn.values.forEach { it.release() }; drawn.clear(); pool.release(); background?.second?.release(); background = null
+        pictures.clear(); drawn.values.forEach { it.release() }; drawn.clear(); looks.release(); pool.release(); background?.second?.release(); background = null
     }
 
     private fun color(s: String) = try { Color.parseColor(s) } catch (_: Exception) { Color.BLACK }
 
     private companion object {
         val EMPTY = JSONObject()
+        val BLENDS = listOf("normal", "overlay", "screen", "multiply", "lighten", "darken", "softLight")
+        val MASKS = listOf("none", "circle", "rect", "line", "band", "heart", "star", "paint")
         val TRANSITIONS = listOf("dissolve", "fadeBlack", "fadeWhite", "slide", "push", "wipe", "whipPan", "zoom",
             "spin", "shake", "glitch", "rgbSplit", "lightLeak", "blur")
     }

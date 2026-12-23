@@ -42,6 +42,7 @@ json evaluateFrame(const Project& p, Us t) {
           double r = double(c.width) / c.height;
           if (auto q = c.look.find("crop"); q != c.look.end())
             r *= (1 - (*q)[0].get<double>() - (*q)[2].get<double>()) / (1 - (*q)[1].get<double>() - (*q)[3].get<double>());
+          if (c.look.value("turn", 0) % 2) r = 1 / r;
           l["w"] = (r >= canvas ? 1.0 : r / canvas) * scale;
           l["h"] = (r >= canvas ? canvas / r : 1.0) * scale;
         } else l["scale"] = scale;
