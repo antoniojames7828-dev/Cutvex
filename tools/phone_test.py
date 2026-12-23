@@ -47,7 +47,10 @@ def nodes():
 def wait(pattern, seconds=30):
     end = time.time() + seconds
     while time.time() < end:
-        hit = [n for n in nodes() if re.search(pattern, n[0], re.S)]
+        seen = nodes()
+        if any("Launcher isn't responding" in n[0] for n in seen):
+            press(next(n for n in seen if n[0] == "Wait")[1]); time.sleep(2); continue
+        hit = [n for n in seen if re.search(pattern, n[0], re.S)]
         if hit: return hit
         time.sleep(1)
     shot("missing")
@@ -69,6 +72,7 @@ adb("shell", "mkdir -p /sdcard/DCIM/Camera")
 for f in ("wide.mp4", "tall.mp4", "photo.jpg"):
     adb("push", f, "/sdcard/DCIM/Camera/")
 adb("shell", "content call --method scan_volume --uri content://media --arg external_primary")
+adb("shell", "settings put global hide_error_dialogs 1")  # slow emulator launcher, not our app
 adb("install", "-r", APK)
 adb("logcat", "-c")
 adb("shell", f"am start -W -n {APP}/.MainActivity")
