@@ -180,19 +180,18 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
-  Widget _tool(String name, IconData icon, Look k, VoidCallback? onTap, [int phase = 0]) => Material(
+  Widget _tool(String name, IconData icon, Look k, VoidCallback onTap) => Material(
         color: k.card,
         borderRadius: BorderRadius.circular(16),
         child: InkWell(
           borderRadius: BorderRadius.circular(16),
-          onTap: onTap ?? () => notYet(context, name, phase),
+          onTap: onTap,
           child: FittedBox(fit: BoxFit.scaleDown, child: Column(mainAxisSize: MainAxisSize.min, children: [
-            Icon(icon, color: phase == 0 ? kBlue : k.dim.withValues(alpha: .6)),
+            Icon(icon, color: kBlue),
             const SizedBox(height: 7),
             Text(name,
                 style: TextStyle(
-                    fontSize: 13, fontWeight: FontWeight.w600, color: phase == 0 ? k.text : k.dim)),
-            if (phase > 0) PhaseTag(phase, color: k.dim),
+                    fontSize: 13, fontWeight: FontWeight.w600, color: k.text)),
           ])),
         ),
       );
@@ -357,7 +356,6 @@ class _BigCard extends StatelessWidget {
   final Gradient? gradient;
   final Color? color, border;
   final Color ink;
-  final int phase;
   final VoidCallback onTap;
   const _BigCard(
       {required this.title,
@@ -367,8 +365,7 @@ class _BigCard extends StatelessWidget {
       this.gradient,
       this.color,
       this.border,
-      this.ink = Colors.white,
-      this.phase = 0});
+      this.ink = Colors.white});
 
   @override
   Widget build(BuildContext context) => Material(
@@ -387,11 +384,7 @@ class _BigCard extends StatelessWidget {
             child: Padding(
               padding: const EdgeInsets.all(16),
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Row(children: [
-                  Icon(icon, size: 34, color: ink),
-                  const Spacer(),
-                  if (phase > 0) PhaseTag(phase, color: ink),
-                ]),
+                Icon(icon, size: 34, color: ink),
                 const Spacer(),
                 FittedBox(
                   fit: BoxFit.scaleDown,

@@ -1,4 +1,3 @@
-import 'dart:io';
 import 'dart:math' as math;
 
 import 'package:flutter/services.dart';
@@ -6,7 +5,6 @@ import 'package:flutter/services.dart';
 import 'editor_controller.dart';
 import 'media.dart';
 import 'project.dart';
-import 'subtitles.dart';
 
 /// Quiet stretches of a sound in seconds of the file. [peaks] holds 25 values a second.
 List<({double start, double end})> findSilence(List<int> peaks, {double from = 0, double? to, double shortest = .45}) {
@@ -114,7 +112,6 @@ extension SmartTools on EditorController {
 
   Future<String?> matchTo(Clip c, Clip goal) => _guard(() async {
         final change = matchColors(await Media.colors(c), await Media.colors(goal));
-        final now = c.json['adjustments'] as Map;
         return edit('batch', {
           'commands': [
             for (final e in change.entries)
@@ -125,7 +122,6 @@ extension SmartTools on EditorController {
                   'value': (((goal.json['adjustments'] as Map)[e.key] as num? ?? 0) + e.value).clamp(-1, 1),
                 }
               },
-            if (now.isEmpty) ...const <Map<String, Object?>>[],
           ]
         });
       });
