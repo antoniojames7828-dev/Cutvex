@@ -433,6 +433,7 @@ object Clean {
     fun run(pcm: PcmFile, out: File, mode: String): String {
         while (!pcm.finished) Thread.sleep(20)
         val total = pcm.length
+        if (mode == "speech") return speech(pcm, out)
         require(total > N) { "this sound is too short" }
         val window = FloatArray(N) { (.5 - .5 * Math.cos(2 * Math.PI * it / N)).toFloat() }
         val l = FloatArray(N * 2); val r = FloatArray(N * 2); val p = FloatArray(2)
@@ -494,6 +495,18 @@ object Clean {
                 .putInt(RATE).putInt(RATE * 4).putShort(4).putShort(16).put("data".toByteArray()).putInt(size)
             f.seek(0); f.write(h.array())
         }
+        return out.path
+    }
+
+    /** Small 16 kHz mono file, enough for speech recognition. */
+    private fun speech(pcm: PcmFile, out: File): String {
+        val n = (pcm.length / 3).toInt()
+        val b = java.nio.ByteBuffer.allocate(44 + n * 2).order(ByteOrder.LITTLE_ENDIAN)
+        b.put("RIFF".toByteArray()).putInt(36 + n * 2).put("WAVEfmt ".toByteArray()).putInt(16).putShort(1).putShort(1)
+            .putInt(16000).putInt(32000).putShort(2).putShort(16).put("data".toByteArray()).putInt(n * 2)
+        val p = FloatArray(2)
+        for (i in 0 until n) { var s = 0f; for (k in 0..2) { pcm.sample(i * 3L + k, p); s += p[0] + p[1] }; b.putShort((s / 6 * 32767).toInt().coerceIn(-32768, 32767).toShort()) }
+        out.writeBytes(b.array())
         return out.path
     }
 

@@ -21,13 +21,13 @@ class _HomeScreenState extends State<HomeScreen> {
   bool _picking = false;
   AppState get _s => widget.state;
 
-  Future<void> _newVideo({String? hint}) async {
+  Future<void> _newVideo({String? hint, bool agent = false}) async {
     if (_picking) return;
     _picking = true;
     try {
       final uris = await Media.pick();
       if (uris.isEmpty || !mounted) return;
-      await _open(_s.newDraftId(), uris: uris, hint: hint);
+      await _open(_s.newDraftId(), uris: uris, hint: hint, agent: agent);
     } on PlatformException catch (e) {
       if (mounted) toast(context, e.message ?? 'The gallery could not be opened');
     } finally {
@@ -35,9 +35,9 @@ class _HomeScreenState extends State<HomeScreen> {
     }
   }
 
-  Future<void> _open(String id, {List<String> uris = const [], String? hint}) async {
+  Future<void> _open(String id, {List<String> uris = const [], String? hint, bool agent = false}) async {
     await Navigator.of(context).push(MaterialPageRoute<void>(
-        builder: (_) => EditorScreen(state: _s, draftId: id, importUris: uris, hint: hint)));
+        builder: (_) => EditorScreen(state: _s, draftId: id, importUris: uris, hint: hint, agent: agent)));
     // Nothing could be imported: leave no empty project behind.
     _s.reload();
     if (!_s.drafts.any((d) => d.id == id)) _s.delete(id);
@@ -106,13 +106,12 @@ class _HomeScreenState extends State<HomeScreen> {
           Expanded(
             child: _BigCard(
               title: 'AI Agent',
-              text: 'Edits for you',
+              text: _s.server.isEmpty ? 'Polishes your clips' : 'Edits for you',
               icon: Icons.auto_awesome_rounded,
               color: k.card,
               border: k.line,
-              ink: k.dim,
-              phase: 5,
-              onTap: () => notYet(context, 'AI Agent', 5),
+              ink: k.text,
+              onTap: () => _newVideo(agent: true),
             ),
           ),
         ]),
@@ -137,7 +136,8 @@ class _HomeScreenState extends State<HomeScreen> {
                 () => _newVideo(hint: 'Tap Add audio under the timeline.')),
             _tool('Speed', Icons.speed_rounded, k,
                 () => _newVideo(hint: 'Tap a clip, then Speed in the bar below.')),
-            _tool('Captions', Icons.closed_caption_rounded, k, null, 5),
+            _tool('Captions', Icons.closed_caption_rounded, k,
+                () => _newVideo(hint: 'Type captions with Add text, or make them automatically in AI Agent.')),
           ],
         ),
         const SizedBox(height: 26),

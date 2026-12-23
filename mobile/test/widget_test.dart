@@ -41,6 +41,8 @@ void main() {
             'width': 1080, 'height': 1920, 'hasAudio': video,
           };
       }
+      if (c.method == 'colors') return <double>[.4, .4, .4, .2, .2];
+      if (c.method == 'faces') return '[{"t":0,"b":[[0.5,0.4,0.1,0.1]]}]';
       if (c.method == 'peaks') return Uint8List(200);
       if (c.method == 'beats') return <double>[1, 1.5, 2, 2.5, 3];
       return true;
@@ -380,11 +382,20 @@ void main() {
     await close(t);
   });
 
-  testWidgets('unfinished tools say so, and the theme is remembered', (t) async {
+  testWidgets('the agent says what is missing, polish works, and the theme is remembered', (t) async {
     await launch(t);
     await t.tap(find.text('AI Agent'));
-    await t.pump(const Duration(milliseconds: 500));
-    expect(find.textContaining('not built yet'), findsOneWidget);
+    await settle(t);
+    await settle(t);
+    expect(find.text('Connect your server first'), findsWidgets);
+    await t.tap(find.text('Polish the whole video'));
+    await settle(t);
+    expect(saved().clips.first.transition, isNotNull);
+    expect(saved().all.where((c) => c.isAudio), hasLength(1));
+    await t.tap(find.bySemanticsLabel('Done'));
+    await settle(t);
+    await t.tap(find.byTooltip('Close project'));
+    await settle(t);
     await t.tap(find.text('White'));
     await settle(t);
     await t.tap(find.text('Projects').last);

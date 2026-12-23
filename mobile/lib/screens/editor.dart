@@ -11,6 +11,7 @@ import '../core/thumbs.dart';
 import 'audio_sheet.dart';
 import 'export.dart';
 import 'preview_view.dart';
+import 'smart_sheet.dart';
 import 'sticker_sheet.dart';
 import 'look_sheet.dart';
 import 'text_sheet.dart';
@@ -23,8 +24,11 @@ class EditorScreen extends StatefulWidget {
   final String draftId;
   final List<String> importUris;
   final String? hint;
+
+  /// Opens with the AI Agent drawer.
+  final bool agent;
   const EditorScreen(
-      {super.key, required this.state, required this.draftId, this.importUris = const [], this.hint});
+      {super.key, required this.state, required this.draftId, this.importUris = const [], this.hint, this.agent = false});
   @override
   State<EditorScreen> createState() => _EditorScreenState();
 }
@@ -53,6 +57,7 @@ class _EditorScreenState extends State<EditorScreen>
     final c = _c!;
     await c.start();
     if (widget.importUris.isNotEmpty) await _add(widget.importUris);
+    if (mounted && widget.agent && c.project.clips.isNotEmpty) await _agent();
     if (mounted && widget.hint != null && c.project.clips.isNotEmpty) toast(context, widget.hint!, above: kEditorPanel);
   }
 
@@ -140,7 +145,8 @@ class _EditorScreenState extends State<EditorScreen>
 
   Future<void> _addText() async {
     final c = _c!;
-    final added = await _sheet<bool>(() => AddTextSheet(controller: c, onMessage: _say));
+    final added = await _sheet<bool>(() => AddTextSheet(
+        controller: c, onMessage: _say, onTranslate: () => _sheet<void>(() => TranslateSheet(controller: c))));
     if (added == true && mounted) await _style();
   }
 
@@ -182,6 +188,8 @@ class _EditorScreenState extends State<EditorScreen>
     }
     await _tool((id) => LookSheet(controller: _c!, clipId: id));
   }
+
+  Future<void> _agent() => _sheet<void>(() => AgentSheet(controller: _c!));
 
   Future<void> _sticker() async {
     final e = await _sheet<String>(() => const StickerSheet());
@@ -415,7 +423,9 @@ class _EditorScreenState extends State<EditorScreen>
         _button('Crop', Icons.crop_rotate_rounded,
             has ? () => _tool((id) => CropSheet(controller: c, clipId: id), fits: (k) => k.isVideo || k.isImage, why: 'Select a picture or video') : null),
         _button('Canvas', Icons.aspect_ratio_rounded, has ? () => _sheet<void>(() => CanvasSheet(controller: c)) : null),
-        _button('AI Agent', Icons.auto_awesome_rounded, null, 5),
+        _button('Smart', Icons.auto_fix_high_rounded,
+            has ? () => _tool((id) => SmartSheet(controller: c, clipId: id), fits: (k) => !k.isAdjust, why: 'Select a clip') : null),
+        _button('AI Agent', Icons.auto_awesome_rounded, _agent),
       ]),
     );
   }

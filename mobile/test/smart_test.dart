@@ -1,0 +1,49 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:kineo_studio/core/server.dart';
+import 'package:kineo_studio/core/smart.dart';
+
+void main() {
+  test('finds pauses, not the gaps between words', () {
+    final peaks = [for (var i = 0; i < 250; i++) (i >= 50 && i < 100) || (i % 25 < 4) ? 4 : 120];
+    final q = findSilence(peaks);
+    expect(q, hasLength(1));
+    expect(q.single.start, closeTo(2.12, .05));
+    expect(q.single.end, closeTo(4.06, .15));
+    expect(findSilence(List.filled(200, 3)), isEmpty); // silent files are left alone
+    expect(findSilence(List.filled(200, 100)), isEmpty); // steady music too
+  });
+
+  test('colour matching moves towards the goal', () {
+    final m = matchColors([.2, .2, .3, .1, .1], [.5, .45, .35, .2, .2]);
+    expect(m['brightness'], greaterThan(.3));
+    expect(m['temperature'], greaterThan(.2));
+    expect(m['contrast'], greaterThan(0));
+    expect(matchColors([.4, .4, .4, .2, .2], [.4, .4, .4, .2, .2]).values.every((v) => v.abs() < 1e-9), isTrue);
+  });
+
+  test('caption lines break at sentences, pauses and length', () {
+    final l = captionLines([
+      (text: 'Hello', start: 0, end: .4), (text: 'there.', start: .4, end: .8), (text: 'Next', start: 1, end: 1.2), (text: 'one', start: 2.5, end: 2.8),
+    ]);
+    expect(l.map((x) => x.text), ['Hello there.', 'Next', 'one']);
+    expect(l.first.wordsUs, [0, 400000]);
+  });
+
+  test('server: password is sent, problems are readable, http is refused', () async {
+    final s = await HttpServer.bind('127.0.0.1', 0);
+    s.listen((q) async {
+      final ok = q.headers.value('authorization') == 'Bearer pw';
+      q.response.statusCode = ok ? 200 : 401;
+      q.response.write(jsonEncode(ok ? {'agent': {'ready': false, 'missing': ['OPENAI_API_KEY']}} : {'detail': 'The server password in the app is wrong.'}));
+      await q.response.close();
+    });
+    final at = 'http://127.0.0.1:${s.port}';
+    expect(await StudioServer(at, 'pw').status(), {'agent': ['OPENAI_API_KEY']});
+    await expectLater(StudioServer(at, 'no').status(), throwsA(predicate((e) => '$e'.contains('password'))));
+    await expectLater(const StudioServer('http://example.com', 'pw').status(), throwsA(predicate((e) => '$e'.contains('https'))));
+    await s.close();
+  });
+}

@@ -1,5 +1,9 @@
+import 'dart:convert';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
+
+import 'project.dart' as p;
 
 class MediaInfo {
   final String uri, type, name;
@@ -32,6 +36,35 @@ class Media {
   /// Loudness from 0 to 255, [perSecond] values for every second of the file.
   static Future<Uint8List> peaks(String uri, int perSecond) async =>
       (await _channel.invokeMethod<Uint8List>('peaks', {'uri': uri, 'perSecond': perSecond})) ?? Uint8List(0);
+
+  static Future<List<dynamic>> faces(p.Clip c) async => jsonDecode((await _channel.invokeMethod<String>(
+      'faces', {'uri': c.source, 'image': c.isImage, 'fromUs': c.inUs, 'toUs': c.outUs}))!) as List<dynamic>;
+
+  /// Flat list of time, x, y.
+  static Future<List<double>> track(p.Clip c, int fromUs, int toUs, double x, double y, double size) async =>
+      (await _channel.invokeListMethod<double>(
+          'track', {'uri': c.source, 'fromUs': fromUs, 'toUs': toUs, 'x': x, 'y': y, 'size': size}))!;
+
+  static Future<List<double>> steady(p.Clip c) async =>
+      (await _channel.invokeListMethod<double>('steady', {'uri': c.source, 'fromUs': c.inUs, 'toUs': c.outUs}))!;
+
+  /// Average red, green, blue, contrast and colourfulness.
+  static Future<List<double>> colors(p.Clip c) async => (await _channel.invokeListMethod<double>('colors', {
+        'uri': c.source, 'image': c.isImage,
+        'timesUs': c.isImage ? [0] : [for (var i = 1; i < 6; i++) c.inUs + (c.outUs - c.inUs) * i ~/ 6],
+      }))!;
+
+  /// Mode is noise, vocals, music or speech. Returns the new file.
+  static Future<String> clean(String uri, String path, String mode) async =>
+      (await _channel.invokeMethod<String>('clean', {'uri': uri, 'path': path, 'mode': mode}))!;
+
+  /// The phone's own voice. Returns start letter, end letter and time of every word.
+  static Future<List<int>> speak(String text, String path, String language, double rate, double pitch) async =>
+      (await _channel.invokeListMethod<int>(
+          'speak', {'text': text, 'path': path, 'language': language, 'rate': rate, 'pitch': pitch}))!;
+
+  static Future<List<String>> translate(List<String> texts, String from, String to) async =>
+      (await _channel.invokeListMethod<String>('translate', {'texts': texts, 'from': from, 'to': to}))!;
 
   static Future<List<double>> beats(String uri) async =>
       (await _channel.invokeListMethod<double>('beats', {'uri': uri})) ?? const [];

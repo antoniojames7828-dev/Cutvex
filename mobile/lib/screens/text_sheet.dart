@@ -44,7 +44,8 @@ const _templates = <(String, String, Map<String, Object?>, double, double)>[
 class AddTextSheet extends StatelessWidget {
   final EditorController controller;
   final ValueChanged<String> onMessage;
-  const AddTextSheet({super.key, required this.controller, required this.onMessage});
+  final VoidCallback onTranslate;
+  const AddTextSheet({super.key, required this.controller, required this.onMessage, required this.onTranslate});
 
   void _add(BuildContext context, String text, Map<String, Object?> style, double y, double x) {
     final error = controller.addText(text, style, props: {'y': y, 'x': x});
@@ -111,6 +112,12 @@ class AddTextSheet extends StatelessWidget {
             ActionChip(label: const Text('Import .srt or .vtt'), onPressed: () => _import(context)),
             ActionChip(label: const Text('Export .srt'), onPressed: () => _export(context, false)),
             ActionChip(label: const Text('Export .vtt'), onPressed: () => _export(context, true)),
+            ActionChip(
+                label: const Text('Translate'),
+                onPressed: () {
+                  Navigator.pop(context, false);
+                  onTranslate();
+                }),
           ]),
         ]),
       );

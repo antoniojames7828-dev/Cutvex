@@ -5,6 +5,7 @@ import 'dart:io';
 import 'package:ffi/ffi.dart';
 
 typedef _Create = Pointer<Void> Function();
+typedef _Text = Pointer<Utf8> Function();
 typedef _DestroyC = Void Function(Pointer<Void>);
 typedef _Destroy = void Function(Pointer<Void>);
 typedef _Call = Pointer<Utf8> Function(Pointer<Void>, Pointer<Utf8>);
@@ -30,6 +31,15 @@ class CutvexEngine {
   }
 
   static final _lib = _Library();
+
+  /// Every command as a tool description for the AI Agent.
+  static List<dynamic> tools() {
+    final out = _lib.schema();
+    final v = jsonDecode(out.toDartString()) as List<dynamic>;
+    _lib.free(out);
+    return v;
+  }
+
   Pointer<Void> _handle;
 
   /// Attaches a draft file: loads it if it exists and auto-saves every change.
@@ -70,6 +80,7 @@ class _Library {
   _Library() : _l = DynamicLibrary.open(Platform.environment['CUTVEX_LIB'] ?? 'libcutvex.so');
   final DynamicLibrary _l;
   late final create = _l.lookupFunction<_Create, _Create>('cutvex_create');
+  late final schema = _l.lookupFunction<_Text, _Text>('cutvex_tool_schema');
   late final destroy = _l.lookupFunction<_DestroyC, _Destroy>('cutvex_destroy');
   late final open = _l.lookupFunction<_Call, _Call>('cutvex_open');
   late final execute = _l.lookupFunction<_Call, _Call>('cutvex_execute');

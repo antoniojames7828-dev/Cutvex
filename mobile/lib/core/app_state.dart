@@ -33,7 +33,10 @@ class AppState extends ChangeNotifier {
     final settings = File('${root.path}/settings.json');
     if (settings.existsSync()) {
       try {
-        white = (jsonDecode(settings.readAsStringSync()) as Map)['white'] == true;
+        final m = jsonDecode(settings.readAsStringSync()) as Map;
+        white = m['white'] == true;
+        server = m['server'] as String? ?? '';
+        password = m['password'] as String? ?? '';
       } catch (_) {}
     }
     try {
@@ -44,7 +47,20 @@ class AppState extends ChangeNotifier {
 
   void setWhite(bool v) {
     white = v;
-    File('${root.path}/settings.json').writeAsStringSync(jsonEncode({'white': v}));
+    _saveSettings();
+  }
+
+  /// Your own Cutvex server for the paid AI tools. The AI keys stay there, never in the app.
+  String server = '', password = '';
+  void setServer(String address, String secret) {
+    server = address.trim().replaceFirst(RegExp(r'/+$'), '');
+    password = secret.trim();
+    _saveSettings();
+  }
+
+  void _saveSettings() {
+    File('${root.path}/settings.json').writeAsStringSync(
+        jsonEncode({'white': white, if (server.isNotEmpty) 'server': server, if (password.isNotEmpty) 'password': password}));
     notifyListeners();
   }
 

@@ -8,6 +8,7 @@ import '../core/look.dart';
 import '../core/media.dart';
 import '../core/project.dart' as p;
 import 'parts.dart';
+import 'smart_sheet.dart';
 
 const _music = {
   'music_sunny_walk': 'Sunny walk', 'music_night_drive': 'Night drive', 'music_soft_morning': 'Soft morning',
@@ -106,12 +107,12 @@ class _AddAudioSheetState extends State<AddAudioSheet> {
 
   @override
   Widget build(BuildContext context) => DefaultTabController(
-        length: 4,
+        length: 5,
         child: SheetFrame(
           tabs: const TabBar(
               isScrollable: true,
               tabAlignment: TabAlignment.start,
-              tabs: [Tab(text: 'Music'), Tab(text: 'Effects'), Tab(text: 'Your files'), Tab(text: 'Voice')]),
+              tabs: [Tab(text: 'Music'), Tab(text: 'Effects'), Tab(text: 'Your files'), Tab(text: 'Record'), Tab(text: 'Speech')]),
           child: TabBarView(children: [
             _list(_music, Icons.music_note_rounded, music: true),
             _list(_effects, Icons.graphic_eq_rounded, music: false),
@@ -143,6 +144,7 @@ class _AddAudioSheetState extends State<AddAudioSheet> {
                 ),
               ]),
             ),
+            SpeechTab(controller: _c),
           ]),
         ),
       );

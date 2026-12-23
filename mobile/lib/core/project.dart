@@ -40,8 +40,41 @@ class Clip {
 
   Map<String, dynamic> get look => json['look'] as Map<String, dynamic>? ?? const {};
   bool get isAdjust => type == 'adjust';
+  /// Source time passed after [us] on the timeline, following the speed curve like the engine.
+  double _along(int us) {
+    final pts = [for (final q in json['curve'] as List) ((q as List)[0] as num, 1 / (q[1] as num))];
+    double slow(double s) {
+      if (s <= pts.first.$1) return pts.first.$2;
+      for (var i = 0; i + 1 < pts.length; i++) {
+        if (s < pts[i + 1].$1) return pts[i].$2 + (pts[i + 1].$2 - pts[i].$2) * (s - pts[i].$1) / (pts[i + 1].$1 - pts[i].$1);
+      }
+      return pts.last.$2;
+    }
+
+    final len = (outUs - inUs).toDouble(), step = len / 200;
+    var time = 0.0, at = 0.0;
+    while (at < len) {
+      final t = step * slow(reversed ? outUs - at - step / 2 : inUs + at + step / 2);
+      if (time + t >= us) return at + step * (us - time) / t;
+      time += t;
+      at += step;
+    }
+    return len;
+  }
+
   bool get curved => (json['curve'] as List?)?.isNotEmpty ?? false;
   bool get animated => const ['x', 'y', 'scale', 'rotation', 'opacity'].any((k) => keyframes(k).isNotEmpty);
+
+  /// Where a moment of the source appears, counted from the clip's start.
+  int localUs(int sourceUs) {
+    var lo = 0, hi = durationUs;
+    while (hi - lo > 500) {
+      final m = (lo + hi) ~/ 2;
+      final before = sourceSecond(m) * 1e6 < sourceUs;
+      if (before != reversed) lo = m; else hi = m;
+    }
+    return (lo + hi) ~/ 2;
+  }
 
   /// Shape after cropping and turning.
   double get shownAspect {
@@ -89,7 +122,7 @@ class Clip {
   double sourceSecond(int us) {
     if (frozen) return (json['freezeAtUs'] as int) / 1e6;
     if (!isVideo) return 0;
-    final d = us * speed;
+    final d = curved ? _along(us) : us * speed;
     return ((reversed ? outUs - d : inUs + d).clamp(inUs, outUs)) / 1e6;
   }
 }
