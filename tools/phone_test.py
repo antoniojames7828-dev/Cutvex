@@ -117,7 +117,12 @@ tap("^Play$"); time.sleep(2.2); picture("playing"); time.sleep(3.5); picture("pl
 size = [int(v) for v in re.findall(r"\d+", adb("shell", "wm size"))][:2]
 y = clips[0][1][1] + 10
 row = wait("Add text")[0][1]; ry = (row[1] + row[3]) // 2 + 60
-adb("shell", f"input swipe {size[0]//4} {ry} {size[0]*3//4} {ry} 1500"); time.sleep(2)
+def position(): return wait(r"^\d\d:\d\d / ")[0][0]
+wait("^Play$", 60); before = position()
+for attempt in range(1, 4):
+    adb("shell", f"input swipe {size[0]//4} {ry} {size[0]*3//4} {ry} 1500"); time.sleep(3)
+    print("swipe", attempt, before, "->", position())
+    if position() != before: break
 tap("^Split$"); wait("^Clip 4"); time.sleep(1); picture("split"); yellow_bar("split")
 seen = [n for n in nodes() if n[0].startswith("Clip")]
 mid = [n for n in seen if n[1][0] <= size[0]//2 + 20 <= n[1][2]][-1]
