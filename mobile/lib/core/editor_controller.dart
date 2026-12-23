@@ -219,6 +219,98 @@ class EditorController extends ChangeNotifier {
   String? addText(String text, Map<String, Object?> style, {Map<String, Object?> props = const {}}) =>
       _float({'type': 'text', 'text': text, 'style': style}, 'text', props: props);
 
+  String? addAdjustment() => _float({'type': 'adjust'}, 'overlay', seconds: 86400);
+
+  /// Places a clip. A clip with keyframes gets a new one at the playhead instead of losing them.
+  String? pose(Clip c, Map<String, double> values, {String ease = 'easeInOut'}) {
+    if (!c.animated) return edit('setClipProperties', {'clipId': c.id, ...values});
+    return addKeyframe(c, values: values, ease: ease);
+  }
+
+  String? addKeyframe(Clip c, {Map<String, double> values = const {}, String ease = 'easeInOut'}) {
+    final at = (playhead.value - c.startUs).clamp(0, c.durationUs).toInt();
+    return edit('batch', {
+      'commands': [
+        for (final name in const ['x', 'y', 'scale', 'rotation', 'opacity'])
+          {
+            'command': 'setKeyframe',
+            'params': {
+              'clipId': c.id, 'property': name, 'value': values[name] ?? c.valueAt(name, at),
+              'clipTimeSec': at / 1e6, 'ease': ease,
+            }
+          }
+      ]
+    });
+  }
+
+  String? clearAnimation(Clip c) {
+    final at = (playhead.value - c.startUs).clamp(0, c.durationUs).toInt();
+    return edit('setClipProperties', {
+      'clipId': c.id,
+      for (final name in const ['x', 'y', 'scale', 'rotation', 'opacity']) name: c.valueAt(name, at),
+    });
+  }
+
+  /// Turns strokes drawn on the canvas into a mask that sticks to the clip.
+  String? paintMask(Clip c, List<Map<String, Object?>> strokes) {
+    final at = (playhead.value - c.startUs).clamp(0, c.durationUs).toInt();
+    final canvas = project.aspect, a = c.shownAspect, k = c.valueAt('scale', at);
+    final w = (a >= canvas ? 1.0 : a / canvas) * k * canvas, h = (a >= canvas ? canvas / a : 1.0) * k;
+    final turn = -c.valueAt('rotation', at) * math.pi / 180;
+    final old = (c.look['mask'] as Map?)?['type'] == 'paint' ? ((c.look['mask'] as Map)['strokes'] as List? ?? const []) : const <dynamic>[];
+    return edit('setLook', {
+      'clipId': c.id,
+      'look': {
+        'mask': {
+          'type': 'paint',
+          'strokes': [
+            ...old,
+            for (final s in strokes)
+              {
+                ...s,
+                'width': (s['width']! as double) * math.min(canvas, 1) / math.min(w, h),
+                'points': [
+                  for (final (i, _) in (s['points']! as List<double>).indexed)
+                    if (i.isEven) ...() {
+                      final q = s['points']! as List<double>;
+                      final x = (q[i] - .5 - c.valueAt('x', at)) * canvas, y = q[i + 1] - .5 - c.valueAt('y', at);
+                      return [
+                        (x * math.cos(turn) - y * math.sin(turn)) / w + .5,
+                        (x * math.sin(turn) + y * math.cos(turn)) / h + .5,
+                      ];
+                    }()
+                ],
+              }
+          ],
+        }
+      }
+    });
+  }
+
+  /// Slow zoom or drift over the whole clip.
+  String? drift(Clip c, {double fromScale = 1, double toScale = 1.2, double fromX = 0, double toX = 0}) {
+    final base = c.valueAt('scale', 0);
+    return edit('batch', {
+      'commands': [
+        for (final name in const ['x', 'y', 'scale', 'rotation'])
+          {
+            'command': 'clearKeyframes',
+            'params': {'clipId': c.id, 'property': name}
+          },
+        for (final (t, k, x) in [(0.0, fromScale, fromX), (c.durationUs / 1e6, toScale, toX)]) ...[
+          {
+            'command': 'setKeyframe',
+            'params': {'clipId': c.id, 'property': 'scale', 'value': base * k, 'clipTimeSec': t}
+          },
+          {
+            'command': 'setKeyframe',
+            'params': {'clipId': c.id, 'property': 'x', 'value': c.prop('x') + x, 'clipTimeSec': t}
+          },
+        ]
+      ]
+    });
+  }
+
   String? addSticker(String emoji) => _float(
       {'type': 'sticker', 'source': 'emoji:$emoji', 'width': 512, 'height': 512, 'style': {'in': 'pop'}}, 'overlay',
       props: {'scale': .35});

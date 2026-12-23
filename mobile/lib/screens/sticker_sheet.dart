@@ -35,6 +35,37 @@ class Pen {
   double width = .015;
   bool glow = false, animate = true;
   final strokes = <Map<String, Object?>>[];
+
+  /// Set when a mask is drawn for this clip instead of a drawing.
+  String? maskFor;
+  String tool = 'keep'; // keep | erase | lasso | pen
+}
+
+class MaskBar extends StatelessWidget {
+  final Pen pen;
+  final VoidCallback onChanged, onCancel, onDone;
+  const MaskBar({super.key, required this.pen, required this.onChanged, required this.onCancel, required this.onDone});
+  static const _help = {
+    'keep': 'Paint over what should stay.', 'erase': 'Paint over what should go.',
+    'lasso': 'Draw around what should stay.', 'pen': 'Tap points around what should stay.',
+  };
+  @override
+  Widget build(BuildContext context) => Padding(
+        padding: const EdgeInsets.fromLTRB(16, 6, 16, 6),
+        child: ListView(children: [
+          Text(_help[pen.tool]!),
+          Choices(options: const {'keep': 'Brush', 'erase': 'Eraser', 'lasso': 'Lasso', 'pen': 'Pen'}, value: pen.tool, onChanged: (v) { pen.tool = v; onChanged(); }),
+          if (pen.tool == 'keep' || pen.tool == 'erase')
+            Setting('Brush size', pen.width, .02, .3, (v) { pen.width = v; onChanged(); }, percent: true),
+          ActionChip(label: const Text('Undo last'), onPressed: pen.strokes.isEmpty ? null : () { pen.strokes.removeLast(); onChanged(); }),
+          const SizedBox(height: 8),
+          Row(children: [
+            Expanded(child: OutlinedButton(onPressed: onCancel, child: const Text('Cancel'))),
+            const SizedBox(width: 10),
+            Expanded(child: FilledButton(onPressed: pen.strokes.isEmpty ? null : onDone, child: const Text('Use mask'))),
+          ]),
+        ]),
+      );
 }
 
 class PenBar extends StatelessWidget {
@@ -77,6 +108,13 @@ class PenPainter extends CustomPainter {
       final path = Path()..moveTo(pts[0] * size.width, pts[1] * size.height);
       for (var i = 2; i + 1 < pts.length; i += 2) {
         path.lineTo(pts[i] * size.width, pts[i + 1] * size.height);
+      }
+      if (s['closed'] == true) {
+        canvas.drawPath(path..close(), Paint()..color = const Color(0x664F8CFF));
+        for (var i = 0; i + 1 < pts.length && s['smooth'] == true; i += 2) {
+          canvas.drawCircle(Offset(pts[i] * size.width, pts[i + 1] * size.height), 5, Paint()..color = Colors.white);
+        }
+        continue;
       }
       canvas.drawPath(
           path,

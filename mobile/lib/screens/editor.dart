@@ -12,8 +12,10 @@ import 'audio_sheet.dart';
 import 'export.dart';
 import 'preview_view.dart';
 import 'sticker_sheet.dart';
+import 'look_sheet.dart';
 import 'text_sheet.dart';
 import 'timeline_view.dart';
+import 'tool_sheets.dart';
 import 'transition_sheet.dart';
 
 class EditorScreen extends StatefulWidget {
@@ -158,6 +160,29 @@ class _EditorScreenState extends State<EditorScreen>
     await _sheet<void>(() => SoundSheet(controller: _c!, clipId: t.id));
   }
 
+  /// Opens a drawer for the selected clip, or the main clip under the playhead.
+  Future<void> _tool(Widget Function(String id) child, {bool Function(p.Clip)? fits, String why = ''}) async {
+    final t = _c!.target;
+    if (t == null) return;
+    if (fits != null && !fits(t)) {
+      _say(why);
+      return;
+    }
+    if (_c!.selectedId != t.id) _c!.select(t.id);
+    await _sheet<void>(() => child(t.id));
+  }
+
+  static bool _picture(p.Clip c) => !c.isAudio && !c.isAdjust;
+
+  Future<void> _adjustLayer() async {
+    final error = _c!.addAdjustment();
+    if (error != null) {
+      _say(error);
+      return;
+    }
+    await _tool((id) => LookSheet(controller: _c!, clipId: id));
+  }
+
   Future<void> _sticker() async {
     final e = await _sheet<String>(() => const StickerSheet());
     if (e != null && mounted) _run(() => _c!.addSticker(e));
@@ -226,7 +251,18 @@ class _EditorScreenState extends State<EditorScreen>
             if (_pen != null)
               SizedBox(
                 height: 330,
-                child: PenBar(
+                child: _pen!.maskFor != null
+                    ? MaskBar(
+                        pen: _pen!,
+                        onChanged: () => setState(() {}),
+                        onCancel: () => setState(() => _pen = null),
+                        onDone: () {
+                          final pen = _pen!, k = c.clip(pen.maskFor);
+                          setState(() => _pen = null);
+                          if (k != null) _run(() => c.paintMask(k, pen.strokes));
+                        },
+                      )
+                    : PenBar(
                   pen: _pen!,
                   onChanged: () => setState(() {}),
                   onCancel: () => setState(() => _pen = null),
@@ -359,8 +395,26 @@ class _EditorScreenState extends State<EditorScreen>
         _button('Sound', Icons.volume_up_rounded, has ? _sound : null),
         _button('Extract audio', Icons.multitrack_audio_rounded,
             has ? () => _run(() => c.edit('extractAudio', {'clipId': c.target!.id})) : null),
-        _button('Speed', Icons.speed_rounded, null, 4),
-        _button('Filters', Icons.tune_rounded, null, 4),
+        _button('Speed', Icons.speed_rounded,
+            has ? () => _tool((id) => SpeedSheet(controller: c, clipId: id),
+                fits: (k) => (k.isVideo || k.isAudio) && !k.frozen, why: 'Only video and sound have a speed') : null),
+        _button('Colour', Icons.tune_rounded,
+            has ? () => _tool((id) => LookSheet(controller: c, clipId: id), fits: (k) => !k.isAudio, why: 'Sound has no colour') : null),
+        _button('Adjust all', Icons.layers_rounded, has ? _adjustLayer : null),
+        _button('Motion', Icons.animation_rounded,
+            has ? () => _tool((id) => MotionSheet(controller: c, clipId: id), fits: _picture, why: 'Select a picture or video') : null),
+        _button('Cutout', Icons.content_cut_rounded,
+            has ? () => _tool(
+                (id) => CutoutSheet(controller: c, clipId: id, onDraw: (tool) => setState(() => _pen = Pen()
+                      ..maskFor = id
+                      ..tool = tool
+                      ..width = .1)),
+                fits: (k) => k.isVideo || k.isImage, why: 'Select a picture or video') : null),
+        _button('Layer look', Icons.filter_frames_rounded,
+            has ? () => _tool((id) => FrameSheet(controller: c, clipId: id), fits: _picture, why: 'Select a picture or video') : null),
+        _button('Crop', Icons.crop_rotate_rounded,
+            has ? () => _tool((id) => CropSheet(controller: c, clipId: id), fits: (k) => k.isVideo || k.isImage, why: 'Select a picture or video') : null),
+        _button('Canvas', Icons.aspect_ratio_rounded, has ? () => _sheet<void>(() => CanvasSheet(controller: c)) : null),
         _button('AI Agent', Icons.auto_awesome_rounded, null, 5),
       ]),
     );

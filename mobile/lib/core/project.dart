@@ -38,6 +38,32 @@ class Clip {
   bool get isAudio => type == 'audio';
   bool get isDoodle => source.startsWith('doodle:');
 
+  Map<String, dynamic> get look => json['look'] as Map<String, dynamic>? ?? const {};
+  bool get isAdjust => type == 'adjust';
+  bool get curved => (json['curve'] as List?)?.isNotEmpty ?? false;
+  bool get animated => const ['x', 'y', 'scale', 'rotation', 'opacity'].any((k) => keyframes(k).isNotEmpty);
+
+  /// Shape after cropping and turning.
+  double get shownAspect {
+    var a = aspect;
+    final q = (look['crop'] as List?)?.map((v) => (v as num).toDouble()).toList();
+    if (q != null) a *= (1 - q[0] - q[2]) / (1 - q[1] - q[3]);
+    return ((look['turn'] as int? ?? 0) % 2) == 1 ? 1 / a : a;
+  }
+
+  /// A property at a moment of the clip, following its keyframes like the engine does.
+  double valueAt(String name, int localUs) {
+    final k = keyframes(name);
+    if (k.isEmpty) return prop(name);
+    double v(dynamic f) => ((f as Map)['v'] as num).toDouble();
+    int t(dynamic f) => (f as Map)['tUs'] as int;
+    if (localUs <= t(k.first)) return v(k.first);
+    if (localUs >= t(k.last)) return v(k.last);
+    final i = k.lastIndexWhere((f) => t(f) <= localUs);
+    final x = (localUs - t(k[i])) / (t(k[i + 1]) - t(k[i]));
+    return v(k[i]) + (v(k[i + 1]) - v(k[i])) * easeAt((k[i] as Map)['ease'] as String, x);
+  }
+
   /// Beat markers as timeline positions.
   Iterable<int> get beats sync* {
     for (final m in markers) {
@@ -66,6 +92,28 @@ class Clip {
     final d = us * speed;
     return ((reversed ? outUs - d : inUs + d).clamp(inUs, outUs)) / 1e6;
   }
+}
+
+/// The same curves as in engine/src/model.cpp.
+double easeAt(String e, double p) {
+  double cube(double x) => x * x * x;
+  switch (e) {
+    case 'hold':
+      return 0;
+    case 'easeIn':
+      return cube(p);
+    case 'easeOut':
+      return 1 - cube(1 - p);
+    case 'easeInOut':
+      return p < .5 ? 4 * cube(p) : 1 - cube(-2 * p + 2) / 2;
+    case 'bounce':
+      const n = 7.5625, d = 2.75;
+      if (p < 1 / d) return n * p * p;
+      if (p < 2 / d) return n * (p - 1.5 / d) * (p - 1.5 / d) + .75;
+      if (p < 2.5 / d) return n * (p - 2.25 / d) * (p - 2.25 / d) + .9375;
+      return n * (p - 2.625 / d) * (p - 2.625 / d) + .984375;
+  }
+  return p;
 }
 
 class Layer {

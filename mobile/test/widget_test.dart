@@ -7,6 +7,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:kineo_studio/core/app_state.dart';
 import 'package:kineo_studio/core/project.dart';
 import 'package:kineo_studio/main.dart';
+import 'package:kineo_studio/screens/look_sheet.dart';
 import 'package:kineo_studio/screens/sticker_sheet.dart';
 
 /// Runs the real screens on the real C++ engine (CUTVEX_LIB). Only Android itself is faked.
@@ -289,6 +290,76 @@ void main() {
     await settle(t);
     c = saved().all.singleWhere((x) => x.isAudio);
     expect((c.markers.length, c.sound['duck'], c.sound['voice']), (5, true, 'robot'));
+    await close(t);
+  });
+
+  testWidgets('speed, colour, motion, mask, crop and canvas', (t) async {
+    await start(t);
+    await t.timedDragFrom(const Offset(60, 760), const Offset(320, 0), const Duration(seconds: 2));
+    await settle(t);
+    await tool(t, 'Speed');
+    await t.tap(find.text('2x'));
+    await settle(t);
+    expect(saved().clips.first.durationUs, 2000000);
+    await t.tap(find.text('Curve'));
+    await settle(t);
+    await t.tap(find.text('Bullet'));
+    await settle(t);
+    expect(saved().clips.first.curved, isTrue);
+    await t.tap(find.bySemanticsLabel('Done'));
+    await settle(t);
+
+    await tool(t, 'Colour');
+    await t.tap(find.text('Cinema'));
+    await settle(t);
+    await t.tap(find.text('Wheels'));
+    await settle(t);
+    await t.timedDrag(find.byType(ColorWheel), const Offset(50, 0), const Duration(milliseconds: 300));
+    await settle(t);
+    await t.tap(find.bySemanticsLabel('Done'));
+    await settle(t);
+    var c = saved().clips.first;
+    expect(c.json['filter'], 'cinema');
+    expect((c.look['wheels'] as List).first, greaterThan(.2));
+
+    await tool(t, 'Motion');
+    await t.tap(find.text('Add point at playhead'));
+    await settle(t);
+    await t.tap(find.bySemanticsLabel('Done'));
+    await settle(t);
+    expect(saved().clips.first.animated, isTrue);
+    await t.timedDrag(find.byType(Texture), const Offset(40, 0), const Duration(milliseconds: 400));
+    await settle(t);
+    expect(saved().clips.first.valueAt('x', 0), greaterThan(.04)); // moved, still animated
+    expect(saved().clips.first.animated, isTrue);
+
+    await tool(t, 'Cutout');
+    await t.tap(find.text('Mask'));
+    await settle(t);
+    await t.tap(find.text('Lasso'));
+    await settle(t);
+    await t.timedDrag(find.byType(Texture), const Offset(60, 80), const Duration(milliseconds: 400));
+    await settle(t);
+    await t.tap(find.text('Use mask'));
+    await settle(t);
+    c = saved().clips.first;
+    expect((c.look['mask'] as Map)['type'], 'paint');
+
+    await tool(t, 'Crop');
+    await t.tap(find.text('1:1'));
+    await settle(t);
+    await t.tap(find.text('Turn 90°'));
+    await settle(t);
+    await t.tap(find.bySemanticsLabel('Done'));
+    await settle(t);
+    expect(saved().clips.first.shownAspect, closeTo(1, .001));
+
+    await tool(t, 'Canvas');
+    await t.tap(find.text('4:5'));
+    await settle(t);
+    await t.tap(find.text('Blurred video'));
+    await settle(t);
+    expect((saved().ratio, (saved().json['background'] as Map)['type']), ('4:5', 'blur'));
     await close(t);
   });
 

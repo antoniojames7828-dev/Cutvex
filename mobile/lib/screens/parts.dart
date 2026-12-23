@@ -62,7 +62,8 @@ class Setting extends StatefulWidget {
   final bool percent;
   final ValueChanged<double> onChanged;
   const Setting(this.name, this.value, this.min, this.max, this.onChanged,
-      {super.key, this.unit = '', this.percent = false});
+      {super.key, this.unit = '', this.percent = false, this.show});
+  final String Function(double)? show;
   @override
   State<Setting> createState() => _SettingState();
 }
@@ -72,7 +73,9 @@ class _SettingState extends State<Setting> {
   @override
   Widget build(BuildContext context) {
     final v = (_live ?? widget.value).clamp(widget.min, widget.max);
-    final text = widget.percent ? '${(v * 100).round()}%' : '${v.toStringAsFixed(widget.max >= 20 ? 0 : 1)}${widget.unit}';
+    final text = widget.show != null
+        ? widget.show!(v)
+        : widget.percent ? '${(v * 100).round()}%' : '${v.toStringAsFixed(widget.max >= 20 ? 0 : 1)}${widget.unit}';
     return Row(children: [
       SizedBox(width: 108, child: Text(widget.name, style: const TextStyle(fontSize: 13))),
       Expanded(

@@ -410,6 +410,13 @@ class _TimelineViewState extends State<TimelineView> with SingleTickerProviderSt
                 height: h,
                 child: _tileOf(c, c.sourceSecond(skippedUs + (i * h / _pps * 1e6).round()) ~/ step * step),
               ),
+            for (final k in {for (final n in const ['x', 'scale', 'opacity', 'maskX']) for (final f in c.keyframes(n)) (f as Map)['tUs'] as int})
+              if (k >= 0 && k <= c.durationUs)
+                Positioned(
+                  left: _x(k - skippedUs) - 6,
+                  bottom: 1,
+                  child: const Icon(Icons.diamond_rounded, size: 12, color: Color(0xFFFFD60A)),
+                ),
             if (c.reversed)
               const Positioned(left: 4, bottom: 3, child: Icon(Icons.fast_rewind_rounded, size: 15)),
             if (c.frozen) const Positioned(left: 4, bottom: 3, child: Icon(Icons.ac_unit_rounded, size: 14)),
@@ -417,7 +424,7 @@ class _TimelineViewState extends State<TimelineView> with SingleTickerProviderSt
         ),
       );
     }
-    final first = Color(switch (c.type) { 'text' => 0xFF6B4BD8, 'audio' => 0xFF1F6F5C, _ => 0xFFB4583A });
+    final first = Color(switch (c.type) { 'text' => 0xFF6B4BD8, 'audio' => 0xFF1F6F5C, 'adjust' => 0xFF3A4A78, _ => 0xFFB4583A });
     return ClipRRect(
       borderRadius: BorderRadius.circular(6),
       child: Container(
@@ -430,7 +437,7 @@ class _TimelineViewState extends State<TimelineView> with SingleTickerProviderSt
             : Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 8),
                 child: Text(
-                    c.isText ? c.text.replaceAll('\n', ' ') : c.isDoodle ? 'Drawing' : c.source.replaceFirst('emoji:', ''),
+                    c.isText ? c.text.replaceAll('\n', ' ') : c.isDoodle ? 'Drawing' : c.isAdjust ? 'Adjustment' : c.source.replaceFirst('emoji:', ''),
                     maxLines: 1,
                     overflow: TextOverflow.clip,
                     softWrap: false,
