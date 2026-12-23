@@ -420,7 +420,8 @@ object Listen {
         var k = (maxOf(0, n - best * 2) until n).maxByOrNull { total[it] } ?: return emptyList()
         val out = ArrayList<Double>()
         while (k >= 0) { out.add(k * hop.toDouble() / RATE); k = from[k] }
-        return out.reversed()
+        out.reverse()   // in place: List.reversed() does not exist before Android 15
+        return out
     }
 }
 

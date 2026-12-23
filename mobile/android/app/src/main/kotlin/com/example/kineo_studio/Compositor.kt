@@ -22,6 +22,7 @@ class Compositor(private val context: Context) {
     private val smart = Smart(context, pool, layer)
     private val pictures = HashMap<String, Picture>()
     private val broken = HashSet<String>()
+    private var tidied = Long.MIN_VALUE / 2
     private var background: Pair<String, Tex>? = null
 
     /** Live values while a finger moves a layer: clip id to x, y, scale and rotation changes. */
@@ -58,7 +59,8 @@ class Compositor(private val context: Context) {
         plain(canvas.id).draw()
         glDisable(GL_BLEND)
         pool.give(canvas)
-        tidy(timeline, us, used, maxOf(w, h))
+        // Looking ahead opens decoders; four times a second is enough.
+        if (us < tidied || us > tidied + 250000 || pictures.size > used.size + 2) { tidied = us; tidy(timeline, us, used, maxOf(w, h)) }
     }
 
     /** The layer program with nothing switched on. */
