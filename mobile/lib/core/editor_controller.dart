@@ -38,6 +38,9 @@ class EditorController extends ChangeNotifier {
   bool playing = false, importing = false;
   String? playerError;
 
+  /// Quarter turns needed to show the current video upright.
+  int quarterTurns = 0;
+
   late final Ticker _ticker;
   late final StreamSubscription<dynamic> _events;
   int _basePos = 0;
@@ -264,6 +267,9 @@ class EditorController extends ChangeNotifier {
     final wasPlaying = playing;
     playing = e['playing'] as bool;
     if (e['error'] != null) playerError = 'This clip cannot be played (${e['error']})';
+    final turns = (e['rotation'] as int? ?? 0) ~/ 90;
+    final turned = turns != quarterTurns;
+    quarterTurns = turns;
     final index = e['index'] as int;
     if (playing && index < project.clips.length) {
       final c = project.clips[index];
@@ -277,7 +283,7 @@ class EditorController extends ChangeNotifier {
       if (e['ended'] == true && wasPlaying) playhead.value = project.durationUs;
       if (wasPlaying) savePlayhead();
     }
-    if (wasPlaying != playing || e['error'] != null) notifyListeners();
+    if (wasPlaying != playing || turned || e['error'] != null) notifyListeners();
   }
 
   void _onTick(Duration _) {

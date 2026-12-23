@@ -4,13 +4,13 @@ import android.content.Context
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
-import android.view.Surface
 import androidx.annotation.OptIn
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.common.Tracks
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.SeekParameters
@@ -46,8 +46,7 @@ class PreviewPlayer(private val context: Context, messenger: BinaryMessenger, pr
     private val handler = Handler(Looper.getMainLooper())
     private var sink: EventChannel.EventSink? = null
     private var player: ExoPlayer? = null
-    private var texture: TextureRegistry.SurfaceTextureEntry? = null
-    private var surface: Surface? = null
+    private var texture: TextureRegistry.SurfaceProducer? = null
 
     private val tick = object : Runnable {
         override fun run() {
@@ -89,15 +88,19 @@ class PreviewPlayer(private val context: Context, messenger: BinaryMessenger, pr
 
     private fun create(): Long {
         release()
-        val entry = textures.createSurfaceTexture()
-        val s = Surface(entry.surfaceTexture())
+        val producer = textures.createSurfaceProducer()
         val p = ExoPlayer.Builder(context)
             .setSeekParameters(SeekParameters.EXACT)
             .setAudioAttributes(
                 AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(), true)
             .setHandleAudioBecomingNoisy(true)
             .build()
-        p.setVideoSurface(s)
+        p.setVideoSurface(producer.surface)
+        // Android may take the surface away while the app is in the background.
+        producer.setCallback(object : TextureRegistry.SurfaceProducer.Callback {
+            override fun onSurfaceAvailable() { player?.setVideoSurface(producer.surface) }
+            override fun onSurfaceDestroyed() { player?.setVideoSurface(null) }
+        })
         p.addListener(object : Player.Listener {
             override fun onIsPlayingChanged(isPlaying: Boolean) {
                 handler.removeCallbacks(tick)
@@ -105,10 +108,11 @@ class PreviewPlayer(private val context: Context, messenger: BinaryMessenger, pr
             }
             override fun onPlaybackStateChanged(state: Int) = send()
             override fun onMediaItemTransition(item: MediaItem?, reason: Int) = send()
+            override fun onTracksChanged(tracks: Tracks) = send()
             override fun onPlayerError(error: PlaybackException) = send(error.errorCodeName)
         })
-        texture = entry; surface = s; player = p
-        return entry.id()
+        texture = producer; player = p
+        return producer.id()
     }
 
     private fun send(error: String? = null) {
@@ -116,7 +120,17 @@ class PreviewPlayer(private val context: Context, messenger: BinaryMessenger, pr
         sink?.success(mapOf(
             "index" to p.currentMediaItemIndex, "posUs" to p.currentPosition * 1000,
             "playing" to p.isPlaying, "ready" to (p.playbackState == Player.STATE_READY),
-            "ended" to (p.playbackState == Player.STATE_ENDED), "error" to error))
+            "rotation" to rotation(p), "ended" to (p.playbackState == Player.STATE_ENDED), "error" to error))
+    }
+
+    /** Phones store portrait video sideways; degrees Dart must turn the picture on screen. */
+    private fun rotation(p: ExoPlayer): Int {
+        if (texture?.handlesCropAndRotation() == true) return 0
+        for (group in p.currentTracks.groups) {
+            if (group.type != C.TRACK_TYPE_VIDEO) continue
+            for (i in 0 until group.length) if (group.isTrackSelected(i)) return group.getTrackFormat(i).rotationDegrees
+        }
+        return 0
     }
 
     fun pause() { player?.pause() }
@@ -124,7 +138,6 @@ class PreviewPlayer(private val context: Context, messenger: BinaryMessenger, pr
     private fun release() {
         handler.removeCallbacks(tick)
         player?.release(); player = null
-        surface?.release(); surface = null
         texture?.release(); texture = null
     }
 

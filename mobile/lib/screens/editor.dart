@@ -201,7 +201,8 @@ class _EditorScreenState extends State<EditorScreen>
                           ? Image.file(c.photo(clip.source), fit: BoxFit.contain, gaplessPlayback: true,
                               errorBuilder: (_, __, ___) =>
                                   const Center(child: Text('This photo is no longer available')))
-                          : Texture(textureId: c.textureId!),
+                          : RotatedBox(
+                              quarterTurns: c.quarterTurns, child: Texture(textureId: c.textureId!)),
                     ),
                   ),
                   if (c.playerError != null)

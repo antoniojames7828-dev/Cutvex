@@ -130,7 +130,7 @@ class _ExportScreenState extends State<ExportScreen> {
                       onPressed: () => Navigator.of(context).pop(),
                       icon: const Icon(Icons.arrow_back_rounded, semanticLabel: 'Back to editor'))
                 else
-                  const SizedBox(height: 48),
+                  const SizedBox(width: 16, height: 48),
                 const SizedBox(width: 4),
                 const Text('Export', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
               ]),

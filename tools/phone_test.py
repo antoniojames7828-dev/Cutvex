@@ -29,6 +29,18 @@ def shot(name):
     print("shot", name, flush=True)
 
 
+def picture(name):
+    """Fails when the preview area is black."""
+    shot(name)
+    f = f"{OUT}/{shots:02d}-{name}.png"
+    px = sh("ffmpeg", "-v", "error", "-i", f, "-vf", "crop=iw:ih*0.44:0:ih*0.14,scale=16:16,format=gray", "-f", "rawvideo", "-", binary=True)
+    print("preview brightness", name, max(px))
+    if max(px) < 60:
+        print(adb("logcat", "-d", "-t", "500", check=False)[-15000:])
+        failures.append(f"{name}: preview is black")
+
+
+failures = []
 def nodes():
     for _ in range(4):
         adb("shell", "uiautomator dump /sdcard/ui.xml", check=False)
@@ -66,7 +78,9 @@ def tap(pattern, seconds=30): press(wait(pattern, seconds)[0][1])
 def ffmpeg(*a): sh("ffmpeg", "-y", "-v", "error", *a)
 ffmpeg("-f", "lavfi", "-i", "testsrc2=s=1280x720:r=30:d=4", "-f", "lavfi", "-i", "sine=440:d=4",
        "-pix_fmt", "yuv420p", "-c:v", "libx264", "-c:a", "aac", "-shortest", "wide.mp4")
-ffmpeg("-f", "lavfi", "-i", "smptebars=s=720x1280:r=30:d=3", "-pix_fmt", "yuv420p", "-c:v", "libx264", "tall.mp4")
+ffmpeg("-f", "lavfi", "-i", "smptebars=s=720x1280:r=30:d=3", "-vf", "transpose=1", "-pix_fmt", "yuv420p", "-c:v", "libx264", "sideways.mp4")
+# Stored sideways with a rotation tag, exactly like portrait video from a phone camera.
+ffmpeg("-display_rotation:v:0", "90", "-i", "sideways.mp4", "-c", "copy", "tall.mp4")
 ffmpeg("-f", "lavfi", "-i", "mandelbrot=s=3000x4000", "-frames:v", "1", "-update", "1", "photo.jpg")
 adb("shell", "mkdir -p /sdcard/DCIM/Camera")
 for f in ("wide.mp4", "tall.mp4", "photo.jpg"):
@@ -89,12 +103,12 @@ shot("gallery-chosen")
 tap(r"^(Add|Done|Select)( \(\d+\))?$")
 clips = wait(r"^Clip 3", 60); time.sleep(3); shot("editor")
 print("timeline:", [n[0] for n in nodes() if n[0].startswith("Clip")])
-tap("^Play$"); time.sleep(2.2); shot("playing"); time.sleep(3.5); shot("playing-later"); time.sleep(8)
+tap("^Play$"); time.sleep(2.2); picture("playing"); time.sleep(3.5); picture("playing-later"); time.sleep(8)
 size = [int(v) for v in re.findall(r"\d+", adb("shell", "wm size"))][:2]
 y = clips[0][1][1] + 10
 row = wait("Add text")[0][1]; ry = (row[1] + row[3]) // 2 + 60
 adb("shell", f"input swipe {size[0]//4} {ry} {size[0]*3//4} {ry} 1500"); time.sleep(2)
-tap("^Split$"); wait("^Clip 4"); time.sleep(1); shot("split")
+tap("^Split$"); wait("^Clip 4"); time.sleep(1); picture("split")
 seen = [n for n in nodes() if n[0].startswith("Clip")]
 mid = [n for n in seen if n[1][0] <= size[0]//2 + 20 <= n[1][2]][-1]
 adb("shell", f"input tap {size[0]//2 + 40} {(mid[1][1]+mid[1][3])//2}"); time.sleep(1)
@@ -122,11 +136,11 @@ for s in info["streams"]:
 ffmpeg("-i", f"{OUT}/export.mp4", "-vf", "fps=1,scale=-2:320,tile=12x1", "-frames:v", "1", f"{OUT}/export-frames.png")
 tap("^Back to editor$"); tap("^Close project$"); wait("Recent projects"); time.sleep(1.5); shot("home-with-project")
 adb("shell", f"am force-stop {APP}"); adb("shell", f"am start -W -n {APP}/.MainActivity")
-tap("^Open project"); wait("^Clip "); time.sleep(3); shot("reopened")
+tap("^Open project"); wait("^Clip "); time.sleep(3); picture("reopened")
 crashes = [l for l in adb("logcat", "-d", check=False).splitlines() if "FATAL EXCEPTION" in l or ("flutter" in l and "Exception" in l)]
 print("crashes:", crashes)
 v = next(s for s in info["streams"] if s["codec_type"] == "video")
 assert {v["width"], v["height"]} & {1080}, "export is not 1080p"
 assert any(s["codec_type"] == "audio" for s in info["streams"]), "export has no sound"
-assert not crashes
+assert not crashes and not failures, failures
 print("PHONE TEST PASSED")
