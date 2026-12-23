@@ -312,6 +312,8 @@ void main() {
     await tool(t, 'Colour');
     await t.tap(find.text('Cinema'));
     await settle(t);
+    await t.ensureVisible(find.text('Wheels'));
+    await settle(t);
     await t.tap(find.text('Wheels'));
     await settle(t);
     await t.timedDrag(find.byType(ColorWheel), const Offset(50, 0), const Duration(milliseconds: 300));
