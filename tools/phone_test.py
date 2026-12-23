@@ -20,6 +20,20 @@ def sh(*a, check=True, binary=False):
 def adb(*a, **k): return sh("adb", *a, **k)
 
 
+def diagnose():
+    """Says what every thread of the app is doing, and why it ended if it did."""
+    print("EXIT", adb("shell", f"dumpsys activity exit-info {APP}", check=False)[:2500])
+    print("CRASH", adb("logcat", "-b", "crash", "-d", check=False)[-6000:])
+    print("LOG", "\n".join(l for l in adb("logcat", "-d", check=False).splitlines() if re.search(r"Cutvex |ANR|AudioTrack|am_kill|MediaCodec: |kineo", l))[-6000:])
+    pid = adb("shell", f"pidof {APP}", check=False).strip()
+    if pid:
+        adb("root", check=False); time.sleep(3)
+        adb("shell", f"kill -3 {pid}", check=False); time.sleep(6)
+        t = adb("shell", "cat $(ls -t /data/anr/* | head -1)", check=False)
+        for part in re.split(r"\n\n", t):
+            if re.match(r'\s*"(main|cutvex|1\.ui|1\.raster)', part): print(part[:2500], "\n")
+
+
 shots = 0
 def shot(name):
     global shots
@@ -29,6 +43,15 @@ def shot(name):
     print("shot", name, flush=True)
 
 
+def moving(a, b):
+    """The picture must have changed between two screenshots taken while playing."""
+    raw = [sh("ffmpeg", "-v", "error", "-i", f"{OUT}/{n}", "-vf", "crop=iw:ih*0.44:0:ih*0.14,scale=32:32,format=gray", "-f", "rawvideo", "-", binary=True)
+           for n in sorted(x for x in os.listdir(OUT) if re.search(f"-({a}|{b})\\.png", x))]
+    d = max(abs(x - y) for x, y in zip(*raw))
+    print("gap motion", a, b, d)
+    if d < 12: diagnose(); failures.append(f"the preview stands still between {a} and {b}")
+
+
 def picture(name):
     """Fails when the preview area is black."""
     shot(name)
@@ -36,7 +59,7 @@ def picture(name):
     px = sh("ffmpeg", "-v", "error", "-i", f, "-vf", "crop=iw:ih*0.44:0:ih*0.14,scale=16:16,format=gray", "-f", "rawvideo", "-", binary=True)
     print("preview brightness", name, max(px))
     if max(px) < 60:
-        print(adb("logcat", "-d", "-t", "500", check=False)[-15000:])
+        diagnose()
         failures.append(f"{name}: preview is black")
 
 
@@ -77,7 +100,7 @@ def wait(pattern, seconds=30):
         time.sleep(1)
     shot("missing")
     print("ON SCREEN:", [n[0] for n in nodes() if n[0]])
-    print(adb("logcat", "-d", "-t", "300", check=False)[-12000:])
+    diagnose()
     raise SystemExit(f"FAILED: never saw {pattern!r}")
 
 
@@ -151,7 +174,7 @@ adb("shell", f"input swipe {size[0]//4} {ry+20} {size[0]*3//4} {ry+20} 900"); ti
 adb("shell", f"input swipe {size[0]//4} {ry+20} {size[0]*3//4} {ry+20} 900"); time.sleep(3)
 print("before reverse:", [n[0] for n in nodes()]); tap("^Clip 1"); time.sleep(1)
 scroll_tools(); tap("^Reverse$"); time.sleep(3); picture("reversed")
-tap("^Play$"); time.sleep(2.5); picture("reversed-playing"); time.sleep(6)
+tap("^Play$"); time.sleep(2.5); picture("reversed-playing"); time.sleep(1); picture("reversed-later"); moving("reversed-playing", "reversed-later"); time.sleep(5)
 print("layers:", [n[0] for n in nodes() if re.match("Clip|Layer|Seam", n[0])])
 # ---- Phase 3 ----
 def tool(name, seconds=30):
