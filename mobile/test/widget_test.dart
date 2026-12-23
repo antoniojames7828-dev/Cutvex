@@ -387,7 +387,11 @@ void main() {
     await t.tap(find.text('AI Agent'));
     await settle(t);
     await settle(t);
+    await t.scrollUntilVisible(find.text('Ask the AI Agent'), 60,
+        scrollable: find.ancestor(of: find.text('Ask for a change'), matching: find.byType(Scrollable)).first);
     expect(find.text('Connect your server first'), findsWidgets);
+    await t.scrollUntilVisible(find.text('Polish the whole video'), -60,
+        scrollable: find.ancestor(of: find.text('Ask for a change'), matching: find.byType(Scrollable)).first);
     await t.tap(find.text('Polish the whole video'));
     await settle(t);
     expect(saved().clips.first.transition, isNotNull);
