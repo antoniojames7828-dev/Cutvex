@@ -190,9 +190,10 @@ class VideoPicture(context: Context, uri: Uri, private val blit: Program, maxSid
                 val i = codec.dequeueInputBuffer(0)
                 if (i >= 0) {
                     fed = true
-                    setupLeft.removeFirstOrNull()?.let {
-                        codec.getInputBuffer(i)!!.put(it)
-                        codec.queueInputBuffer(i, 0, it.size, 0, MediaCodec.BUFFER_FLAG_CODEC_CONFIG)
+                    val again = setupLeft.removeFirstOrNull()
+                    if (again != null) {
+                        codec.getInputBuffer(i)!!.put(again)
+                        codec.queueInputBuffer(i, 0, again.size, 0, MediaCodec.BUFFER_FLAG_CODEC_CONFIG)
                         continue
                     }
                     val n = extractor.readSampleData(codec.getInputBuffer(i)!!, 0)
