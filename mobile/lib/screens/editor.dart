@@ -27,12 +27,12 @@ class _EditorScreenState extends State<EditorScreen>
   EditorController? _c;
   String? _openError;
   late final _thumbs = ThumbCache(widget.state.cache);
-  late final _glide =
-      AnimationController(vsync: this, duration: const Duration(milliseconds: 650));
+  late final AnimationController _glide;
 
   @override
   void initState() {
     super.initState();
+    _glide = AnimationController(vsync: this, duration: const Duration(milliseconds: 650));
     WidgetsBinding.instance.addObserver(this);
     try {
       _c = EditorController(widget.state, widget.draftId, this);
@@ -46,7 +46,7 @@ class _EditorScreenState extends State<EditorScreen>
     final c = _c!;
     await c.start();
     if (widget.importUris.isNotEmpty) await _add(widget.importUris);
-    if (mounted && widget.hint != null && c.project.clips.isNotEmpty) toast(context, widget.hint!);
+    if (mounted && widget.hint != null && c.project.clips.isNotEmpty) toast(context, widget.hint!, above: kEditorPanel);
   }
 
   /// Appends media at the end and glides the timeline there.
@@ -56,7 +56,8 @@ class _EditorScreenState extends State<EditorScreen>
     if (!mounted) return;
     if (failed.isNotEmpty) {
       toast(context,
-          failed.length == 1 ? '1 file could not be used: ${failed.first}' : '${failed.length} files could not be used');
+          failed.length == 1 ? '1 file could not be used: ${failed.first}' : '${failed.length} files could not be used',
+          above: kEditorPanel);
     }
     if (c.project.clips.isEmpty) {
       Navigator.of(context).pop();
@@ -83,14 +84,14 @@ class _EditorScreenState extends State<EditorScreen>
       final uris = await Media.pick();
       if (uris.isNotEmpty && mounted) await _add(uris);
     } on PlatformException catch (e) {
-      if (mounted) toast(context, e.message ?? 'The gallery could not be opened');
+      if (mounted) toast(context, e.message ?? 'The gallery could not be opened', above: kEditorPanel);
     }
   }
 
   void _split() {
     _glide.stop();
     final error = _c!.split();
-    if (error != null) toast(context, 'Move the timeline into a clip first, then tap Split.');
+    if (error != null) toast(context, 'Move the timeline into a clip first, then tap Split.', above: kEditorPanel);
   }
 
   Future<void> _export() async {
@@ -296,7 +297,7 @@ class _EditorScreenState extends State<EditorScreen>
     final color = phase > 0 || onTap == null ? Look.black.dim : Colors.white;
     return InkWell(
       borderRadius: BorderRadius.circular(12),
-      onTap: phase > 0 ? () => notYet(context, name, phase) : onTap,
+      onTap: phase > 0 ? () => notYet(context, name, phase, above: kEditorPanel) : onTap,
       child: SizedBox(
         width: 76,
         child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [

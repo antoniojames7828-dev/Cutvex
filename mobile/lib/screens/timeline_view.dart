@@ -31,13 +31,19 @@ class _TimelineViewState extends State<TimelineView> with SingleTickerProviderSt
 
   double _pps = 60; // pixels per second
   double _startPps = 60, _dragPos = 0;
-  late final AnimationController _fling = AnimationController.unbounded(vsync: this)
+  late final AnimationController _fling;
+
+  @override
+  void initState() {
+    super.initState();
+    _fling = AnimationController.unbounded(vsync: this)
     ..addListener(() {
       if (!_fling.isAnimating) return;
       final v = _fling.value.round();
       _c.seek(v);
       if (v <= 0 || v >= _c.project.durationUs) _fling.stop();
     });
+  }
 
   // A trim in progress: which edge moved and how far, before it is committed.
   String? _trimId;
@@ -300,7 +306,7 @@ class _TimelineViewState extends State<TimelineView> with SingleTickerProviderSt
       height: _rowH,
       width: math.max(150, math.min(_x(_c.project.durationUs) + origin, width + 40) - left),
       child: GestureDetector(
-        onTap: () => notYet(context, name, 3),
+        onTap: () => notYet(context, name, 3, above: kEditorPanel),
         child: Container(
           padding: const EdgeInsets.symmetric(horizontal: 12),
           decoration: BoxDecoration(color: Look.black.card, borderRadius: BorderRadius.circular(8)),

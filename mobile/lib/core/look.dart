@@ -42,11 +42,19 @@ class PhaseTag extends StatelessWidget {
       style: TextStyle(fontSize: 10, fontWeight: FontWeight.w600, color: color));
 }
 
-void toast(BuildContext context, String text) {
+/// [above] keeps the message clear of buttons at the bottom of the screen.
+void toast(BuildContext context, String text, {double above = 12}) {
   ScaffoldMessenger.of(context)
     ..hideCurrentSnackBar()
-    ..showSnackBar(SnackBar(content: Text(text), behavior: SnackBarBehavior.floating));
+    ..showSnackBar(SnackBar(
+      content: Text(text),
+      behavior: SnackBarBehavior.floating,
+      margin: EdgeInsets.fromLTRB(16, 0, 16, above),
+    ));
 }
 
-void notYet(BuildContext context, String tool, int phase) =>
-    toast(context, '$tool is not built yet. It comes in Phase $phase.');
+void notYet(BuildContext context, String tool, int phase, {double above = 12}) =>
+    toast(context, '$tool is not built yet. It comes in Phase $phase.', above: above);
+
+/// Height of the editor's controls, timeline and toolbar; messages appear above them.
+const kEditorPanel = 350.0;

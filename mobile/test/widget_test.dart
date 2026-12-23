@@ -91,7 +91,7 @@ void main() {
     expect(find.textContaining('Move the timeline into a clip'), findsOneWidget);
 
     // Drag five seconds back (60 px per second), into the video.
-    await t.timedDragFrom(const Offset(120, 560), const Offset(300, 0), const Duration(seconds: 2));
+    await t.timedDragFrom(const Offset(60, 760), const Offset(300, 0), const Duration(seconds: 2));
     await settle(t);
     await t.tap(find.text('Split'));
     await settle(t);
