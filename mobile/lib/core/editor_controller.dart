@@ -282,7 +282,7 @@ class EditorController extends ChangeNotifier {
 
   void _onTick(Duration _) {
     // Between player reports the clock runs on, so the timeline scrolls smoothly.
-    final t = _basePos + math.min(_sinceBase.elapsedMicroseconds, 200000);
+    final t = _basePos + math.min<int>(_sinceBase.elapsedMicroseconds, 200000);
     playhead.value = math.min<int>(t, project.durationUs);
   }
 
