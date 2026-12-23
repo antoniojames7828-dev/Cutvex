@@ -67,6 +67,7 @@ class PreviewPlayer(private val context: Context, messenger: BinaryMessenger, pr
 
     private fun long(call: MethodCall, name: String) = call.argument<Number>(name)!!.toLong()
     fun pause() { stage?.pause() }
+    fun refresh() { stage?.refresh() }
 
     fun dispose() {
         stage?.close(); stage = null
@@ -160,6 +161,9 @@ class PreviewPlayer(private val context: Context, messenger: BinaryMessenger, pr
             gl.post { main.post(done) }
         }
 
+        /** Shows the picture again after the app comes back to the front. */
+        fun refresh() = run { if (speaker == null) draw() }
+
         fun nudge(json: String?) = run { compositor?.nudge = json?.let { JSONObject(it) }; if (speaker == null) draw() }
 
         fun play(us: Long, range: Pair<Long, Long>?) = run { loop = range; restart(us); gl.post(step) }
@@ -181,11 +185,18 @@ class PreviewPlayer(private val context: Context, messenger: BinaryMessenger, pr
         private fun draw() {
             val t = timeline ?: return
             if (t.project.getJSONArray("tracks").getJSONObject(0).getJSONArray("clips").length() == 0) return
-            if (egl?.attached != true) return
+            val e = egl ?: return
+            // Android may have taken the surface away while another app (the gallery) was in front.
+            if (!e.attached) { e.attach(producer.surface); if (!e.attached) return }
             // The very end shows the last frame, not nothing.
             val began = System.nanoTime()
             compositor?.draw(t, position.coerceIn(0, maxOf(0, t.durationUs - 1000)), width, height)
-            egl?.present()
+            if (!e.present()) {
+                Log.i("Cutvex", "preview surface renewed")
+                e.attach(null); e.attach(producer.surface)
+                compositor?.draw(t, position.coerceIn(0, maxOf(0, t.durationUs - 1000)), width, height)
+                e.present()
+            }
             val ms = (System.nanoTime() - began) / 1000000
             if (ms > 500) Log.i("Cutvex", "slow frame $ms ms at $position us, ${width}x$height")
             // A phone that cannot keep up gets a smaller preview. Exports are always full size.

@@ -24,6 +24,11 @@ class MainActivity : FlutterActivity() {
         super.cleanUpFlutterEngine(flutterEngine)
     }
 
+    override fun onResume() {
+        super.onResume()
+        preview?.refresh()
+    }
+
     override fun onPause() {
         preview?.pause()
         super.onPause()
