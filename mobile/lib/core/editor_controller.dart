@@ -164,7 +164,7 @@ class EditorController extends ChangeNotifier {
   String? trim(Clip c, {required bool left, required int deltaUs}) {
     final snapped = (deltaUs / 1e6 * project.fps).round() * 1000000 ~/ project.fps;
     if (snapped == 0) return null;
-    var keep = playhead.value;
+    int keep = playhead.value;
     // Trimming the start moves the rest forward; keep the same picture under the playhead.
     if (left && keep > c.startUs) keep = math.max(c.startUs, keep - snapped);
     final error = edit('trimClip', {
@@ -174,7 +174,7 @@ class EditorController extends ChangeNotifier {
         'sourceOutSec':
             (c.sourceDurationUs > 0 ? math.min(c.sourceDurationUs, c.outUs + snapped) : c.outUs + snapped) / 1e6,
     });
-    if (error == null) seek(math.min(keep, project.durationUs));
+    if (error == null) seek(keep);
     return error;
   }
 
@@ -267,7 +267,7 @@ class EditorController extends ChangeNotifier {
     final index = e['index'] as int;
     if (playing && index < project.clips.length) {
       final c = project.clips[index];
-      _basePos = math.min(c.startUs + (e['posUs'] as int), c.endUs);
+      _basePos = math.min<int>(c.startUs + (e['posUs'] as int), c.endUs);
       _sinceBase
         ..reset()
         ..start();
@@ -283,7 +283,7 @@ class EditorController extends ChangeNotifier {
   void _onTick(Duration _) {
     // Between player reports the clock runs on, so the timeline scrolls smoothly.
     final t = _basePos + math.min(_sinceBase.elapsedMicroseconds, 200000);
-    playhead.value = math.min(t, project.durationUs);
+    playhead.value = math.min<int>(t, project.durationUs);
   }
 
   void _stopClock() {

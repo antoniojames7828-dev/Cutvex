@@ -31,7 +31,7 @@ class _TimelineViewState extends State<TimelineView> with SingleTickerProviderSt
 
   double _pps = 60; // pixels per second
   double _startPps = 60, _dragPos = 0;
-  late final _fling = AnimationController.unbounded(vsync: this)
+  late final AnimationController _fling = AnimationController.unbounded(vsync: this)
     ..addListener(() {
       if (!_fling.isAnimating) return;
       final v = _fling.value.round();
