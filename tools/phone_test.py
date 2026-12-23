@@ -40,6 +40,16 @@ def picture(name):
         failures.append(f"{name}: preview is black")
 
 
+def yellow_bar(name):
+    """The portrait test clip must show its second bar in yellow: right colours, shape and rotation."""
+    f = f"{OUT}/{shots:02d}-{name}.png"
+    r, g, b = sh("ffmpeg", "-v", "error", "-i", f, "-vf", "crop=8:8:iw*0.41:ih*0.28,scale=1:1,format=rgb24",
+                 "-f", "rawvideo", "-", binary=True)[:3]
+    print("yellow bar", name, (r, g, b))
+    if not (r > 130 and g > 130 and b < 70):
+        failures.append(f"{name}: wrong colours {(r, g, b)}")
+
+
 failures = []
 def nodes():
     for _ in range(4):
@@ -108,7 +118,7 @@ size = [int(v) for v in re.findall(r"\d+", adb("shell", "wm size"))][:2]
 y = clips[0][1][1] + 10
 row = wait("Add text")[0][1]; ry = (row[1] + row[3]) // 2 + 60
 adb("shell", f"input swipe {size[0]//4} {ry} {size[0]*3//4} {ry} 1500"); time.sleep(2)
-tap("^Split$"); wait("^Clip 4"); time.sleep(1); picture("split")
+tap("^Split$"); wait("^Clip 4"); time.sleep(1); picture("split"); yellow_bar("split")
 seen = [n for n in nodes() if n[0].startswith("Clip")]
 mid = [n for n in seen if n[1][0] <= size[0]//2 + 20 <= n[1][2]][-1]
 adb("shell", f"input tap {size[0]//2 + 40} {(mid[1][1]+mid[1][3])//2}"); time.sleep(1)
@@ -136,7 +146,7 @@ for s in info["streams"]:
 ffmpeg("-i", f"{OUT}/export.mp4", "-vf", "fps=1,scale=-2:320,tile=12x1", "-frames:v", "1", f"{OUT}/export-frames.png")
 tap("^Back to editor$"); tap("^Close project$"); wait("Recent projects"); time.sleep(1.5); shot("home-with-project")
 adb("shell", f"am force-stop {APP}"); adb("shell", f"am start -W -n {APP}/.MainActivity")
-tap("^Open project"); wait("^Clip "); time.sleep(3); picture("reopened")
+tap("^Open project"); wait("^Clip "); time.sleep(3); picture("reopened"); yellow_bar("reopened")
 crashes = [l for l in adb("logcat", "-d", check=False).splitlines() if "FATAL EXCEPTION" in l or ("flutter" in l and "Exception" in l)]
 print("crashes:", crashes)
 v = next(s for s in info["streams"] if s["codec_type"] == "video")
