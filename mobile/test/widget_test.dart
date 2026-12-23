@@ -151,6 +151,8 @@ void main() {
   }
 
   Future<void> tool(WidgetTester t, String name) async {
+    await t.drag(find.byKey(const ValueKey('toolbar')), const Offset(2000, 0));
+    await settle(t);
     await t.scrollUntilVisible(find.text(name), 60,
         scrollable: find.descendant(of: find.byKey(const ValueKey('toolbar')), matching: find.byType(Scrollable)));
     await settle(t);

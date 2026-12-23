@@ -126,7 +126,7 @@ for attempt in range(1, 4):
 tap("^Split$"); wait("^Clip 4"); time.sleep(1); picture("split"); yellow_bar("split")
 seen = [n for n in nodes() if n[0].startswith("Clip")]
 mid = [n for n in seen if n[1][0] <= size[0]//2 + 20 <= n[1][2]][-1]
-adb("shell", f"input tap {size[0]//2 + 40} {(mid[1][1]+mid[1][3])//2}"); time.sleep(1)
+adb("shell", f"input tap {size[0]//2 + 75} {(mid[1][1]+mid[1][3])//2}"); time.sleep(1)
 end = wait("^Trim start$")[0][1]; shot("selected")
 cx, cy = (end[0]+end[2])//2, (end[1]+end[3])//2
 adb("shell", f"input swipe {cx} {cy} {cx+90} {cy} 900"); time.sleep(2); shot("trimmed")
@@ -147,7 +147,7 @@ tap("^Overlay$"); pick_first(); picture("overlay")
 adb("shell", f"input swipe {size[0]//2} {int(info_h*.36)} {int(size[0]*.75)} {int(info_h*.36)} 900"); time.sleep(2); shot("overlay-moved")
 adb("shell", f"input swipe {size[0]//4} {ry+20} {size[0]*3//4} {ry+20} 900"); time.sleep(2)
 adb("shell", f"input swipe {size[0]//4} {ry+20} {size[0]*3//4} {ry+20} 900"); time.sleep(3)
-adb("shell", f"input tap {size[0]//2 - 60} {(mid[1][1]+mid[1][3])//2}"); time.sleep(1)
+print("before reverse:", [n[0] for n in nodes()]); tap("^Clip 1"); time.sleep(1)
 scroll_tools(); tap("^Reverse$"); time.sleep(3); picture("reversed")
 tap("^Play$"); time.sleep(2.5); picture("reversed-playing"); time.sleep(6)
 print("layers:", [n[0] for n in nodes() if re.match("Clip|Layer|Seam", n[0])])
