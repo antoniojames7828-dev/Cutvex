@@ -1,66 +1,43 @@
 package com.example.kineo_studio
 
 import android.app.Activity
-import android.os.Build
+import android.media.MediaCodec
+import android.media.MediaCodecInfo
+import android.media.MediaFormat
+import android.media.MediaMuxer
 import android.os.Handler
 import android.os.Looper
+import android.util.Log
 import android.view.WindowManager
-import androidx.annotation.OptIn
-import androidx.media3.common.MimeTypes
-import androidx.media3.common.util.UnstableApi
-import androidx.media3.effect.FrameDropEffect
-import androidx.media3.effect.Presentation
-import androidx.media3.transformer.Composition
-import androidx.media3.transformer.DefaultEncoderFactory
-import androidx.media3.transformer.EditedMediaItem
-import androidx.media3.transformer.EditedMediaItemSequence
-import androidx.media3.transformer.Effects
-import androidx.media3.transformer.ExportException
-import androidx.media3.transformer.ExportResult
-import androidx.media3.transformer.ProgressHolder
-import androidx.media3.transformer.Transformer
-import androidx.media3.transformer.VideoEncoderSettings
-import com.google.common.collect.ImmutableList
 import io.flutter.plugin.common.BinaryMessenger
 import io.flutter.plugin.common.EventChannel
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
 import java.io.File
+import java.io.RandomAccessFile
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
 
 /**
- * Hardware export: MediaCodec decodes into GPU textures, the frames are scaled in OpenGL ES and
- * handed to the MediaCodec encoder as a surface. Raw frames never pass through the CPU.
+ * Hardware export: decoders fill GPU textures, the compositor draws every frame, and the encoder
+ * reads that picture straight from the GPU. Raw frames never pass through the CPU.
  */
-@OptIn(UnstableApi::class)
 class Exporter(private val activity: Activity, messenger: BinaryMessenger) {
     private val channel = MethodChannel(messenger, "cutvex/export")
     private val events = EventChannel(messenger, "cutvex/export/events")
-    private val handler = Handler(Looper.getMainLooper())
+    private val main = Handler(Looper.getMainLooper())
     private var sink: EventChannel.EventSink? = null
-    private var transformer: Transformer? = null
-    private var output: File? = null
-
-    private val poll = object : Runnable {
-        override fun run() {
-            val t = transformer ?: return
-            val holder = ProgressHolder()
-            if (t.getProgress(holder) == Transformer.PROGRESS_STATE_AVAILABLE) {
-                sink?.success(mapOf("state" to "progress", "progress" to holder.progress / 100.0))
-            }
-            handler.postDelayed(this, 150)
-        }
-    }
+    private var job: Job? = null
 
     init {
         channel.setMethodCallHandler { call, result ->
             when (call.method) {
-                "start" -> try {
-                    start(call); result.success(null)
-                } catch (e: Exception) {
-                    finish(); output?.delete()
-                    result.error("EXPORT", e.message ?: e.javaClass.simpleName, null)
+                "start" -> if (job != null) result.error("BUSY", "an export is already running", null) else {
+                    activity.window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                    job = Job(call).also { it.start() }
+                    result.success(null)
                 }
-                "cancel" -> { cancel(); result.success(null) }
+                "cancel" -> { job?.cancelled = true; result.success(null) }
                 else -> result.notImplemented()
             }
         }
@@ -70,73 +47,239 @@ class Exporter(private val activity: Activity, messenger: BinaryMessenger) {
         })
     }
 
-    private fun start(call: MethodCall) {
-        check(transformer == null) { "an export is already running" }
-        val clips = call.argument<List<Map<String, Any>>>("clips")!!
-        val width = call.argument<Int>("width")!!
-        val height = call.argument<Int>("height")!!
-        val fps = call.argument<Int>("fps")!!
-        val file = File(call.argument<String>("path")!!)
-        file.parentFile?.mkdirs()
-        file.delete()
-        output = file
-
-        val items = clips.map { c ->
-            val effects = listOf(
-                // Fits every clip inside the same canvas without stretching it.
-                Presentation.createForWidthAndHeight(width, height, Presentation.LAYOUT_SCALE_TO_FIT),
-                FrameDropEffect.createDefaultFrameDropEffect(fps.toFloat()))
-            val b = EditedMediaItem.Builder(mediaItem(c)).setEffects(Effects(ImmutableList.of(), effects))
-            if (c["type"] == "image") b.setDurationUs((c["durationUs"] as Number).toLong()).setFrameRate(fps)
-            else if (c["audio"] != true) b.setRemoveAudio(true)
-            b.build()
-        }
-        val composition = Composition.Builder(EditedMediaItemSequence.Builder(items).build())
-            // Fills photos and silent clips with silence so sound never drifts.
-            .experimentalSetForceAudioTrack(clips.any { it["audio"] == true })
-        if (Build.VERSION.SDK_INT >= 29) composition.setHdrMode(Composition.HDR_MODE_TONE_MAP_HDR_TO_SDR_USING_OPEN_GL)
-
-        val t = Transformer.Builder(activity)
-            .setVideoMimeType(MimeTypes.VIDEO_H264)
-            .setAudioMimeType(MimeTypes.AUDIO_AAC)
-            .setEncoderFactory(DefaultEncoderFactory.Builder(activity)
-                .setRequestedVideoEncoderSettings(
-                    VideoEncoderSettings.Builder().setBitrate(call.argument<Int>("bitrate")!!).build())
-                .build())
-            .addListener(object : Transformer.Listener {
-                override fun onCompleted(composition: Composition, result: ExportResult) {
-                    finish()
-                    sink?.success(mapOf("state" to "done", "path" to file.path, "width" to result.width,
-                        "height" to result.height, "bytes" to file.length()))
-                }
-                override fun onError(composition: Composition, result: ExportResult, e: ExportException) {
-                    finish()
-                    file.delete()
-                    sink?.success(mapOf("state" to "error", "message" to "${e.errorCodeName}: ${e.cause?.message ?: e.message}"))
-                }
-            })
-            .build()
-        transformer = t
-        activity.window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        t.start(composition.build(), file.path)
-        handler.post(poll)
-    }
-
-    private fun cancel() {
-        transformer?.cancel()
-        if (transformer != null) output?.delete()
-        finish()
-    }
-
-    private fun finish() {
-        handler.removeCallbacks(poll)
-        transformer = null
-        activity.window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-    }
-
     fun dispose() {
-        cancel()
+        job?.cancelled = true
         channel.setMethodCallHandler(null)
         events.setStreamHandler(null)
+    }
+
+    private inner class Job(call: MethodCall) : Thread("cutvex-export") {
+        @Volatile var cancelled = false
+        private val json = call.argument<String>("json")!!
+        private val width = call.argument<Int>("width")!!
+        private val height = call.argument<Int>("height")!!
+        private val fps = call.argument<Int>("fps")!!
+        private val bitrate = call.argument<Int>("bitrate")!!
+        private val hevc = call.argument<String>("codec") == "hevc"
+        private val file = File(call.argument<String>("path")!!)
+
+        override fun run() {
+            var event: Map<String, Any?>? = null
+            val raw = File(file.path + ".raw")
+            try {
+                file.parentFile?.mkdirs()
+                encode(raw)
+                if (!cancelled) {
+                    Mp4.moveIndexToFront(raw, file)
+                    event = mapOf("state" to "done", "path" to file.path, "width" to width, "height" to height, "bytes" to file.length())
+                }
+            } catch (e: Throwable) {
+                Log.e("Cutvex", "export", e)
+                file.delete()
+                event = mapOf("state" to "error", "message" to (e.message ?: e.javaClass.simpleName))
+            } finally { raw.delete() }
+            main.post {
+                job = null
+                activity.window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                if (!cancelled) sink?.success(event)
+            }
+        }
+
+        private fun encode(out: File) {
+            val timeline = NativeTimeline(json)
+            val muxer = MediaMuxer(out.path, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
+            val tracks = Tracks(muxer)
+            val video = Encoder(if (hevc) MediaFormat.MIMETYPE_VIDEO_HEVC else MediaFormat.MIMETYPE_VIDEO_AVC, tracks, 0) {
+                MediaFormat.createVideoFormat(it, width, height).apply {
+                    setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface)
+                    setInteger(MediaFormat.KEY_BIT_RATE, bitrate)
+                    setInteger(MediaFormat.KEY_FRAME_RATE, fps)
+                    setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 1)
+                    setInteger(MediaFormat.KEY_COLOR_STANDARD, MediaFormat.COLOR_STANDARD_BT709)
+                    setInteger(MediaFormat.KEY_COLOR_RANGE, MediaFormat.COLOR_RANGE_LIMITED)
+                    setInteger(MediaFormat.KEY_COLOR_TRANSFER, MediaFormat.COLOR_TRANSFER_SDR_VIDEO)
+                }
+            }
+            val surface = video.codec.createInputSurface()
+            val audio = Encoder(MediaFormat.MIMETYPE_AUDIO_AAC, tracks, 1) {
+                MediaFormat.createAudioFormat(it, RATE, 2).apply {
+                    setInteger(MediaFormat.KEY_AAC_PROFILE, MediaCodecInfo.CodecProfileLevel.AACObjectLC)
+                    setInteger(MediaFormat.KEY_BIT_RATE, 192000)
+                    setInteger(MediaFormat.KEY_MAX_INPUT_SIZE, 8192)
+                }
+            }
+            var egl: Egl? = null
+            var compositor: Compositor? = null
+            val mixer = Mixer(activity, 60000)
+            var problem: String? = null
+            try {
+                video.codec.start(); audio.codec.start()
+                egl = Egl().also { it.attach(surface) }
+                compositor = Compositor(activity).also { c -> c.onProblem = { problem = it } }
+                mixer.prepare(timeline)
+                val frames = maxOf(1L, timeline.durationUs * fps / 1000000)
+                val samples = timeline.durationUs * RATE / 1000000
+                val block = FloatArray(2048)
+                var heard = 0L
+                var reported = 0L
+                for (f in 0 until frames) {
+                    if (cancelled) return
+                    val us = f * 1000000 / fps
+                    compositor.draw(timeline, us, width, height)
+                    problem?.let { throw IllegalStateException("a clip could not be read: $it") }
+                    check(egl.present(us * 1000)) { "the video encoder stopped" }
+                    video.drain(false)
+                    while (heard < samples && heard * 1000000 / RATE <= us + 1000000 / fps) {
+                        mixer.mix(timeline, heard, block)
+                        audio.pcm(block, heard * 1000000 / RATE)
+                        heard += block.size / 2
+                    }
+                    val now = System.currentTimeMillis()
+                    if (now - reported > 100) {
+                        reported = now
+                        val p = (f + 1).toDouble() / frames
+                        main.post { if (!cancelled) sink?.success(mapOf("state" to "progress", "progress" to p)) }
+                    }
+                }
+                video.codec.signalEndOfInputStream()
+                audio.end()
+                video.drain(true); audio.drain(true)
+                tracks.finish()
+            } finally {
+                compositor?.release(); egl?.release(); mixer.release(); timeline.release()
+                video.release(); audio.release(); surface.release()
+                try { muxer.release() } catch (_: Exception) {}
+            }
+        }
+    }
+
+    /** The file can only start once both formats are known; early packets wait here. */
+    private class Tracks(private val muxer: MediaMuxer) {
+        private val formats = arrayOfNulls<MediaFormat>(2)
+        private val index = IntArray(2)
+        private val early = ArrayList<Triple<Int, ByteBuffer, MediaCodec.BufferInfo>>()
+        private var started = false
+
+        fun format(kind: Int, f: MediaFormat) {
+            formats[kind] = f
+            if (formats.all { it != null }) {
+                for (k in 0..1) index[k] = muxer.addTrack(formats[k]!!)
+                muxer.start()
+                started = true
+                early.forEach { (k, b, i) -> muxer.writeSampleData(index[k], b, i) }
+                early.clear()
+            }
+        }
+
+        fun write(kind: Int, b: ByteBuffer, i: MediaCodec.BufferInfo) {
+            if (started) { muxer.writeSampleData(index[kind], b, i); return }
+            val copy = ByteBuffer.allocateDirect(i.size)
+            b.position(i.offset); b.limit(i.offset + i.size)
+            copy.put(b).flip()
+            early.add(Triple(kind, copy, MediaCodec.BufferInfo().apply { set(0, i.size, i.presentationTimeUs, i.flags) }))
+        }
+
+        fun finish() { check(started) { "the encoder produced nothing" }; muxer.stop() }
+    }
+
+    private class Encoder(mime: String, private val tracks: Tracks, private val kind: Int, format: (String) -> MediaFormat) {
+        val codec: MediaCodec = MediaCodec.createEncoderByType(mime)
+        private val info = MediaCodec.BufferInfo()
+
+        init {
+            try { codec.configure(format(mime), null, null, MediaCodec.CONFIGURE_FLAG_ENCODE) }
+            catch (e: Exception) { codec.release(); throw IllegalStateException("this phone cannot encode these settings") }
+        }
+
+        fun pcm(block: FloatArray, us: Long) {
+            while (true) {
+                val i = codec.dequeueInputBuffer(5000)
+                if (i < 0) { drain(false); continue }
+                val b = codec.getInputBuffer(i)!!.order(ByteOrder.nativeOrder())
+                b.clear()
+                for (v in block) b.putShort((v * 32767f).toInt().coerceIn(-32768, 32767).toShort())
+                codec.queueInputBuffer(i, 0, block.size * 2, us, 0)
+                break
+            }
+            drain(false)
+        }
+
+        fun end() {
+            while (true) {
+                val i = codec.dequeueInputBuffer(5000)
+                if (i < 0) { drain(false); continue }
+                codec.queueInputBuffer(i, 0, 0, 0, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
+                return
+            }
+        }
+
+        fun drain(all: Boolean) {
+            var idle = 0
+            while (true) {
+                val o = codec.dequeueOutputBuffer(info, if (all) 10000L else 0L)
+                if (o == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) { tracks.format(kind, codec.outputFormat); continue }
+                if (o < 0) { if (!all) return; check(++idle < 1000) { "the encoder does not answer" }; continue }
+                idle = 0
+                if (info.size > 0 && info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG == 0) tracks.write(kind, codec.getOutputBuffer(o)!!, info)
+                codec.releaseOutputBuffer(o, false)
+                if (info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0) return
+            }
+        }
+
+        fun release() { try { codec.stop() } catch (_: Exception) {}; codec.release() }
+    }
+}
+
+/** Puts the MP4 index before the pictures ("faststart"), so shared videos start at once. */
+object Mp4 {
+    fun moveIndexToFront(from: File, to: File) {
+        to.delete()
+        RandomAccessFile(from, "r").use { f ->
+            data class Box(val type: String, val at: Long, val size: Long)
+            val boxes = ArrayList<Box>()
+            var p = 0L
+            while (p + 8 <= f.length()) {
+                f.seek(p)
+                var size = f.readInt().toLong() and 0xffffffffL
+                val type = ByteArray(4).also { f.readFully(it) }.toString(Charsets.ISO_8859_1)
+                if (size == 1L) size = f.readLong() else if (size == 0L) size = f.length() - p
+                if (size < 8) break
+                boxes.add(Box(type, p, size))
+                p += size
+            }
+            val moov = boxes.firstOrNull { it.type == "moov" }
+            val data = boxes.firstOrNull { it.type == "mdat" }
+            if (moov == null || data == null || moov.at < data.at || moov.size > 200000000) { from.copyTo(to, true); return }
+            val index = ByteBuffer.allocate(moov.size.toInt())
+            f.seek(moov.at); f.readFully(index.array())
+            shift(index, 8, index.capacity(), moov.size)
+            to.outputStream().use { out ->
+                fun copy(b: Box) {
+                    f.seek(b.at)
+                    val buffer = ByteArray(1 shl 16)
+                    var left = b.size
+                    while (left > 0) { val n = f.read(buffer, 0, minOf(left, buffer.size.toLong()).toInt()); if (n < 0) break; out.write(buffer, 0, n); left -= n }
+                }
+                boxes.filter { it.at < data.at }.forEach { copy(it) }
+                out.write(index.array())
+                boxes.filter { it.at >= data.at && it !== moov }.forEach { copy(it) }
+            }
+        }
+    }
+
+    /** Chunk positions inside the index all grow by the size of the index. */
+    private fun shift(b: ByteBuffer, from: Int, to: Int, by: Long) {
+        var p = from
+        while (p + 8 <= to) {
+            val size = b.getInt(p)
+            val type = String(b.array(), p + 4, 4, Charsets.ISO_8859_1)
+            if (size < 8) return
+            when (type) {
+                "trak", "mdia", "minf", "stbl" -> shift(b, p + 8, p + size, by)
+                "stco" -> for (i in 0 until b.getInt(p + 12)) b.putInt(p + 16 + i * 4, (b.getInt(p + 16 + i * 4) + by).toInt())
+                "co64" -> for (i in 0 until b.getInt(p + 12)) b.putLong(p + 16 + i * 8, b.getLong(p + 16 + i * 8) + by)
+            }
+            p += size
+        }
     }
 }

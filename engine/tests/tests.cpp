@@ -107,7 +107,12 @@ static void overlaysAndCuts() {
   CHECK(clip(e, cap["clipId"]).startUs == 6000000);         // caption followed the picture
   CHECK(clip(e, mus["clipId"]).startUs == 0 && clip(e, mus["clipId"]).durationUs() == 30000000);
   CHECK(err(e, "cutRanges", {{"clipId", a}, {"ranges", {{{"startSec", 0}, {"endSec", 99}}}}}) == "OUT_OF_RANGE");
-  ok(e, "duplicateClip", {{"clipId", o["clipId"]}});
+  auto dup = ok(e, "duplicateClip", {{"clipId", o["clipId"]}});
+  ok(e, "moveClip", {{"clipId", dup["clipId"]}, {"startSec", 9}});
+  CHECK(ok(e, "closeGaps", {{"trackIndex", 1}})["closedUs"] == 6000000 && clip(e, dup["clipId"]).startUs == 3000000);
+  auto n = e.snapshot().tracks.size();
+  ok(e, "deleteClip", {{"clipId", mus["clipId"]}});
+  CHECK(e.snapshot().tracks.size() == n - 1);               // empty layers disappear
   CHECK(ok(e, "getExportPlan", {{"resolution", "4K"}, {"codec", "hevc"}, {"fps", 60}})["height"] == 3840);
   ok(e, "setCanvas", {{"ratio", "2.35:1"}});
   CHECK(ok(e, "getExportPlan")["width"].get<int>() % 2 == 0);

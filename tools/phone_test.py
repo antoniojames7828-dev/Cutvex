@@ -115,7 +115,7 @@ clips = wait(r"^Clip 3", 60); time.sleep(3); shot("editor")
 print("timeline:", [n[0] for n in nodes() if n[0].startswith("Clip")])
 tap("^Play$"); time.sleep(2.2); picture("playing"); time.sleep(3.5); picture("playing-later"); time.sleep(8)
 size = [int(v) for v in re.findall(r"\d+", adb("shell", "wm size"))][:2]
-y = clips[0][1][1] + 10
+y = clips[0][1][1] + 10; info_h = size[1]
 row = wait("Add text")[0][1]; ry = (row[1] + row[3]) // 2 + 60
 def position(): return wait(r"^\d\d:\d\d / ")[0][0]
 wait("^Play$", 60); before = position()
@@ -132,6 +132,25 @@ cx, cy = (end[0]+end[2])//2, (end[1]+end[3])//2
 adb("shell", f"input swipe {cx} {cy} {cx+90} {cy} 900"); time.sleep(2); shot("trimmed")
 after = [n[0] for n in nodes() if n[0].startswith("Clip")]
 print("before trim:", [n[0] for n in seen], "after:", after)
+# ---- Phase 2 ----
+def scroll_tools(n=1):
+    for _ in range(n): adb("shell", f"input swipe {size[0]*3//4} {tools_y} {size[0]//4} {tools_y} 400"); time.sleep(1)
+tools_y = (lambda b: (b[1] + b[3]) // 2)(wait("^Add media$")[0][1])
+def pick_first():
+    items = [n for n in wait(r"(?i)(photo|video).* taken", 40) if re.search(r"(?i)photo.* taken", n[0])]
+    press(items[0][1]); time.sleep(1.5); tap(r"^(Add|Done|Select)( \(\d+\))?$"); time.sleep(4)
+adb("shell", f"input tap {size[0]//2 + 40} {ry}"); time.sleep(1)
+tap("^Seam"); tap("^Camera"); time.sleep(1); tap("Whip pan"); time.sleep(3); picture("transition-a"); picture("transition-b"); picture("transition-c")
+tap("^Done$"); time.sleep(1.5)
+scroll_tools()
+tap("^Overlay$"); pick_first(); picture("overlay")
+adb("shell", f"input swipe {size[0]//2} {int(info_h*.36)} {int(size[0]*.75)} {int(info_h*.36)} 900"); time.sleep(2); shot("overlay-moved")
+adb("shell", f"input swipe {size[0]//4} {ry+20} {size[0]*3//4} {ry+20} 900"); time.sleep(2)
+adb("shell", f"input swipe {size[0]//4} {ry+20} {size[0]*3//4} {ry+20} 900"); time.sleep(3)
+adb("shell", f"input tap {size[0]//2 - 60} {(mid[1][1]+mid[1][3])//2}"); time.sleep(1)
+scroll_tools(); tap("^Reverse$"); time.sleep(3); picture("reversed")
+tap("^Play$"); time.sleep(2.5); picture("reversed-playing"); time.sleep(6)
+print("layers:", [n[0] for n in nodes() if re.match("Clip|Layer|Seam", n[0])])
 tap("^Export$"); wait("Frame rate"); time.sleep(1); shot("export")
 total = None
 tap("about .*B")
@@ -148,7 +167,7 @@ adb("pull", path[-1], f"{OUT}/export.mp4")
 info = json.loads(sh("ffprobe", "-v", "error", "-show_streams", "-show_format", "-of", "json", f"{OUT}/export.mp4"))
 for s in info["streams"]:
     print("stream:", {k: s.get(k) for k in ("codec_name", "width", "height", "avg_frame_rate", "duration", "bit_rate", "side_data_list")})
-ffmpeg("-i", f"{OUT}/export.mp4", "-vf", "fps=1,scale=-2:320,tile=12x1", "-frames:v", "1", f"{OUT}/export-frames.png")
+ffmpeg("-i", f"{OUT}/export.mp4", "-vf", "fps=2,scale=-2:240,tile=10x2", "-frames:v", "1", f"{OUT}/export-frames.png")
 tap("^Back to editor$"); tap("^Close project$"); wait("Recent projects"); time.sleep(1.5); shot("home-with-project")
 adb("shell", f"am force-stop {APP}"); adb("shell", f"am start -W -n {APP}/.MainActivity")
 tap("^Open project"); wait("^Clip "); time.sleep(3); picture("reopened"); yellow_bar("reopened")

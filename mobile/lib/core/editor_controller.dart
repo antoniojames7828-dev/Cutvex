@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 import 'dart:math' as math;
 
@@ -10,9 +11,8 @@ import 'app_state.dart';
 import 'engine.dart';
 import 'media.dart';
 import 'project.dart';
-import 'thumbs.dart';
 
-/// Connects one open project: engine state, preview player and playhead.
+/// Connects one open project: engine state, native preview and playhead.
 class EditorController extends ChangeNotifier {
   EditorController(this.app, this.draftId, TickerProvider vsync) {
     engine.open(app.draftPath(draftId));
@@ -38,37 +38,26 @@ class EditorController extends ChangeNotifier {
   bool playing = false, importing = false;
   String? playerError;
 
-  /// Quarter turns needed to show the current video upright.
-  int quarterTurns = 0;
-
   late final Ticker _ticker;
   late final StreamSubscription<dynamic> _events;
   int _basePos = 0;
   final _sinceBase = Stopwatch();
   bool _closed = false;
+  ({int start, int end})? _loop;
 
-  /// Photos are used through an upright copy of at most 1920 px height: camera originals
-  /// can be too large for the phone's graphics memory.
-  File photo(String source) => File('${app.draftPath(draftId)}.${ThumbCache.hash(source)}.jpg');
-
-  Future<void> _preparePhoto(String source) async {
-    final f = photo(source);
-    if (!f.existsSync()) await Media.thumbnails(source, [0], [f.path], 1920);
-  }
-
-  List<Map<String, Object?>> playerClips() => [
-        for (final c in project.clips)
-          c.toPlayer(uri: c.isImage ? Uri.file(photo(c.source).path).toString() : null)
-      ];
-
-  Clip? get selected {
-    for (final c in project.clips) {
-      if (c.id == selectedId) return c;
+  Clip? clip(String? id) {
+    for (final c in project.all) {
+      if (c.id == id) return c;
     }
     return null;
   }
 
-  int get _frameUs => (1000000 / project.fps).round();
+  Clip? get selected => clip(selectedId);
+
+  /// What a tool acts on: the selected clip, or else the main clip under the playhead.
+  Clip? get target => selected ?? (project.clips.isEmpty ? null : project.clips[project.indexAt(playhead.value)]);
+
+  int get frameUs => (1000000 / project.fps).round();
 
   void _read() {
     project = Project.fromJson(engine.run('getProject'));
@@ -78,25 +67,24 @@ class EditorController extends ChangeNotifier {
   Future<void> start() async {
     textureId = await _player.invokeMethod<int>('create');
     if (_closed) return;
-    await _loadPlayer();
+    await _show();
     notifyListeners();
   }
 
   // ---------------------------------------------------------------- edits
 
+  /// Result of the last successful [edit].
+  Map<String, dynamic> result = const {};
+
   /// Runs a command and refreshes the screen. Returns an error message, or null.
   String? edit(String command, [Map<String, Object?> params = const {}]) {
     try {
-      engine.run(command, params);
+      result = engine.run(command, params);
     } on EngineException catch (e) {
       return e.message;
     }
-    if (command == 'undo') {
-      canRedo = true;
-    } else if (command != 'redo') {
-      canUndo = true;
-      canRedo = false;
-    }
+    canUndo = true;
+    canRedo = false;
     _changed();
     return null;
   }
@@ -116,66 +104,142 @@ class EditorController extends ChangeNotifier {
 
   void _changed() {
     _read();
+    _loop = null;
     _stopClock();
     playhead.value = math.min(playhead.value, project.durationUs);
-    unawaited(_loadPlayer());
+    unawaited(_show());
     notifyListeners();
   }
 
-  /// Reads the chosen files and appends them after the last clip.
-  /// Returns the names of files that could not be used.
-  Future<List<String>> addMedia(List<String> uris) async {
+  Future<(List<Map<String, Object?>>, List<String>)> _probe(List<String> uris) async {
     importing = true;
     notifyListeners();
-    final failed = <String>[];
-    final commands = <Map<String, Object?>>[];
-    if (project.clips.isEmpty) commands.add({'command': 'setCanvas', 'params': <String, Object?>{}});
+    final good = <Map<String, Object?>>[], failed = <String>[];
     for (final uri in uris) {
       try {
         final m = await Media.probe(uri);
-        if (m.type == 'image') await _preparePhoto(uri);
-        if (commands.isNotEmpty && commands.first['command'] == 'setCanvas') {
-          (commands.first['params'] as Map<String, Object?>)
-              .putIfAbsent('ratio', () => closestRatio(m.width, m.height));
-        }
-        commands.add({
-          'command': 'addClip',
-          'params': {
-            'type': m.type, 'source': uri, 'width': m.width, 'height': m.height,
-            if (m.type == 'video') 'sourceDurationSec': m.durationUs / 1e6,
-            if (m.type == 'video') 'hasAudio': m.hasAudio,
-          },
+        good.add({
+          'type': m.type, 'source': uri, 'width': m.width, 'height': m.height,
+          if (m.type == 'video') 'sourceDurationSec': m.durationUs / 1e6,
+          if (m.type == 'video') 'hasAudio': m.hasAudio,
         });
       } on PlatformException catch (e) {
         failed.add(e.message ?? 'unknown file');
       }
     }
     importing = false;
-    if (_closed) return failed;
-    if (commands.any((c) => c['command'] == 'addClip')) {
-      final error = edit('batch', {'commands': commands});
-      if (error != null) failed.add(error);
-      _writeCover();
-    }
-    notifyListeners();
+    if (!_closed) notifyListeners();
+    return (good, failed);
+  }
+
+  /// Appends files after the last clip. Returns the problems of files that could not be used.
+  Future<List<String>> addMedia(List<String> uris) async {
+    final (good, failed) = await _probe(uris);
+    if (_closed || good.isEmpty) return failed;
+    final error = edit('batch', {
+      'commands': [
+        if (project.clips.isEmpty)
+          {
+            'command': 'setCanvas',
+            'params': {'ratio': closestRatio(good.first['width'] as int, good.first['height'] as int)}
+          },
+        for (final p in good) {'command': 'addClip', 'params': p},
+      ]
+    });
+    if (error != null) failed.add(error);
+    _writeCover();
     return failed;
   }
 
-  String? split() => edit('splitClip', {'timeSec': playhead.value / 1e6});
+  /// Puts files on a layer above the video at the playhead, in their own shape.
+  Future<List<String>> addOverlay(List<String> uris) async {
+    final (good, failed) = await _probe(uris);
+    if (_closed) return failed;
+    for (final p in good) {
+      final total = project.durationUs;
+      var length = p['type'] == 'video' ? ((p['sourceDurationSec'] as double) * 1e6).round() : 3000000;
+      final from = math.max(0, math.min(playhead.value, total - math.min(length, 1000000)));
+      length = math.min(length, math.max(500000, total - from));
+      final error = edit('batch', {
+        'commands': [
+          {
+            'command': 'addClip',
+            'params': {
+              ...p,
+              'durationSec': length / 1e6,
+              'startSec': from / 1e6,
+              // A frame of room, because start times snap to whole frames.
+              'trackIndex': project.layerWithRoom('overlay', from - frameUs, from + length + frameUs),
+            }
+          },
+          {
+            'command': 'setClipProperties',
+            'params': {'clipId': r'$0.clipId', 'scale': .5}
+          },
+        ]
+      });
+      if (error != null) {
+        failed.add(error);
+      } else {
+        select(((result['results'] as List).first as Map)['clipId'] as String);
+      }
+    }
+    return failed;
+  }
 
-  /// Moves one edge of a clip by whole frames.
+  String? split() {
+    final c = selected;
+    final inside = c != null && playhead.value > c.startUs && playhead.value < c.endUs;
+    return edit('splitClip', {'timeSec': playhead.value / 1e6, if (inside) 'clipId': c.id});
+  }
+
+  String? delete() {
+    final c = target;
+    return c == null ? 'Nothing to delete' : edit('deleteClip', {'clipId': c.id});
+  }
+
+  String? duplicate() {
+    final c = target;
+    if (c == null) return 'Nothing to copy';
+    final error = edit('duplicateClip', {'clipId': c.id});
+    if (error == null) select(result['clipId'] as String);
+    return error;
+  }
+
+  String? freeze() => edit('freezeFrame', {'timeSec': playhead.value / 1e6, 'durationSec': 3});
+
+  String? reverse() {
+    final c = target;
+    if (c == null || !c.isVideo || c.frozen) return 'Only videos can play backwards';
+    return edit('setReversed', {'clipId': c.id, 'reversed': !c.reversed});
+  }
+
+  /// Drops a layer clip at a new time, on its own layer if there is room.
+  String? moveTo(Clip c, int startUs) {
+    final from = math.max(0, startUs);
+    return edit('moveClip', {
+      'clipId': c.id,
+      'startSec': from / 1e6,
+      'trackIndex': project.layerWithRoom(project.layers[c.trackIndex].kind, from - frameUs, from + c.durationUs + frameUs,
+          except: c.id, prefer: c.trackIndex),
+    });
+  }
+
+  /// Moves one edge of a clip by whole frames of the timeline.
   String? trim(Clip c, {required bool left, required int deltaUs}) {
     final snapped = (deltaUs / 1e6 * project.fps).round() * 1000000 ~/ project.fps;
     if (snapped == 0) return null;
     int keep = playhead.value;
     // Trimming the start moves the rest forward; keep the same picture under the playhead.
-    if (left && keep > c.startUs) keep = math.max(c.startUs, keep - snapped);
+    if (left && c.onMain && keep > c.startUs) keep = math.max(c.startUs, keep - snapped);
+    final source = (snapped * c.speed).round();
+    // On a reversed clip the visible start is the end of the source.
+    final moveIn = left != c.reversed;
+    final limit = c.sourceDurationUs > 0 && !c.frozen ? c.sourceDurationUs : 1 << 40;
     final error = edit('trimClip', {
       'clipId': c.id,
-      if (left) 'sourceInSec': math.max(0, c.inUs + snapped) / 1e6,
-      if (!left)
-        'sourceOutSec':
-            (c.sourceDurationUs > 0 ? math.min(c.sourceDurationUs, c.outUs + snapped) : c.outUs + snapped) / 1e6,
+      if (moveIn) 'sourceInSec': math.max(0, c.inUs + (left ? source : -source)) / 1e6,
+      if (!moveIn) 'sourceOutSec': math.min(limit, c.outUs + (left ? -source : source)) / 1e6,
     });
     if (error == null) seek(keep);
     return error;
@@ -186,39 +250,35 @@ class EditorController extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Shows a layer moving under the finger without creating undo steps.
+  void nudge(Map<String, Object?>? change) =>
+      unawaited(_player.invokeMethod('nudge', {'json': change == null ? null : jsonEncode(change)}));
+
   // ------------------------------------------------------------- playback
 
-  ({int index, int posUs}) _locate(int us) {
-    if (project.clips.isEmpty) return (index: 0, posUs: 0);
-    final i = project.indexAt(us);
-    final c = project.clips[i];
-    // One frame before the end, so the end of the timeline shows a picture.
-    return (index: i, posUs: (us - c.startUs).clamp(0, math.max(0, c.durationUs - _frameUs)).toInt());
-  }
-
-  bool _loading = false, _loadAgain = false;
-  Future<void> _loadPlayer() async {
+  bool _showing = false, _showAgain = false;
+  Future<void> _show() async {
     if (textureId == null) return;
-    if (_loading) {
-      _loadAgain = true;
+    if (_showing) {
+      _showAgain = true;
       return;
     }
-    _loading = true;
+    _showing = true;
     playerError = null;
     do {
-      _loadAgain = false;
-      final at = _locate(playhead.value);
-      await _player.invokeMethod('setClips',
-          {'clips': playerClips(), 'index': at.index, 'posUs': at.posUs});
-    } while (_loadAgain && !_closed);
-    _loading = false;
+      _showAgain = false;
+      await _player.invokeMethod('setProject', {'json': jsonEncode(project.json), 'posUs': playhead.value});
+    } while (_showAgain && !_closed);
+    _showing = false;
+    final l = _loop;
+    if (l != null && !_closed) await _player.invokeMethod('loop', {'startUs': l.start, 'endUs': l.end});
   }
 
-  /// Moves the playhead. While a finger drags, only the newest position is sent.
+  /// Moves the playhead. While a finger drags, only the newest position is drawn.
   void seek(int us) {
     playhead.value = us.clamp(0, project.durationUs).toInt();
+    _loop = null;
     _stopClock();
-    if (playing) unawaited(_player.invokeMethod('pause'));
     unawaited(_sendSeek());
   }
 
@@ -232,9 +292,7 @@ class EditorController extends ChangeNotifier {
     _seeking = true;
     do {
       _seekAgain = false;
-      final at = _locate(playhead.value);
-      await _player.invokeMethod('seek', {'index': at.index, 'posUs': at.posUs});
-      await Future<void>.delayed(const Duration(milliseconds: 40));
+      await _player.invokeMethod('seek', {'posUs': playhead.value});
     } while (_seekAgain && !_closed);
     _seeking = false;
   }
@@ -252,13 +310,29 @@ class EditorController extends ChangeNotifier {
   void togglePlay() {
     if (project.clips.isEmpty) return;
     if (playing) {
-      unawaited(_player.invokeMethod('pause'));
+      pause();
       return;
     }
-    if (playhead.value >= project.durationUs - _frameUs) playhead.value = 0;
-    final at = _locate(playhead.value);
-    unawaited(_player.invokeMethod('seek', {'index': at.index, 'posUs': at.posUs}));
-    unawaited(_player.invokeMethod('play'));
+    if (playhead.value >= project.durationUs - frameUs) playhead.value = 0;
+    _loop = null;
+    unawaited(_player.invokeMethod('play', {'posUs': playhead.value}));
+  }
+
+  void pause() {
+    _loop = null;
+    unawaited(_player.invokeMethod('pause'));
+  }
+
+  /// Repeats the two seconds around a seam until something else happens.
+  void loopSeam(Clip before) {
+    try {
+      final r = engine.run('getSeamPreview', {'clipId': before.id});
+      _loop = (start: r['loopStartUs'] as int, end: r['loopEndUs'] as int);
+      playhead.value = _loop!.start;
+      if (!_showing) unawaited(_player.invokeMethod('loop', {'startUs': _loop!.start, 'endUs': _loop!.end}));
+    } on EngineException {
+      return;
+    }
   }
 
   void _onPlayer(dynamic raw) {
@@ -266,30 +340,25 @@ class EditorController extends ChangeNotifier {
     final e = raw as Map<dynamic, dynamic>;
     final wasPlaying = playing;
     playing = e['playing'] as bool;
-    if (e['error'] != null) playerError = 'This clip cannot be played (${e['error']})';
-    final turns = (e['rotation'] as int? ?? 0) ~/ 90;
-    final turned = turns != quarterTurns;
-    quarterTurns = turns;
-    final index = e['index'] as int;
-    if (playing && index < project.clips.length) {
-      final c = project.clips[index];
-      _basePos = math.min<int>(c.startUs + (e['posUs'] as int), c.endUs);
+    if (e['error'] != null) playerError = 'A clip cannot be shown: ${e['error']}';
+    if (playing) {
+      _basePos = e['posUs'] as int;
       _sinceBase
         ..reset()
         ..start();
       if (!_ticker.isActive) unawaited(_ticker.start());
     } else {
       _stopClock();
-      if (e['ended'] == true && wasPlaying) playhead.value = project.durationUs;
+      if (e['ended'] == true) playhead.value = project.durationUs;
       if (wasPlaying) savePlayhead();
     }
-    if (wasPlaying != playing || turned || e['error'] != null) notifyListeners();
+    if (wasPlaying != playing || e['error'] != null) notifyListeners();
   }
 
   void _onTick(Duration _) {
-    // Between player reports the clock runs on, so the timeline scrolls smoothly.
-    final t = _basePos + math.min<int>(_sinceBase.elapsedMicroseconds, 200000);
-    playhead.value = math.min<int>(t, project.durationUs);
+    // Between reports the clock runs on, so the timeline scrolls smoothly.
+    final t = _basePos + math.min<int>(_sinceBase.elapsedMicroseconds, 150000);
+    playhead.value = math.min<int>(t, _loop?.end ?? project.durationUs);
   }
 
   void _stopClock() {
@@ -303,10 +372,11 @@ class EditorController extends ChangeNotifier {
   void _writeCover() {
     if (project.clips.isEmpty) return;
     final c = project.clips.first;
-    final key = '${c.source}@${c.inUs}';
+    final at = (c.sourceSecond(0) * 1e6).round();
+    final key = '${c.source}@$at';
     if (key == _coverKey && File(app.coverPath(draftId)).existsSync()) return;
     _coverKey = key;
-    unawaited(Media.thumbnails(c.source, [c.inUs], [app.coverPath(draftId)], 480)
+    unawaited(Media.thumbnails(c.source, [at], [app.coverPath(draftId)], 480)
         .then((_) => app.reload(), onError: (_) {}));
   }
 

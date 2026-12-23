@@ -418,6 +418,12 @@ const std::vector<Command>& commands() {
     {"moveClip", "Reorder a clip or move it to another track.", Kind::Edit,
      {id, track, {"index", "integer", "New position, main track only", false, 0, 100000},
       {"startSec", "number", "New start, other tracks only", false, 0, kMaxSeconds}}, moveClip},
+    {"closeGaps", "Move the clips of an overlay, text or audio track together so no empty space is left between them. The main track never has gaps.", Kind::Edit,
+     {{"trackIndex", "integer", "Track above 0", true, 1, 1000}}, [](Ctx& c) -> json {
+       size_t i = c.a["trackIndex"]; if (i >= c.p.tracks.size()) fail("TRACK_NOT_FOUND", "no such track");
+       auto& v = c.p.tracks[i].clips; Us closed = 0;
+       for (size_t k = 1; k < v.size(); ++k) { closed += v[k].startUs - v[k - 1].endUs(); v[k].startUs = v[k - 1].endUs(); }
+       return {{"closedUs", closed}}; }},
     {"duplicateClip", "Copy a clip with its effects and keyframes and place the copy after it.", Kind::Edit, {id}, [](Ctx& c) -> json {
        auto r = clipArg(c); Clip k = r.clip; k.id = newId(c.p); k.transition = {}; k.startUs = r.clip.endUs();
        auto& t = c.p.tracks[r.track]; const auto nid = k.id;
@@ -525,6 +531,8 @@ json CutvexEngine::run(const std::string& name, const json& a) {
     return {{"canUndo", !undo_.empty()}, {"canRedo", !redo_.empty()}};
   }
   auto commit = [&](Project next) {
+    auto& t = next.tracks;  // an emptied layer disappears
+    t.erase(std::remove_if(t.begin() + 1, t.end(), [](const Track& x) { return x.clips.empty(); }), t.end());
     next.validate();  // last line of defence: a broken state is never kept
     undo_.push_back(std::move(p_));
     if (undo_.size() > kUndoDepth) undo_.pop_front();

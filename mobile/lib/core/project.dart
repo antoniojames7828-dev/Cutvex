@@ -1,54 +1,90 @@
 /// Read-only views of the engine's project JSON.
 class Clip {
-  final String id, type, source;
+  final Map<String, dynamic> json;
+  final int trackIndex;
+  final String id, type, source, text;
   final int startUs, durationUs, inUs, outUs, sourceDurationUs, width, height;
-  final bool hasAudio;
+  final double speed;
+  final bool hasAudio, muted, reversed, frozen;
+  final String? transition;
+  final int transitionUs;
 
-  Clip.fromJson(Map<String, dynamic> j)
-      : id = j['id'] as String,
-        type = j['type'] as String,
-        source = j['source'] as String,
-        startUs = j['startUs'] as int,
-        durationUs = j['durationUs'] as int,
-        inUs = j['sourceInUs'] as int,
-        outUs = j['sourceOutUs'] as int,
-        sourceDurationUs = j['sourceDurationUs'] as int,
-        width = j['width'] as int,
-        height = j['height'] as int,
-        hasAudio = j['hasAudio'] as bool && !(j['muted'] as bool);
+  Clip.fromJson(this.json, this.trackIndex)
+      : id = json['id'] as String,
+        type = json['type'] as String,
+        source = json['source'] as String,
+        text = json['text'] as String,
+        startUs = json['startUs'] as int,
+        durationUs = json['durationUs'] as int,
+        inUs = json['sourceInUs'] as int,
+        outUs = json['sourceOutUs'] as int,
+        sourceDurationUs = json['sourceDurationUs'] as int,
+        width = json['width'] as int,
+        height = json['height'] as int,
+        speed = (json['speed'] as num).toDouble(),
+        hasAudio = json['hasAudio'] as bool,
+        muted = json['muted'] as bool,
+        reversed = json['reversed'] as bool,
+        frozen = (json['freezeAtUs'] as int) >= 0,
+        transition = (json['transition'] as Map?)?['type'] as String?,
+        transitionUs = (json['transition'] as Map?)?['durationUs'] as int? ?? 0;
 
   bool get isImage => type == 'image';
+  bool get isVideo => type == 'video';
+  bool get onMain => trackIndex == 0;
   int get endUs => startUs + durationUs;
-  double get aspect => width / height;
+  double get aspect => height == 0 ? 1 : width / height;
 
-  /// [uri] replaces the original file, used for the phone-sized copy of a photo.
-  Map<String, Object?> toPlayer({String? uri}) => {
-        'id': id, 'type': type, 'uri': uri ?? source, 'inUs': inUs, 'outUs': outUs,
-        'durationUs': durationUs, 'audio': hasAudio,
-        'mime': isImage ? 'image/jpeg' : null,
-      };
+  /// The seam to the next clip sits in the middle of the transition.
+  int get seamUs => endUs - transitionUs ~/ 2;
+
+  double prop(String name) =>
+      ((json['props'] as Map)[name] as num?)?.toDouble() ??
+      (name == 'scale' || name == 'opacity' || name == 'volume' ? 1 : 0);
+
+  /// Second of the source file shown at [us] from the clip's start.
+  double sourceSecond(int us) {
+    if (frozen) return (json['freezeAtUs'] as int) / 1e6;
+    if (!isVideo) return 0;
+    final d = us * speed;
+    return ((reversed ? outUs - d : inUs + d).clamp(inUs, outUs)) / 1e6;
+  }
+}
+
+class Layer {
+  final int index;
+  final String kind;
+  final List<Clip> clips;
+  const Layer(this.index, this.kind, this.clips);
+
+  bool free(int from, int to, {String? except}) =>
+      !clips.any((c) => c.id != except && from < c.endUs && c.startUs < to);
 }
 
 class Project {
+  final Map<String, dynamic> json;
   final String name, ratio;
   final int fps, durationUs, playheadUs;
-  final List<Clip> clips;
+  final List<Layer> layers;
 
-  Project.fromJson(Map<String, dynamic> j)
-      : name = j['name'] as String,
-        ratio = j['ratio'] as String,
-        fps = j['fps'] as int,
-        durationUs = j['durationUs'] as int,
-        playheadUs = j['playheadUs'] as int,
-        clips = [
-          for (final c in (j['tracks'] as List).first['clips'] as List)
-            Clip.fromJson(c as Map<String, dynamic>)
+  Project.fromJson(this.json)
+      : name = json['name'] as String,
+        ratio = json['ratio'] as String,
+        fps = json['fps'] as int,
+        durationUs = json['durationUs'] as int,
+        playheadUs = json['playheadUs'] as int,
+        layers = [
+          for (final (i, t) in (json['tracks'] as List).indexed)
+            Layer(i, (t as Map)['kind'] as String, [
+              for (final c in t['clips'] as List) Clip.fromJson(c as Map<String, dynamic>, i)
+            ])
         ];
 
-  double get aspect {
-    final p = ratio.split(':');
-    return double.parse(p[0]) / double.parse(p[1]);
-  }
+  /// The main track.
+  List<Clip> get clips => layers.first.clips;
+  Iterable<Clip> get all => layers.expand((l) => l.clips);
+
+  double get aspect => ratioOf(ratio);
 
   int indexAt(int us) {
     for (var i = clips.length - 1; i > 0; i--) {
@@ -56,6 +92,20 @@ class Project {
     }
     return 0;
   }
+
+  /// The first layer of this kind with room, or a new one on top.
+  int layerWithRoom(String kind, int from, int to, {String? except, int prefer = 0}) {
+    if (prefer > 0 && layers[prefer].free(from, to, except: except)) return prefer;
+    for (final l in layers.skip(1)) {
+      if (l.kind == kind && l.free(from, to, except: except)) return l.index;
+    }
+    return layers.length;
+  }
+}
+
+double ratioOf(String ratio) {
+  final p = ratio.split(':');
+  return double.parse(p[0]) / double.parse(p[1]);
 }
 
 /// The canvas preset closest to the shape of the first photo or video.

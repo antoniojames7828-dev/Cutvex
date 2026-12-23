@@ -1,59 +1,27 @@
 package com.example.kineo_studio
 
 import android.content.Context
-import android.net.Uri
+import android.media.AudioAttributes
+import android.media.AudioFormat
+import android.media.AudioTrack
 import android.os.Handler
+import android.os.HandlerThread
 import android.os.Looper
-import androidx.annotation.OptIn
-import androidx.media3.common.AudioAttributes
-import androidx.media3.common.C
-import androidx.media3.common.MediaItem
-import androidx.media3.common.PlaybackException
-import androidx.media3.common.Player
-import androidx.media3.common.Tracks
-import androidx.media3.common.util.UnstableApi
-import androidx.media3.exoplayer.ExoPlayer
-import androidx.media3.exoplayer.SeekParameters
+import android.util.Log
 import io.flutter.plugin.common.BinaryMessenger
 import io.flutter.plugin.common.EventChannel
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
 import io.flutter.view.TextureRegistry
+import org.json.JSONObject
 
-/** Turns the clip list sent by Dart into Media3 items; shared by preview and export. */
-@OptIn(UnstableApi::class)
-internal fun mediaItem(c: Map<String, Any>): MediaItem {
-    val builder = MediaItem.Builder()
-        .setMediaId(c["id"] as String)
-        .setUri(Uri.parse(c["uri"] as String))
-    if (c["type"] == "image") {
-        return builder.setMimeType(c["mime"] as String?)
-            .setImageDurationMs(maxOf(1L, (c["durationUs"] as Number).toLong() / 1000)).build()
-    }
-    return builder.setClippingConfiguration(
-        MediaItem.ClippingConfiguration.Builder()
-            .setStartPositionUs((c["inUs"] as Number).toLong())
-            .setEndPositionUs((c["outUs"] as Number).toLong())
-            .build()
-    ).build()
-}
-
-/** Plays all clips back to back, hardware decoded straight into a Flutter texture. */
-@OptIn(UnstableApi::class)
+/** Live preview: the compositor draws into a Flutter texture, and the sound card keeps the time. */
 class PreviewPlayer(private val context: Context, messenger: BinaryMessenger, private val textures: TextureRegistry) {
     private val channel = MethodChannel(messenger, "cutvex/player")
     private val events = EventChannel(messenger, "cutvex/player/events")
-    private val handler = Handler(Looper.getMainLooper())
+    private val main = Handler(Looper.getMainLooper())
     private var sink: EventChannel.EventSink? = null
-    private var player: ExoPlayer? = null
-    private var texture: TextureRegistry.SurfaceProducer? = null
-
-    private val tick = object : Runnable {
-        override fun run() {
-            send()
-            if (player?.isPlaying == true) handler.postDelayed(this, 50)
-        }
-    }
+    private var stage: Stage? = null
 
     init {
         channel.setMethodCallHandler(::onCall)
@@ -64,86 +32,202 @@ class PreviewPlayer(private val context: Context, messenger: BinaryMessenger, pr
     }
 
     private fun onCall(call: MethodCall, result: MethodChannel.Result) {
+        val s = stage
         when (call.method) {
-            "create" -> { result.success(create()); return }
-            "setClips" -> {
-                val p = player
-                val clips = call.argument<List<Map<String, Any>>>("clips")!!
-                if (p != null) {
-                    if (clips.isEmpty()) p.clearMediaItems()
-                    else {
-                        p.setMediaItems(clips.map(::mediaItem), call.argument<Int>("index")!!, call.argument<Number>("posUs")!!.toLong() / 1000)
-                        p.prepare()
-                    }
-                }
+            "create" -> {
+                stage?.close()
+                val made = Stage(textures.createSurfaceProducer())
+                stage = made
+                result.success(made.producer.id())
+                return
             }
-            "seek" -> player?.seekTo(call.argument<Int>("index")!!, call.argument<Number>("posUs")!!.toLong() / 1000)
-            "play" -> player?.let { if (it.playbackState == Player.STATE_IDLE) it.prepare(); it.play() }
-            "pause" -> player?.pause()
-            "dispose" -> release()
+            // Answers once drawn, so Dart never sends more positions than can be shown.
+            "setProject" -> { s?.setProject(call.argument<String>("json")!!, long(call, "posUs")) { result.success(null) } ?: result.success(null); return }
+            "seek" -> { s?.seek(long(call, "posUs")) { result.success(null) } ?: result.success(null); return }
+            "play" -> s?.play(long(call, "posUs"), null)
+            "loop" -> s?.play(long(call, "startUs"), long(call, "startUs") to long(call, "endUs"))
+            "pause" -> s?.pause()
+            "nudge" -> s?.nudge(call.argument<String>("json"))
+            "dispose" -> { s?.close(); stage = null }
             else -> { result.notImplemented(); return }
         }
         result.success(null)
     }
 
-    private fun create(): Long {
-        release()
-        val producer = textures.createSurfaceProducer()
-        val p = ExoPlayer.Builder(context)
-            .setSeekParameters(SeekParameters.EXACT)
-            .setAudioAttributes(
-                AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(), true)
-            .setHandleAudioBecomingNoisy(true)
-            .build()
-        p.setVideoSurface(producer.surface)
-        // Android may take the surface away while the app is in the background.
-        producer.setCallback(object : TextureRegistry.SurfaceProducer.Callback {
-            override fun onSurfaceAvailable() { player?.setVideoSurface(producer.surface) }
-            override fun onSurfaceDestroyed() { player?.setVideoSurface(null) }
-        })
-        p.addListener(object : Player.Listener {
-            override fun onIsPlayingChanged(isPlaying: Boolean) {
-                handler.removeCallbacks(tick)
-                tick.run()
-            }
-            override fun onPlaybackStateChanged(state: Int) = send()
-            override fun onMediaItemTransition(item: MediaItem?, reason: Int) = send()
-            override fun onTracksChanged(tracks: Tracks) = send()
-            override fun onPlayerError(error: PlaybackException) = send(error.errorCodeName)
-        })
-        texture = producer; player = p
-        return producer.id()
-    }
-
-    private fun send(error: String? = null) {
-        val p = player ?: return
-        sink?.success(mapOf(
-            "index" to p.currentMediaItemIndex, "posUs" to p.currentPosition * 1000,
-            "playing" to p.isPlaying, "ready" to (p.playbackState == Player.STATE_READY),
-            "rotation" to rotation(p), "ended" to (p.playbackState == Player.STATE_ENDED), "error" to error))
-    }
-
-    /** Phones store portrait video sideways; degrees Dart must turn the picture on screen. */
-    private fun rotation(p: ExoPlayer): Int {
-        if (texture?.handlesCropAndRotation() == true) return 0
-        for (group in p.currentTracks.groups) {
-            if (group.type != C.TRACK_TYPE_VIDEO) continue
-            for (i in 0 until group.length) if (group.isTrackSelected(i)) return group.getTrackFormat(i).rotationDegrees
-        }
-        return 0
-    }
-
-    fun pause() { player?.pause() }
-
-    private fun release() {
-        handler.removeCallbacks(tick)
-        player?.release(); player = null
-        texture?.release(); texture = null
-    }
+    private fun long(call: MethodCall, name: String) = call.argument<Number>(name)!!.toLong()
+    fun pause() { stage?.pause() }
 
     fun dispose() {
-        release()
+        stage?.close(); stage = null
         channel.setMethodCallHandler(null)
         events.setStreamHandler(null)
+    }
+
+    /** Everything that belongs to one open editor. Drawing happens on its own thread. */
+    private inner class Stage(val producer: TextureRegistry.SurfaceProducer) {
+        private val thread = HandlerThread("cutvex-preview").apply { start() }
+        private val gl = Handler(thread.looper)
+        private var egl: Egl? = null
+        private var compositor: Compositor? = null
+        private var timeline: NativeTimeline? = null
+        private var width = 0
+        private var height = 0
+        private var position = 0L
+        private var speaker: Speaker? = null
+        private var loop: Pair<Long, Long>? = null
+        @Volatile private var closed = false
+
+        private val step = object : Runnable {
+            override fun run() {
+                val s = speaker ?: return
+                val t = timeline ?: return
+                val began = System.nanoTime()
+                val range = loop
+                var now = s.positionUs()
+                if (range != null && now >= range.second) { restart(range.first); now = range.first }
+                else if (now >= t.durationUs) {
+                    position = t.durationUs
+                    stopSound()
+                    send(ended = true)
+                    return
+                }
+                position = now
+                draw()
+                send()
+                gl.postDelayed(this, maxOf(1L, 33L - (System.nanoTime() - began) / 1000000))
+            }
+        }
+
+        init {
+            producer.setCallback(object : TextureRegistry.SurfaceProducer.Callback {
+                override fun onSurfaceAvailable() { run { egl?.attach(producer.surface); draw() } }
+                override fun onSurfaceDestroyed() { run { egl?.attach(null) } }
+            })
+        }
+
+        /** Runs on the drawing thread. A problem is reported, never a crash. */
+        private fun run(work: () -> Unit) {
+            gl.post {
+                if (closed) return@post
+                try { work() } catch (e: Exception) { Log.e("Cutvex", "preview", e); send(error = e.message ?: e.javaClass.simpleName) }
+            }
+        }
+
+        fun setProject(json: String, us: Long, done: () -> Unit) {
+            run {
+                stopSound()
+                val next = NativeTimeline(json)
+                timeline?.release()
+                timeline = next
+                if (egl == null) egl = Egl()
+                if (compositor == null) compositor = Compositor(context).also { c -> c.onProblem = { send(error = it) } }
+                val r = next.project.getString("ratio").split(":").map { it.toDouble() }.let { it[0] / it[1] }
+                val w = if (r >= 1) (720 * r).toInt() / 2 * 2 else 720
+                val h = if (r >= 1) 720 else (720 / r).toInt() / 2 * 2
+                if (w != width || h != height || egl?.attached != true) {
+                    width = w; height = h
+                    producer.setSize(w, h)
+                    egl?.attach(producer.surface)
+                }
+                compositor?.nudge = null
+                position = us
+                draw()
+                send()
+            }
+            gl.post { main.post(done) }
+        }
+
+        fun seek(us: Long, done: () -> Unit) {
+            run { stopSound(); position = us; draw(); send() }
+            gl.post { main.post(done) }
+        }
+
+        fun nudge(json: String?) = run { compositor?.nudge = json?.let { JSONObject(it) }; if (speaker == null) draw() }
+
+        fun play(us: Long, range: Pair<Long, Long>?) = run { loop = range; restart(us); gl.post(step) }
+
+        private fun restart(us: Long) {
+            stopSound()
+            position = us
+            speaker = timeline?.let { Speaker(it, us) }
+        }
+
+        fun pause() = run { val was = speaker != null; loop = null; stopSound(); if (was) send() }
+
+        private fun stopSound() {
+            gl.removeCallbacks(step)
+            speaker?.stop()
+            speaker = null
+        }
+
+        private fun draw() {
+            val t = timeline ?: return
+            if (t.project.getJSONArray("tracks").getJSONObject(0).getJSONArray("clips").length() == 0) return
+            if (egl?.attached != true) return
+            // The very end shows the last frame, not nothing.
+            compositor?.draw(t, position.coerceIn(0, maxOf(0, t.durationUs - 1000)), width, height)
+            egl?.present()
+        }
+
+        private fun send(ended: Boolean = false, error: String? = null) {
+            val m = mapOf("posUs" to position, "playing" to (speaker != null), "ended" to ended, "error" to error)
+            main.post { if (!closed) sink?.success(m) }
+        }
+
+        fun close() {
+            if (closed) return
+            closed = true
+            producer.setCallback(null)
+            gl.post {
+                stopSound()
+                compositor?.release()
+                egl?.release()
+                timeline?.release()
+                main.post { producer.release() }
+                thread.quitSafely()
+            }
+        }
+    }
+
+    /** Plays the mix from a position. The number of samples heard so far is the master clock. */
+    private inner class Speaker(private val timeline: NativeTimeline, private val startUs: Long) {
+        @Volatile private var running = true
+        private val began = System.nanoTime()
+        private val track = AudioTrack.Builder()
+            .setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA)
+                .setContentType(AudioAttributes.CONTENT_TYPE_MOVIE).build())
+            .setAudioFormat(AudioFormat.Builder().setSampleRate(RATE).setEncoding(AudioFormat.ENCODING_PCM_FLOAT)
+                .setChannelMask(AudioFormat.CHANNEL_OUT_STEREO).build())
+            .setBufferSizeInBytes(maxOf(AudioTrack.getMinBufferSize(RATE, AudioFormat.CHANNEL_OUT_STEREO, AudioFormat.ENCODING_PCM_FLOAT), RATE * 8 / 8))
+            .build()
+        private val worker = Thread({
+            android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_AUDIO)
+            val mixer = Mixer(context, 40)
+            val block = FloatArray(2048)
+            var frame = startUs * RATE / 1000000
+            try {
+                mixer.prepare(timeline)
+                while (running) {
+                    mixer.mix(timeline, frame, block)
+                    if (track.write(block, 0, block.size, AudioTrack.WRITE_BLOCKING) <= 0) break
+                    frame += block.size / 2
+                }
+            } catch (e: Exception) { Log.e("Cutvex", "sound", e) } finally { mixer.release(); track.release() }
+        }, "cutvex-speaker")
+
+        init { track.play(); worker.start() }
+
+        fun positionUs(): Long {
+            val heard = try { track.playbackHeadPosition.toLong() and 0xffffffffL } catch (_: Exception) { 0L }
+            val clock = (System.nanoTime() - began) / 1000
+            // A phone without working sound output still plays the picture.
+            return startUs + if (heard == 0L && clock > 700000) clock else heard * 1000000 / RATE
+        }
+
+        fun stop() {
+            running = false
+            try { track.pause(); track.flush() } catch (_: Exception) {}
+            worker.join(500)
+        }
     }
 }

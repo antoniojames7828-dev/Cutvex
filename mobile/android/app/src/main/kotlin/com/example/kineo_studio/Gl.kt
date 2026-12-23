@@ -1,0 +1,196 @@
+package com.example.kineo_studio
+
+import android.content.Context
+import android.opengl.EGL14
+import android.opengl.EGLConfig
+import android.opengl.EGLContext
+import android.opengl.EGLDisplay
+import android.opengl.EGLExt
+import android.opengl.EGLSurface
+import android.opengl.GLES11Ext
+import android.opengl.GLES30.*
+import android.opengl.GLUtils
+import android.opengl.Matrix
+import android.graphics.Bitmap
+import android.view.Surface
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+
+/** An OpenGL ES 3 context on the current thread, drawing to a window (screen or video encoder). */
+class Egl {
+    private val display: EGLDisplay = EGL14.eglGetDisplay(EGL14.EGL_DEFAULT_DISPLAY)
+    private val config: EGLConfig
+    private val context: EGLContext
+    private val idle: EGLSurface
+    private var window: EGLSurface = EGL14.EGL_NO_SURFACE
+
+    init {
+        check(EGL14.eglInitialize(display, IntArray(1), 0, IntArray(1), 0)) { "graphics could not start" }
+        val configs = arrayOfNulls<EGLConfig>(1)
+        val attributes = intArrayOf(
+            EGL14.EGL_RED_SIZE, 8, EGL14.EGL_GREEN_SIZE, 8, EGL14.EGL_BLUE_SIZE, 8, EGL14.EGL_ALPHA_SIZE, 8,
+            EGL14.EGL_RENDERABLE_TYPE, EGLExt.EGL_OPENGL_ES3_BIT_KHR,
+            EGL14.EGL_SURFACE_TYPE, EGL14.EGL_WINDOW_BIT or EGL14.EGL_PBUFFER_BIT,
+            EGLExt.EGL_RECORDABLE_ANDROID, 1, EGL14.EGL_NONE)
+        val count = IntArray(1)
+        check(EGL14.eglChooseConfig(display, attributes, 0, configs, 0, 1, count, 0) && count[0] > 0) { "no OpenGL ES 3" }
+        config = configs[0]!!
+        context = EGL14.eglCreateContext(display, config, EGL14.EGL_NO_CONTEXT,
+            intArrayOf(EGL14.EGL_CONTEXT_CLIENT_VERSION, 3, EGL14.EGL_NONE), 0)
+        check(context != EGL14.EGL_NO_CONTEXT) { "no OpenGL ES 3 context" }
+        idle = EGL14.eglCreatePbufferSurface(display, config,
+            intArrayOf(EGL14.EGL_WIDTH, 1, EGL14.EGL_HEIGHT, 1, EGL14.EGL_NONE), 0)
+        EGL14.eglMakeCurrent(display, idle, idle, context)
+    }
+
+    fun attach(surface: Surface?) {
+        EGL14.eglMakeCurrent(display, idle, idle, context)
+        if (window != EGL14.EGL_NO_SURFACE) EGL14.eglDestroySurface(display, window)
+        window = EGL14.EGL_NO_SURFACE
+        if (surface == null || !surface.isValid) return
+        window = EGL14.eglCreateWindowSurface(display, config, surface, intArrayOf(EGL14.EGL_NONE), 0)
+        if (window != EGL14.EGL_NO_SURFACE) EGL14.eglMakeCurrent(display, window, window, context)
+    }
+
+    val attached get() = window != EGL14.EGL_NO_SURFACE
+
+    fun present(timeNs: Long? = null): Boolean {
+        if (window == EGL14.EGL_NO_SURFACE) return false
+        if (timeNs != null) EGLExt.eglPresentationTimeANDROID(display, window, timeNs)
+        return EGL14.eglSwapBuffers(display, window)
+    }
+
+    fun release() {
+        attach(null)
+        EGL14.eglMakeCurrent(display, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_CONTEXT)
+        EGL14.eglDestroySurface(display, idle)
+        EGL14.eglDestroyContext(display, context)
+        EGL14.eglReleaseThread()
+    }
+}
+
+/** A picture in graphics memory. Row 0 is the bottom, as OpenGL wants it. */
+class Tex(val width: Int, val height: Int, data: ByteBuffer? = null) {
+    val id: Int
+    private var fbo = 0
+
+    init {
+        val t = IntArray(1)
+        glGenTextures(1, t, 0)
+        id = t[0]
+        glBindTexture(GL_TEXTURE_2D, id)
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, width, height, 0, GL_RGBA, GL_UNSIGNED_BYTE, data)
+        for ((k, v) in listOf(GL_TEXTURE_MIN_FILTER to GL_LINEAR, GL_TEXTURE_MAG_FILTER to GL_LINEAR,
+            GL_TEXTURE_WRAP_S to GL_CLAMP_TO_EDGE, GL_TEXTURE_WRAP_T to GL_CLAMP_TO_EDGE)) glTexParameteri(GL_TEXTURE_2D, k, v)
+    }
+
+    /** Following draws go into this picture. */
+    fun target(clear: Boolean = true) {
+        if (fbo == 0) {
+            val f = IntArray(1)
+            glGenFramebuffers(1, f, 0)
+            fbo = f[0]
+            glBindFramebuffer(GL_FRAMEBUFFER, fbo)
+            glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, id, 0)
+        }
+        glBindFramebuffer(GL_FRAMEBUFFER, fbo)
+        glViewport(0, 0, width, height)
+        if (clear) { glClearColor(0f, 0f, 0f, 0f); glClear(GL_COLOR_BUFFER_BIT) }
+    }
+
+    fun release() {
+        if (fbo != 0) glDeleteFramebuffers(1, intArrayOf(fbo), 0)
+        glDeleteTextures(1, intArrayOf(id), 0)
+        fbo = 0
+    }
+
+    companion object {
+        fun of(b: Bitmap): Tex {
+            val flipped = Bitmap.createBitmap(b, 0, 0, b.width, b.height,
+                android.graphics.Matrix().apply { postScale(1f, -1f) }, false)
+            val rgba = if (flipped.config == Bitmap.Config.ARGB_8888) flipped else flipped.copy(Bitmap.Config.ARGB_8888, false)
+            val t = Tex(b.width, b.height)
+            glBindTexture(GL_TEXTURE_2D, t.id)
+            GLUtils.texSubImage2D(GL_TEXTURE_2D, 0, 0, 0, rgba)
+            return t
+        }
+    }
+}
+
+/** Reuses canvas-sized pictures between frames. */
+class TexPool {
+    private val free = ArrayList<Tex>()
+    fun take(w: Int, h: Int): Tex {
+        val i = free.indexOfFirst { it.width == w && it.height == h }
+        return if (i >= 0) free.removeAt(i) else Tex(w, h)
+    }
+    fun give(t: Tex) {
+        free.add(t)
+        while (free.size > 8) free.removeAt(0).release()
+    }
+    fun release() { free.forEach { it.release() }; free.clear() }
+}
+
+class Program(context: Context, fragment: String) {
+    private val id: Int
+    private val places = HashMap<String, Int>()
+
+    init {
+        fun compile(type: Int, name: String): Int {
+            val s = glCreateShader(type)
+            glShaderSource(s, context.assets.open("shaders/$name").bufferedReader().readText())
+            glCompileShader(s)
+            val ok = IntArray(1)
+            glGetShaderiv(s, GL_COMPILE_STATUS, ok, 0)
+            check(ok[0] != 0) { "shader $name: ${glGetShaderInfoLog(s)}" }
+            return s
+        }
+        id = glCreateProgram()
+        val v = compile(GL_VERTEX_SHADER, "quad.vert")
+        val f = compile(GL_FRAGMENT_SHADER, fragment)
+        glAttachShader(id, v); glAttachShader(id, f)
+        glLinkProgram(id)
+        val ok = IntArray(1)
+        glGetProgramiv(id, GL_LINK_STATUS, ok, 0)
+        check(ok[0] != 0) { "shader $fragment: ${glGetProgramInfoLog(id)}" }
+        glDeleteShader(v); glDeleteShader(f)
+    }
+
+    private fun at(name: String) = places.getOrPut(name) { glGetUniformLocation(id, name) }
+    fun use(): Program { glUseProgram(id); return this }
+    fun set(name: String, vararg v: Float): Program {
+        when (v.size) {
+            1 -> glUniform1f(at(name), v[0])
+            2 -> glUniform2f(at(name), v[0], v[1])
+            3 -> glUniform3f(at(name), v[0], v[1], v[2])
+            4 -> glUniform4f(at(name), v[0], v[1], v[2], v[3])
+            else -> glUniform1fv(at(name), v.size, v, 0)
+        }
+        return this
+    }
+    fun set(name: String, v: Int): Program { glUniform1i(at(name), v); return this }
+    fun bind(name: String, unit: Int, texture: Int, kind: Int = GL_TEXTURE_2D): Program {
+        glActiveTexture(GL_TEXTURE0 + unit)
+        glBindTexture(kind, texture)
+        glUniform1i(at(name), unit)
+        return this
+    }
+
+    /** Draws a unit square. Without [place] it fills the target. */
+    fun draw(place: FloatArray = FULL, texMatrix: FloatArray = SAME) {
+        glUniformMatrix4fv(at("place"), 1, false, place, 0)
+        glUniformMatrix4fv(at("texMatrix"), 1, false, texMatrix, 0)
+        glBindBuffer(GL_ARRAY_BUFFER, 0)
+        glEnableVertexAttribArray(0)
+        glVertexAttribPointer(0, 2, GL_FLOAT, false, 0, CORNERS.position(0))
+        glDrawArrays(GL_TRIANGLE_STRIP, 0, 4)
+    }
+
+    companion object {
+        val SAME = FloatArray(16).also { Matrix.setIdentityM(it, 0) }
+        val FULL = FloatArray(16).also { Matrix.setIdentityM(it, 0); it[0] = 2f; it[5] = 2f }
+        private val CORNERS = ByteBuffer.allocateDirect(32).order(ByteOrder.nativeOrder()).asFloatBuffer()
+            .put(floatArrayOf(0f, 0f, 1f, 0f, 0f, 1f, 1f, 1f))
+        const val EXTERNAL = GLES11Ext.GL_TEXTURE_EXTERNAL_OES
+    }
+}

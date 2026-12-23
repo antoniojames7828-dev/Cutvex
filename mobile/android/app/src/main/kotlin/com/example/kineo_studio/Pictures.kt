@@ -1,0 +1,236 @@
+package com.example.kineo_studio
+
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.SurfaceTexture
+import android.media.ExifInterface
+import android.media.MediaCodec
+import android.media.MediaExtractor
+import android.media.MediaFormat
+import android.net.Uri
+import android.opengl.GLES30.*
+import android.opengl.Matrix
+import android.os.Build
+import android.os.Handler
+import android.os.HandlerThread
+import android.view.Surface
+import java.util.concurrent.Semaphore
+import java.util.concurrent.TimeUnit
+
+/** Something that can show its picture for a moment in the source file. Lives on one GL thread. */
+interface Picture {
+    /** An upright picture, or null if it cannot be read. Owned by the source. */
+    fun at(sourceUs: Long, reversed: Boolean): Tex?
+    fun release()
+}
+
+class StillPicture(context: Context, uri: Uri, maxSide: Int) : Picture {
+    private val tex: Tex
+    init { val b = load(context, uri, maxSide); tex = Tex.of(b) }
+    override fun at(sourceUs: Long, reversed: Boolean) = tex
+    override fun release() = tex.release()
+
+    companion object {
+        /** Upright and no larger than needed: camera originals can exceed graphics memory. */
+        fun load(context: Context, uri: Uri, maxSide: Int): Bitmap {
+            val r = context.contentResolver
+            val o = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            r.openInputStream(uri).use { BitmapFactory.decodeStream(it, null, o) }
+            require(o.outWidth > 0) { "the image cannot be read" }
+            o.inJustDecodeBounds = false
+            o.inSampleSize = 1
+            while (maxOf(o.outWidth, o.outHeight) / (o.inSampleSize * 2) >= maxSide) o.inSampleSize *= 2
+            val raw = r.openInputStream(uri).use { BitmapFactory.decodeStream(it, null, o) }
+                ?: throw IllegalArgumentException("the image cannot be read")
+            val turn = try {
+                r.openInputStream(uri)!!.use {
+                    when (ExifInterface(it).getAttributeInt(ExifInterface.TAG_ORIENTATION, 1)) { 3, 4 -> 180; 5, 6 -> 90; 7, 8 -> 270; else -> 0 }
+                }
+            } catch (_: Exception) { 0 }
+            val scale = minOf(1f, maxSide.toFloat() / maxOf(raw.width, raw.height))
+            if (turn == 0 && scale == 1f) return raw
+            return Bitmap.createBitmap(raw, 0, 0, raw.width, raw.height,
+                android.graphics.Matrix().apply { postScale(scale, scale); postRotate(turn.toFloat()) }, true)
+        }
+    }
+}
+
+/**
+ * Hardware video decoder that can show any frame. Going forward it just decodes on; going back it
+ * jumps to the previous key frame. For reversed clips it keeps a short run of decoded frames.
+ */
+class VideoPicture(context: Context, uri: Uri, private val blit: Program, maxSide: Int) : Picture {
+    private val extractor = MediaExtractor()
+    private val codec: MediaCodec
+    private val oes: Int
+    private val input: SurfaceTexture
+    private val surface: Surface
+    private val arrived = Semaphore(0)
+    private val info = MediaCodec.BufferInfo()
+    private val matrix = FloatArray(16)
+    private val upright: FloatArray
+    private val frameUs: Long
+    private val width: Int
+    private val height: Int
+
+    private var shown = -1L                 // time of the frame in `current`
+    private var current: Tex? = null
+    private var waiting = -1                // decoded output buffer not shown yet
+    private var waitingUs = 0L
+    private var inputDone = false
+    private var outputDone = false
+    private val run = ArrayList<Pair<Long, Tex>>()  // reversed clips: frames in time order
+    private var runFrom = 0L
+
+    init {
+        extractor.setDataSource(context, uri, null)
+        val track = (0 until extractor.trackCount).first {
+            extractor.getTrackFormat(it).getString(MediaFormat.KEY_MIME)!!.startsWith("video/")
+        }
+        extractor.selectTrack(track)
+        val f = extractor.getTrackFormat(track)
+        val rotation = if (f.containsKey(MediaFormat.KEY_ROTATION)) f.getInteger(MediaFormat.KEY_ROTATION) else 0
+        f.setInteger(MediaFormat.KEY_ROTATION, 0)  // turned here, the same way on every phone
+        val fps = try { f.getInteger(MediaFormat.KEY_FRAME_RATE).coerceIn(5, 240) } catch (_: Exception) { 30 }
+        frameUs = 1000000L / fps
+        fun edge(a: String, b: String, k: String) =
+            if (f.containsKey(a) && f.containsKey(b)) f.getInteger(b) - f.getInteger(a) + 1 else f.getInteger(k)
+        val w = edge("crop-left", "crop-right", MediaFormat.KEY_WIDTH)
+        val h = edge("crop-top", "crop-bottom", MediaFormat.KEY_HEIGHT)
+        val scale = minOf(1f, maxSide.toFloat() / maxOf(w, h))
+        val sw = maxOf(2, (w * scale).toInt()); val sh = maxOf(2, (h * scale).toInt())
+        width = if (rotation % 180 == 0) sw else sh
+        height = if (rotation % 180 == 0) sh else sw
+        upright = FloatArray(16).also {
+            Matrix.setIdentityM(it, 0)
+            Matrix.translateM(it, 0, .5f, .5f, 0f)
+            Matrix.rotateM(it, 0, rotation.toFloat(), 0f, 0f, 1f)
+            Matrix.translateM(it, 0, -.5f, -.5f, 0f)
+        }
+        if (Build.VERSION.SDK_INT >= 31) f.setInteger(MediaFormat.KEY_COLOR_TRANSFER_REQUEST, MediaFormat.COLOR_TRANSFER_SDR_VIDEO)
+
+        val t = IntArray(1)
+        glGenTextures(1, t, 0)
+        oes = t[0]
+        glBindTexture(Program.EXTERNAL, oes)
+        glTexParameteri(Program.EXTERNAL, GL_TEXTURE_MIN_FILTER, GL_LINEAR)
+        glTexParameteri(Program.EXTERNAL, GL_TEXTURE_MAG_FILTER, GL_LINEAR)
+        input = SurfaceTexture(oes)
+        input.setOnFrameAvailableListener({ arrived.release() }, listener)
+        surface = Surface(input)
+        codec = MediaCodec.createDecoderByType(f.getString(MediaFormat.KEY_MIME)!!)
+        try {
+            codec.configure(f, surface, null, 0)
+            codec.start()
+        } catch (e: Exception) {
+            codec.release(); surface.release(); input.release(); extractor.release()
+            throw e
+        }
+    }
+
+    override fun at(sourceUs: Long, reversed: Boolean): Tex? {
+        if (reversed) return backwards(sourceUs)
+        val have = shown >= 0
+        if (have && sourceUs >= shown && (sourceUs < shown + frameUs || outputDone && waiting < 0)) return current
+        if (!have || sourceUs < shown || sourceUs > shown + 1500000) jump(sourceUs)
+        while (next()) {
+            if (waitingUs > sourceUs && shown >= 0) break
+            // Far behind: skip without drawing. Near or first: draw.
+            if (waitingUs + frameUs * 9 / 10 <= sourceUs) { drop(); continue }
+            val t = current ?: Tex(width, height).also { current = it }
+            show(t)
+            if (shown > sourceUs) break
+        }
+        return current
+    }
+
+    private fun backwards(sourceUs: Long): Tex? {
+        fun pick() = run.lastOrNull { it.first <= sourceUs + 1000 } ?: run.firstOrNull()
+        if (run.isNotEmpty() && sourceUs >= runFrom && sourceUs <= run.last().first + frameUs * 2) return pick()?.second
+        run.forEach { it.second.release() }
+        run.clear()
+        // One more jump backwards costs a key-frame seek, so keep several frames each time.
+        val keep = if (width * height > 1500000) 8 else 14
+        runFrom = maxOf(0, sourceUs - frameUs * keep)
+        jump(runFrom)
+        while (next()) {
+            if (waitingUs > sourceUs && run.isNotEmpty()) break
+            if (waitingUs < runFrom - frameUs / 2) { drop(); continue }
+            val t = Tex(width, height)
+            show(t)
+            run.add(shown to t)
+        }
+        shown = -1
+        return pick()?.second
+    }
+
+    private fun jump(us: Long) {
+        if (waiting >= 0) drop()
+        extractor.seekTo(us, MediaExtractor.SEEK_TO_PREVIOUS_SYNC)
+        codec.flush()
+        inputDone = false; outputDone = false; shown = -1
+    }
+
+    /** Decodes until a frame is waiting. False at the end of the file. */
+    private fun next(): Boolean {
+        if (waiting >= 0) return true
+        val giveUp = System.nanoTime() + 3000000000L
+        while (!outputDone && System.nanoTime() < giveUp) {
+            if (!inputDone) {
+                val i = codec.dequeueInputBuffer(0)
+                if (i >= 0) {
+                    val n = extractor.readSampleData(codec.getInputBuffer(i)!!, 0)
+                    if (n < 0) {
+                        codec.queueInputBuffer(i, 0, 0, 0, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
+                        inputDone = true
+                    } else {
+                        codec.queueInputBuffer(i, 0, n, extractor.sampleTime, 0)
+                        extractor.advance()
+                    }
+                }
+            }
+            val o = codec.dequeueOutputBuffer(info, 2000)
+            if (o < 0) continue
+            val last = info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0
+            if (last) outputDone = true
+            if (info.size > 0 || !last) {
+                waiting = o; waitingUs = info.presentationTimeUs
+                return true
+            }
+            codec.releaseOutputBuffer(o, false)
+        }
+        return false
+    }
+
+    private fun drop() { codec.releaseOutputBuffer(waiting, false); waiting = -1 }
+
+    private fun show(t: Tex) {
+        arrived.drainPermits()
+        codec.releaseOutputBuffer(waiting, true)
+        waiting = -1
+        shown = waitingUs
+        if (!arrived.tryAcquire(1, TimeUnit.SECONDS)) return
+        input.updateTexImage()
+        input.getTransformMatrix(matrix)
+        val m = FloatArray(16)
+        Matrix.multiplyMM(m, 0, matrix, 0, upright, 0)
+        glDisable(GL_BLEND)
+        t.target()
+        blit.use().bind("image", 0, oes, Program.EXTERNAL).draw(texMatrix = m)
+    }
+
+    override fun release() {
+        try { codec.stop() } catch (_: Exception) {}
+        codec.release(); surface.release(); input.release(); extractor.release()
+        glDeleteTextures(1, intArrayOf(oes), 0)
+        current?.release()
+        run.forEach { it.second.release() }
+        run.clear()
+    }
+
+    private companion object {
+        // Frame signals must not wait for the GL thread, which is the one waiting for them.
+        val listener by lazy { Handler(HandlerThread("cutvex-frames").apply { start() }.looper) }
+    }
+}

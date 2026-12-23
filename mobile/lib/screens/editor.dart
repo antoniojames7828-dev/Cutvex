@@ -9,7 +9,9 @@ import '../core/media.dart';
 import '../core/project.dart' as p;
 import '../core/thumbs.dart';
 import 'export.dart';
+import 'preview_view.dart';
 import 'timeline_view.dart';
+import 'transition_sheet.dart';
 
 class EditorScreen extends StatefulWidget {
   final AppState state;
@@ -88,10 +90,41 @@ class _EditorScreenState extends State<EditorScreen>
     }
   }
 
-  void _split() {
+  void _run(String? Function() tool) {
     _glide.stop();
-    final error = _c!.split();
-    if (error != null) toast(context, 'Move the timeline into a clip first, then tap Split.', above: kEditorPanel);
+    final error = tool();
+    if (error != null) toast(context, error, above: kEditorPanel);
+  }
+
+  void _split() => _run(
+      () => _c!.split() == null ? null : 'Move the timeline into a clip first, then tap Split.');
+
+  Future<void> _overlay() async {
+    try {
+      final uris = await Media.pick();
+      if (uris.isEmpty || !mounted) return;
+      _glide.stop();
+      final failed = await _c!.addOverlay(uris);
+      if (failed.isNotEmpty && mounted) {
+        toast(context, 'Some files could not be used: ${failed.first}', above: kEditorPanel);
+      }
+    } on PlatformException catch (e) {
+      if (mounted) toast(context, e.message ?? 'The gallery could not be opened', above: kEditorPanel);
+    }
+  }
+
+  Future<void> _seam(p.Clip before) async {
+    _glide.stop();
+    final c = _c!;
+    c.select(null);
+    await showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: Look.black.card,
+      barrierColor: Colors.transparent,
+      builder: (_) => ListenableBuilder(
+          listenable: c, builder: (_, __) => TransitionSheet(controller: c, clipId: before.id)),
+    );
+    if (mounted) c.pause();
   }
 
   Future<void> _export() async {
@@ -139,7 +172,7 @@ class _EditorScreenState extends State<EditorScreen>
           listenable: c,
           builder: (context, _) => Column(children: [
             _top(c),
-            Expanded(child: _preview(c)),
+            Expanded(child: ClipRect(child: PreviewView(controller: c))),
             _controls(c),
             SizedBox(
               height: 214,
@@ -148,6 +181,7 @@ class _EditorScreenState extends State<EditorScreen>
                 thumbs: _thumbs,
                 onAdd: _pickMore,
                 onTouch: _glide.stop,
+                onSeam: _seam,
                 onError: (m) => toast(context, m, above: kEditorPanel),
               ),
             ),
@@ -176,50 +210,6 @@ class _EditorScreenState extends State<EditorScreen>
             child: const Text('Export', style: TextStyle(fontWeight: FontWeight.w700)),
           ),
         ]),
-      );
-
-  Widget _preview(EditorController c) => Center(
-        child: AspectRatio(
-          aspectRatio: c.project.aspect,
-          child: ColoredBox(
-            color: Colors.black,
-            child: ValueListenableBuilder<int>(
-              valueListenable: c.playhead,
-              builder: (context, us, _) {
-                if (c.project.clips.isEmpty || c.textureId == null) {
-                  return c.importing
-                      ? const Center(child: SizedBox.square(
-                          dimension: 26, child: CircularProgressIndicator(strokeWidth: 2.5)))
-                      : const SizedBox.expand();
-                }
-                final clip = c.project.clips[c.project.indexAt(us)];
-                return Stack(fit: StackFit.expand, children: [
-                  Center(
-                    child: AspectRatio(
-                      aspectRatio: clip.aspect,
-                      child: clip.isImage
-                          ? Image.file(c.photo(clip.source), fit: BoxFit.contain, gaplessPlayback: true,
-                              errorBuilder: (_, __, ___) =>
-                                  const Center(child: Text('This photo is no longer available')))
-                          : RotatedBox(
-                              quarterTurns: c.quarterTurns, child: Texture(textureId: c.textureId!)),
-                    ),
-                  ),
-                  if (c.playerError != null)
-                    ColoredBox(
-                      color: Colors.black87,
-                      child: Center(
-                        child: Padding(
-                          padding: const EdgeInsets.all(16),
-                          child: Text(c.playerError!, textAlign: TextAlign.center),
-                        ),
-                      ),
-                    ),
-                ]);
-              },
-            ),
-          ),
-        ),
       );
 
   Widget _controls(EditorController c) => Padding(
@@ -281,11 +271,17 @@ class _EditorScreenState extends State<EditorScreen>
     return Container(
       height: 74,
       decoration: BoxDecoration(border: Border(top: BorderSide(color: Look.black.line))),
-      child: ListView(scrollDirection: Axis.horizontal, padding: const EdgeInsets.symmetric(horizontal: 6), children: [
+      child: ListView(key: const ValueKey('toolbar'), scrollDirection: Axis.horizontal, padding: const EdgeInsets.symmetric(horizontal: 6), children: [
         _button('Add media', Icons.add_photo_alternate_outlined, _pickMore),
         _button('Split', Icons.vertical_split_rounded, has ? _split : null),
-        _button('Delete', Icons.delete_outline_rounded, null, 2),
-        _button('Transition', Icons.compare_rounded, null, 2),
+        _button('Delete', Icons.delete_outline_rounded, has ? () => _run(c.delete) : null),
+        _button('Duplicate', Icons.copy_rounded, has ? () => _run(c.duplicate) : null),
+        _button('Overlay', Icons.picture_in_picture_alt_rounded, has ? _overlay : null),
+        _button('Freeze', Icons.ac_unit_rounded, has ? () => _run(c.freeze) : null),
+        _button('Reverse', Icons.fast_rewind_rounded, has ? () => _run(c.reverse) : null),
+        if (c.selected != null && !c.selected!.onMain && c.project.layers[c.selected!.trackIndex].clips.length > 1)
+          _button('Close gaps', Icons.compress_rounded,
+              () => _run(() => c.edit('closeGaps', {'trackIndex': c.selected!.trackIndex}))),
         _button('Text', Icons.title_rounded, null, 3),
         _button('Audio', Icons.music_note_rounded, null, 3),
         _button('Speed', Icons.speed_rounded, null, 4),

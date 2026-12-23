@@ -1,0 +1,201 @@
+package com.example.kineo_studio
+
+import android.content.Context
+import android.graphics.Color
+import android.net.Uri
+import android.opengl.GLES30.*
+import android.opengl.Matrix
+import android.util.Log
+import org.json.JSONObject
+
+/**
+ * Draws one instant of the project. Preview and export both use this class, so what you see is what
+ * you get. All methods must run on the thread that owns the OpenGL context.
+ */
+class Compositor(private val context: Context) {
+    private val video = Program(context, "video.frag")
+    private val layer = Program(context, "layer.frag")
+    private val transition = Program(context, "transition.frag")
+    private val blur = Program(context, "blur.frag")
+    private val pool = TexPool()
+    private val pictures = HashMap<String, Picture>()
+    private val broken = HashSet<String>()
+    private var background: Pair<String, Tex>? = null
+
+    /** Live values while a finger moves a layer: clip id to x, y, scale and rotation changes. */
+    @Volatile var nudge: JSONObject? = null
+    var onProblem: (String) -> Unit = {}
+
+    /** Draws into the current window (or [into]) at [w] x [h]. */
+    fun draw(timeline: NativeTimeline, us: Long, w: Int, h: Int, into: Tex? = null) {
+        val frame = timeline.frameAt(us)
+        val layers = frame.getJSONArray("layers")
+        val used = HashSet<String>()
+        val canvas = pool.take(w, h)
+        val bg = frame.optJSONObject("canvas")?.optJSONObject("background")
+
+        val main = (0 until layers.length()).map { layers.getJSONObject(it) }.filter { it.getInt("trackIndex") == 0 }
+        val upper = (0 until layers.length()).map { layers.getJSONObject(it) }.filter { it.getInt("trackIndex") > 0 }
+        val seam = main.firstOrNull { it.has("transition") }?.getJSONObject("transition")
+        if (seam != null && main.size == 2) {
+            val a = pool.take(w, h); val b = pool.take(w, h)
+            scene(main[0], bg, a, used); scene(main[1], bg, b, used)
+            canvas.target()
+            glDisable(GL_BLEND)
+            transition.use().bind("a", 0, a.id).bind("b", 1, b.id)
+                .set("p", seam.getDouble("progress").toFloat()).set("aspect", w.toFloat() / h)
+                .set("type", TRANSITIONS.indexOf(seam.getString("type")).coerceAtLeast(0)).draw()
+            pool.give(a); pool.give(b)
+        } else scene(main.lastOrNull(), bg, canvas, used)
+        for (l in upper) place(l, canvas, used)
+
+        if (into != null) into.target() else { glBindFramebuffer(GL_FRAMEBUFFER, 0); glViewport(0, 0, w, h) }
+        // Blending over opaque black keeps the result opaque even where a layer was see-through.
+        glClearColor(0f, 0f, 0f, 1f); glClear(GL_COLOR_BUFFER_BIT)
+        glEnable(GL_BLEND); glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA)
+        layer.use().bind("image", 0, canvas.id).set("opacity", 1f).draw()
+        glDisable(GL_BLEND)
+        pool.give(canvas)
+        tidy(timeline, us, used, maxOf(w, h))
+    }
+
+    /** Background plus one main-track clip. */
+    private fun scene(l: JSONObject?, bg: JSONObject?, target: Tex, used: MutableSet<String>) {
+        target.target()
+        when (bg?.optString("type")) {
+            "blur" -> if (l != null) picture(l, maxOf(target.width, target.height), used)?.let { blurred(it, target) }
+            "image" -> bg.optString("source").takeIf { it.isNotEmpty() }?.let { src ->
+                if (background?.first != src) {
+                    background?.second?.release()
+                    background = try { src to Tex.of(StillPicture.load(context, Uri.parse(src), 2048)) } catch (e: Exception) { null }
+                }
+                background?.second?.let { target.target(); cover(it, target) }
+            }
+            "gradient" -> gradient(bg, target)
+            else -> {
+                val c = color(bg?.optString("color") ?: "#000000")
+                glClearColor(Color.red(c) / 255f, Color.green(c) / 255f, Color.blue(c) / 255f, 1f)
+                glClear(GL_COLOR_BUFFER_BIT)
+            }
+        }
+        if (l != null) place(l, target, used)
+    }
+
+    private fun gradient(bg: JSONObject, target: Tex) {
+        val a = color(bg.optString("from", "#202840")); val b = color(bg.optString("to", "#000000"))
+        // Two texels stretched over the canvas: the GPU blends between them.
+        val px = java.nio.ByteBuffer.allocateDirect(8)
+        for (c in listOf(b, a)) { px.put(Color.red(c).toByte()).put(Color.green(c).toByte()).put(Color.blue(c).toByte()).put(-1) }
+        px.position(0)
+        val t = Tex(1, 2, px)
+        target.target()
+        glDisable(GL_BLEND)
+        layer.use().bind("image", 0, t.id).set("opacity", 1f).draw()
+        t.release()
+    }
+
+    private fun cover(t: Tex, target: Tex) {
+        val s = maxOf(target.width.toFloat() / t.width, target.height.toFloat() / t.height)
+        glDisable(GL_BLEND)
+        layer.use().bind("image", 0, t.id).set("opacity", 1f)
+            .draw(matrix(target, 0f, 0f, t.width * s, t.height * s, 0f))
+    }
+
+    private fun blurred(t: Tex, target: Tex) {
+        val small = pool.take(maxOf(2, target.width / 8), maxOf(2, target.height / 8))
+        val other = pool.take(small.width, small.height)
+        small.target(); cover(t, small)
+        for ((from, to, dx, dy) in listOf(Pass(small, other, 1f, 0f), Pass(other, small, 0f, 1f))) {
+            to.target()
+            blur.use().bind("image", 0, from.id).set("radius", minOf(small.width, small.height) * .16f)
+                .set("step", dx / small.width, dy / small.height).draw()
+        }
+        target.target()
+        layer.use().bind("image", 0, small.id).set("opacity", .75f).draw()
+        glClearColor(0f, 0f, 0f, 1f)
+        pool.give(small); pool.give(other)
+    }
+    private data class Pass(val from: Tex, val to: Tex, val dx: Float, val dy: Float)
+
+    private fun place(l: JSONObject, canvas: Tex, used: MutableSet<String>) {
+        val t = picture(l, maxOf(canvas.width, canvas.height), used) ?: return
+        var x = l.getDouble("x").toFloat(); var y = l.getDouble("y").toFloat()
+        var turn = l.getDouble("rotation").toFloat(); var grow = 1f
+        nudge?.takeIf { it.optString("id") == l.getString("clipId") }?.let {
+            x += it.optDouble("x", 0.0).toFloat(); y += it.optDouble("y", 0.0).toFloat()
+            turn += it.optDouble("rotation", 0.0).toFloat(); grow = it.optDouble("scale", 1.0).toFloat()
+        }
+        canvas.target(clear = false)
+        glEnable(GL_BLEND)
+        glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA)
+        layer.use().bind("image", 0, t.id).set("opacity", l.getDouble("opacity").toFloat())
+            .draw(matrix(canvas, x, y, (l.getDouble("w") * canvas.width).toFloat() * grow, (l.getDouble("h") * canvas.height).toFloat() * grow, turn))
+        glDisable(GL_BLEND)
+    }
+
+    /** x and y are fractions of the canvas from its centre, y pointing down; sizes are pixels. */
+    private fun matrix(c: Tex, x: Float, y: Float, w: Float, h: Float, degrees: Float): FloatArray {
+        val m = FloatArray(16)
+        Matrix.setIdentityM(m, 0)
+        Matrix.scaleM(m, 0, 2f / c.width, 2f / c.height, 1f)
+        Matrix.translateM(m, 0, x * c.width, -y * c.height, 0f)
+        Matrix.rotateM(m, 0, -degrees, 0f, 0f, 1f)
+        Matrix.scaleM(m, 0, w, h, 1f)
+        return m
+    }
+
+    private fun picture(l: JSONObject, maxSide: Int, used: MutableSet<String>): Tex? {
+        val key = key(l) ?: return null
+        used.add(key)
+        return open(l, key, maxSide)?.let {
+            try { it.at(l.getLong("sourceTimeUs"), l.optBoolean("reversed")) } catch (e: Exception) { fail(key, l, e); null }
+        }
+    }
+
+    private fun key(l: JSONObject): String? = when (l.getString("type")) {
+        "image" -> "image ${l.getString("source")}"
+        "video" -> "video ${l.getString("clipId")} ${l.getString("source")}"
+        else -> null
+    }
+
+    private fun open(l: JSONObject, key: String, maxSide: Int): Picture? {
+        pictures[key]?.let { return it }
+        if (key in broken) return null
+        val uri = Uri.parse(l.getString("source"))
+        return try {
+            (if (l.getString("type") == "image") StillPicture(context, uri, maxSide) else VideoPicture(context, uri, video, maxSide))
+                .also { pictures[key] = it }
+        } catch (e: Exception) { fail(key, l, e); null }
+    }
+
+    private fun fail(key: String, l: JSONObject, e: Exception) {
+        Log.e("Cutvex", "cannot show ${l.getString("source")}", e)
+        pictures.remove(key)?.release()
+        broken.add(key)
+        onProblem(e.message ?: e.javaClass.simpleName)
+    }
+
+    /** Closes decoders that are no longer needed and opens the ones needed within a second. */
+    private fun tidy(timeline: NativeTimeline, us: Long, used: MutableSet<String>, maxSide: Int) {
+        val soon = timeline.frameAt(us + 1000000).getJSONArray("layers")
+        for (i in 0 until soon.length()) {
+            val l = soon.getJSONObject(i)
+            val k = key(l) ?: continue
+            used.add(k)
+            if (k !in pictures) { open(l, k, maxSide)?.let { try { it.at(l.getLong("sourceTimeUs"), l.optBoolean("reversed")) } catch (e: Exception) { fail(k, l, e) } }; break }
+        }
+        pictures.keys.filter { it !in used }.forEach { pictures.remove(it)!!.release() }
+    }
+
+    fun release() {
+        pictures.values.forEach { it.release() }
+        pictures.clear(); pool.release(); background?.second?.release(); background = null
+    }
+
+    private fun color(s: String) = try { Color.parseColor(s) } catch (_: Exception) { Color.BLACK }
+
+    private companion object {
+        val TRANSITIONS = listOf("dissolve", "fadeBlack", "fadeWhite", "slide", "push", "wipe", "whipPan", "zoom",
+            "spin", "shake", "glitch", "rgbSplit", "lightLeak", "blur")
+    }
+}

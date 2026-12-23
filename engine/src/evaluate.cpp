@@ -29,7 +29,7 @@ json evaluateFrame(const Project& p, Us t) {
 
       if (!tr.hidden && c.type != "audio") {
         json l{{"clipId", c.id}, {"trackIndex", ti}, {"type", c.type}, {"source", c.source},
-               {"sourceTimeUs", c.sourceTimeAt(local)}, {"blendMode", c.blendMode},
+               {"sourceTimeUs", c.sourceTimeAt(local)}, {"reversed", c.reversed && c.freezeAtUs < 0}, {"blendMode", c.blendMode},
                {"opacity", std::clamp(c.valueAt("opacity", local) * fade, 0., 1.)},
                {"x", c.valueAt("x", local)}, {"y", c.valueAt("y", local)},
                {"rotation", c.valueAt("rotation", local)}, {"adjustments", c.adjustments}};

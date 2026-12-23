@@ -10,10 +10,12 @@ import '../core/project.dart' as p;
 import '../core/thumbs.dart';
 
 /// Clips scroll under a fixed centre playhead. Neighbours touch, split only by a 2 px line.
+/// Layers lie below the main track. Holding a clip picks it up.
 class TimelineView extends StatefulWidget {
   final EditorController controller;
   final ThumbCache thumbs;
   final VoidCallback onAdd, onTouch;
+  final ValueChanged<p.Clip> onSeam;
   final ValueChanged<String> onError;
   const TimelineView(
       {super.key,
@@ -21,37 +23,45 @@ class TimelineView extends StatefulWidget {
       required this.thumbs,
       required this.onAdd,
       required this.onTouch,
+      required this.onSeam,
       required this.onError});
   @override
   State<TimelineView> createState() => _TimelineViewState();
 }
 
 class _TimelineViewState extends State<TimelineView> with SingleTickerProviderStateMixin {
-  static const _clipH = 58.0, _clipTop = 30.0, _rowH = 34.0, _handleW = 20.0;
+  static const _clipH = 58.0, _clipTop = 30.0, _rowH = 34.0, _rowGap = 7.0, _handleW = 20.0, _tile = 50.0;
 
   double _pps = 60; // pixels per second
-  double _startPps = 60, _dragPos = 0;
+  double _startPps = 60, _dragPos = 0, _down = 0;
   late final AnimationController _fling;
-
-  @override
-  void initState() {
-    super.initState();
-    _fling = AnimationController.unbounded(vsync: this)
-    ..addListener(() {
-      if (!_fling.isAnimating) return;
-      final v = _fling.value.round();
-      _c.seek(v);
-      if (v <= 0 || v >= _c.project.durationUs) _fling.stop();
-    });
-  }
 
   // A trim in progress: which edge moved and how far, before it is committed.
   String? _trimId;
   bool _trimLeft = false;
   double _trimPx = 0;
 
+  // A clip being held and moved.
+  p.Clip? _held;
+  Offset _heldAt = Offset.zero, _heldFrom = Offset.zero;
+  int _slot = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _fling = AnimationController.unbounded(vsync: this)
+      ..addListener(() {
+        if (!_fling.isAnimating) return;
+        final v = _fling.value.round();
+        _c.seek(v);
+        if (v <= 0 || v >= _c.project.durationUs) _fling.stop();
+      });
+  }
+
   EditorController get _c => widget.controller;
-  double _x(int us) => us / 1e6 * _pps;
+  double _x(num us) => us / 1e6 * _pps;
+  double _top(int track) => track == 0 ? _clipTop : _clipTop + _clipH + 12 + (track - 1) * (_rowH + _rowGap);
+  double _height(int track) => track == 0 ? _clipH : _rowH;
 
   @override
   void dispose() {
@@ -59,16 +69,22 @@ class _TimelineViewState extends State<TimelineView> with SingleTickerProviderSt
     super.dispose();
   }
 
+  // ----------------------------------------------------------------- trim
+
   int get _trimUs {
     final c = _c.selected;
     if (c == null || c.id != _trimId) return 0;
     const shortest = 100000;
     final us = (_trimPx / _pps * 1e6).round();
+    final before = (c.reversed ? c.sourceDurationUs - c.outUs : c.inUs) / c.speed;
+    final after = c.sourceDurationUs == 0 || c.frozen
+        ? 60000000.0
+        : (c.reversed ? c.inUs : c.sourceDurationUs - c.outUs) / c.speed;
     if (_trimLeft) {
-      return us.clamp(-c.inUs, math.max(0, c.durationUs - shortest)).toInt();
+      final room = c.onMain ? before : math.min<double>(before, c.startUs.toDouble());
+      return us.clamp(-room.floor(), math.max(0, c.durationUs - shortest)).toInt();
     }
-    final room = c.sourceDurationUs > 0 ? c.sourceDurationUs - c.outUs : 60000000;
-    return us.clamp(math.min(0, shortest - c.durationUs), room).toInt();
+    return us.clamp(math.min(0, shortest - c.durationUs), after.floor()).toInt();
   }
 
   void _commitTrim(p.Clip c) {
@@ -78,12 +94,91 @@ class _TimelineViewState extends State<TimelineView> with SingleTickerProviderSt
     if (error != null) widget.onError('That trim is not possible: $error');
   }
 
+  // ----------------------------------------------------------------- hold
+
+  p.Clip? _hit(Offset at, double origin) {
+    for (final c in _c.project.all) {
+      final l = origin + _x(c.startUs), t = _top(c.trackIndex) - _down;
+      if (at.dx >= l && at.dx <= l + _x(c.durationUs) && at.dy >= t && at.dy <= t + _height(c.trackIndex)) return c;
+    }
+    return null;
+  }
+
+  void _hold(LongPressStartDetails d, double centre) {
+    final c = _hit(d.localPosition, centre - _x(_c.playhead.value));
+    if (c == null || c.onMain && _c.project.clips.length < 2) return;
+    widget.onTouch();
+    _fling.stop();
+    HapticFeedback.mediumImpact();
+    if (_c.playing) _c.pause();
+    setState(() {
+      _held = c;
+      _heldAt = _heldFrom = d.localPosition;
+      _slot = c.onMain ? _c.project.clips.indexWhere((x) => x.id == c.id) : 0;
+    });
+  }
+
+  void _moveHeld(Offset to, double width) {
+    final c = _held;
+    if (c == null) return;
+    setState(() {
+      _heldAt = to;
+      if (c.onMain) {
+        final n = _c.project.clips.length;
+        final slot = ((to.dx - _tilesLeft(width)) / _tile).floor().clamp(0, n - 1);
+        if (slot != _slot) HapticFeedback.selectionClick();
+        _slot = slot;
+      }
+    });
+  }
+
+  double _tilesLeft(double width) {
+    final total = _c.project.clips.length * _tile;
+    // Long projects scroll with the finger so every slot can be reached.
+    if (total <= width) return (width - total) / 2;
+    return -(total - width) * ((_heldAt.dx - 40) / (width - 80)).clamp(0.0, 1.0);
+  }
+
+  int get _heldStart {
+    final c = _held!;
+    final raw = c.startUs + ((_heldAt.dx - _heldFrom.dx) / _pps * 1e6).round();
+    final edges = <int>[0, _c.playhead.value, for (final m in _c.project.clips) ...[m.startUs, m.endUs]];
+    for (final e in edges) {
+      if (_x(raw - e).abs() < 8) return e;
+      if (_x(raw + c.durationUs - e).abs() < 8) return math.max(0, e - c.durationUs);
+    }
+    return math.max(0, raw);
+  }
+
+  void _drop() {
+    final c = _held;
+    if (c == null) return;
+    final start = _heldStart, slot = _slot;
+    setState(() => _held = null);
+    String? error;
+    if (c.onMain) {
+      if (_c.project.clips[slot].id != c.id) error = _c.edit('moveClip', {'clipId': c.id, 'index': slot});
+    } else if ((start - c.startUs).abs() > 1000) {
+      error = _c.moveTo(c, start);
+    }
+    if (error != null) widget.onError('It cannot go there: $error');
+  }
+
+  // ---------------------------------------------------------------- build
+
   @override
   Widget build(BuildContext context) => LayoutBuilder(builder: (context, box) {
         final width = box.maxWidth, centre = width / 2;
+        final rows = _c.project.layers.length + 2;
+        final maxDown = math.max(0.0, _top(rows) - box.maxHeight);
+        _down = math.min(_down, maxDown);
         return GestureDetector(
           behavior: HitTestBehavior.opaque,
           onTap: () => _c.select(null),
+          onLongPressStart: (d) => _hold(d, centre),
+          onLongPressMoveUpdate: (d) => _moveHeld(d.localPosition, width),
+          onLongPressEnd: (_) => _drop(),
+          onLongPressCancel: () => setState(() => _held = null),
           onScaleStart: (d) {
             widget.onTouch();
             _fling.stop();
@@ -95,8 +190,12 @@ class _TimelineViewState extends State<TimelineView> with SingleTickerProviderSt
               setState(() => _pps = (_startPps * d.scale).clamp(8.0, 400.0));
               return;
             }
-            _dragPos = (_dragPos - d.focalPointDelta.dx / _pps * 1e6)
-                .clamp(0, _c.project.durationUs.toDouble());
+            final move = d.focalPointDelta;
+            if (move.dy.abs() > move.dx.abs() && maxDown > 0) {
+              setState(() => _down = (_down - move.dy).clamp(0.0, maxDown));
+              return;
+            }
+            _dragPos = (_dragPos - move.dx / _pps * 1e6).clamp(0, _c.project.durationUs.toDouble());
             _c.seek(_dragPos.round());
           },
           onScaleEnd: (d) {
@@ -115,37 +214,47 @@ class _TimelineViewState extends State<TimelineView> with SingleTickerProviderSt
               animation: Listenable.merge([_c.playhead, widget.thumbs]),
               builder: (context, _) {
                 final origin = centre - _x(_c.playhead.value);
+                final sorting = _held?.onMain ?? false;
                 return Stack(clipBehavior: Clip.hardEdge, children: [
-                  Positioned.fill(
-                      child: CustomPaint(painter: _Ruler(origin: origin, pps: _pps, color: Look.black.dim))),
-                  ..._clips(origin, width),
-                  _row('Add audio', Icons.music_note_rounded, _clipTop + _clipH + 14, origin, width),
-                  _row('Add text', Icons.title_rounded, _clipTop + _clipH + 14 + _rowH + 8, origin, width),
                   Positioned(
-                    left: centre - 1,
-                    top: 18,
-                    bottom: 8,
-                    width: 2,
-                    child: const IgnorePointer(child: ColoredBox(color: Colors.white)),
+                    left: 0,
+                    right: 0,
+                    top: -_down,
+                    height: math.max(box.maxHeight + _down, _top(rows)),
+                    child: Stack(clipBehavior: Clip.none, children: [
+                      Positioned.fill(
+                          child: CustomPaint(painter: _Ruler(origin: origin, pps: _pps, color: Look.black.dim))),
+                      if (sorting) ..._sortTiles(width) else ..._clips(origin, width),
+                      if (!sorting) ..._extra(origin, width),
+                    ]),
                   ),
-                  Positioned(
-                    right: 10,
-                    top: _clipTop + (_clipH - 44) / 2,
-                    child: Semantics(
-                      button: true,
-                      label: 'Add clip',
-                      child: Material(
-                        color: Colors.white,
-                        borderRadius: BorderRadius.circular(12),
-                        child: InkWell(
-                          onTap: widget.onAdd,
+                  if (!sorting)
+                    Positioned(
+                      left: centre - 1,
+                      top: 18,
+                      bottom: 8,
+                      width: 2,
+                      child: const IgnorePointer(child: ColoredBox(color: Colors.white)),
+                    ),
+                  if (!sorting)
+                    Positioned(
+                      right: 10,
+                      top: _clipTop + (_clipH - 44) / 2 - _down,
+                      child: Semantics(
+                        button: true,
+                        label: 'Add clip',
+                        child: Material(
+                          color: Colors.white,
                           borderRadius: BorderRadius.circular(12),
-                          child: const SizedBox.square(
-                              dimension: 44, child: Icon(Icons.add_rounded, color: Colors.black)),
+                          child: InkWell(
+                            onTap: widget.onAdd,
+                            borderRadius: BorderRadius.circular(12),
+                            child: const SizedBox.square(
+                                dimension: 44, child: Icon(Icons.add_rounded, color: Colors.black)),
+                          ),
                         ),
                       ),
                     ),
-                  ),
                 ]);
               },
             ),
@@ -153,93 +262,176 @@ class _TimelineViewState extends State<TimelineView> with SingleTickerProviderSt
         );
       });
 
-  List<Widget> _clips(double origin, double width) {
-    final out = <Widget>[];
-    final clips = _c.project.clips;
-    // While the left edge is dragged, the right edge and everything after it stay in place.
-    var shift = _trimId != null && _trimLeft ? _x(_trimUs) : 0.0;
-    for (var i = 0; i < clips.length; i++) {
-      final c = clips[i];
-      final trimming = c.id == _trimId;
-      final change = trimming ? (_trimLeft ? -_trimUs : _trimUs) : 0;
-      final left = origin + _x(c.startUs) + shift;
-      final w = _x(c.durationUs + change);
-      shift += _x(change);
-      if (left + w >= -_handleW && left <= width + _handleW) {
-        out.add(Positioned(
-          left: left,
-          top: _clipTop,
-          width: w,
+  /// While a main clip is held, every clip shrinks to a tile so any place is close.
+  List<Widget> _sortTiles(double width) {
+    final order = [..._c.project.clips]..removeWhere((c) => c.id == _held!.id);
+    order.insert(_slot, _held!);
+    final left = _tilesLeft(width);
+    return [
+      for (final (i, c) in order.indexed)
+        AnimatedPositioned(
+          key: ValueKey('sort-${c.id}'),
+          duration: const Duration(milliseconds: 140),
+          left: left + i * _tile,
+          top: c.id == _held!.id ? _clipTop - 6 : _clipTop,
+          width: _tile - 2,
           height: _clipH,
-          child: Semantics(
-            label: 'Clip ${i + 1}, ${p.clock(c.durationUs + change, tenths: true)}',
-            button: true,
-            selected: c.id == _c.selectedId,
-            child: GestureDetector(
-              onTap: () {
-                widget.onTouch();
-                _c.select(c.id == _c.selectedId ? null : c.id);
-              },
-              child: _strip(c, left, w, width, trimming && _trimLeft ? _trimUs : 0),
-            ),
+          child: Container(
+            foregroundDecoration: c.id == _held!.id
+                ? BoxDecoration(border: Border.all(color: Colors.white, width: 3))
+                : null,
+            child: _tileOf(c, c.sourceSecond(0).floor()),
           ),
-        ));
-        if (i > 0) {
-          out.add(Positioned(
-            left: left - 1,
-            top: _clipTop,
-            width: 2,
-            height: _clipH,
-            child: const IgnorePointer(child: ColoredBox(color: Colors.white)),
+        ),
+      Positioned(
+        left: 0,
+        right: 0,
+        top: _clipTop + _clipH + 14,
+        child: const Text('Drag to a new place, then let go', textAlign: TextAlign.center),
+      ),
+    ];
+  }
+
+  List<Widget> _clips(double origin, double width) {
+    final under = <Widget>[], seams = <Widget>[], over = <Widget>[];
+    for (final layer in _c.project.layers) {
+      final main = layer.index == 0;
+      // While the left edge of a main clip is dragged, what follows stays in place.
+      final trimmed = _c.selected;
+      final inThis = trimmed != null && trimmed.id == _trimId && trimmed.trackIndex == layer.index;
+      var shift = main && inThis && _trimLeft ? _x(_trimUs) : 0.0;
+      for (final (i, c) in layer.clips.indexed) {
+        final trimming = c.id == _trimId;
+        final change = trimming ? (_trimLeft ? -_trimUs : _trimUs) : 0;
+        var left = origin + _x(c.startUs) + shift;
+        if (!main && trimming && _trimLeft) left += _x(_trimUs);
+        if (c.id == _held?.id) left = origin + _x(_heldStart);
+        final w = _x(c.durationUs + change);
+        if (main) shift += _x(change);
+        final top = _top(layer.index), h = _height(layer.index);
+        if (left + w >= -_handleW && left <= width + _handleW) {
+          under.add(Positioned(
+            left: left,
+            top: top,
+            width: w,
+            height: h,
+            child: Semantics(
+              label: main
+                  ? 'Clip ${i + 1}, ${p.clock(c.durationUs + change, tenths: true)}'
+                  : 'Layer ${layer.index} clip ${i + 1}, ${p.clock(c.durationUs + change, tenths: true)}',
+              button: true,
+              selected: c.id == _c.selectedId,
+              child: GestureDetector(
+                onTap: () {
+                  widget.onTouch();
+                  _c.select(c.id == _c.selectedId ? null : c.id);
+                },
+                child: Opacity(
+                  opacity: c.id == _held?.id ? .75 : 1,
+                  child: _strip(c, left, w, h, width, trimming && _trimLeft ? _trimUs : 0),
+                ),
+              ),
+            ),
           ));
         }
-      }
-      if (c.id == _c.selectedId) {
-        out.addAll(_selection(c, left, w, c.durationUs + change));
+        if (main && i + 1 < layer.clips.length && _trimId == null) {
+          seams.addAll(_seam(c, i, origin + _x(c.seamUs)));
+        }
+        if (c.id == _c.selectedId && _held == null) {
+          over.addAll(_selection(c, left, w, top, h, c.durationUs + change));
+        }
       }
     }
-    // The frame of the selected clip must lie above its neighbours.
-    return [...out.where((x) => x.key == null), ...out.where((x) => x.key != null)];
+    return [...under, ...seams, ...over];
   }
 
-  Widget _strip(p.Clip c, double left, double w, double view, int skippedUs) {
-    const tile = _clipH;
-    // Seconds of source per tile, rounded up so that zooming reuses pictures.
-    final perTile = tile / _pps;
-    final step = [1, 2, 5, 10, 30, 60, 300].firstWhere((s) => s >= perTile, orElse: () => 600);
-    final first = math.max(0, (-left / tile).floor()), last = math.min((w / tile).ceil(), ((view - left) / tile).ceil());
-    return ClipRect(
-      child: ColoredBox(
-        color: const Color(0xFF23252F),
-        child: Stack(children: [
-          for (var i = first; i < last; i++)
-            Positioned(
-              left: i * tile,
-              top: 0,
-              width: tile,
-              height: _clipH,
-              child: _tile(c, c.isImage ? 0 : ((c.inUs + skippedUs) / 1e6 + i * perTile) ~/ step * step),
+  /// The 2 px line between two clips with its invisible 36 px touch area.
+  List<Widget> _seam(p.Clip c, int i, double x) => [
+        Positioned(
+          left: x - 1,
+          top: _clipTop,
+          width: 2,
+          height: _clipH,
+          child: const IgnorePointer(child: ColoredBox(color: Colors.white)),
+        ),
+        Positioned(
+          left: x - 18,
+          top: _clipTop,
+          width: 36,
+          height: _clipH,
+          child: Semantics(
+            button: true,
+            label: c.transition == null ? 'Seam ${i + 1}' : 'Seam ${i + 1}, ${c.transition}',
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: () {
+                widget.onTouch();
+                _fling.stop();
+                widget.onSeam(c);
+              },
+              child: c.transition == null
+                  ? null
+                  : Center(
+                      child: Container(
+                        width: 24,
+                        height: 24,
+                        decoration: BoxDecoration(
+                          gradient: kBrand,
+                          borderRadius: BorderRadius.circular(7),
+                          border: Border.all(color: Colors.white, width: 1.5),
+                        ),
+                        child: const Icon(Icons.compare_rounded, size: 14, color: Colors.white),
+                      ),
+                    ),
             ),
-        ]),
-      ),
-    );
+          ),
+        ),
+      ];
+
+  Widget _strip(p.Clip c, double left, double w, double h, double view, int skippedUs) {
+    if (c.isImage || c.isVideo) {
+      // Seconds of source per tile, rounded so that zooming reuses pictures.
+      final perTile = h / _pps * c.speed;
+      final step = [1, 2, 5, 10, 30, 60, 300].firstWhere((s) => s >= perTile, orElse: () => 600);
+      final first = math.max(0, (-left / h).floor()), last = math.min((w / h).ceil(), ((view - left) / h).ceil());
+      return ClipRRect(
+        borderRadius: BorderRadius.circular(c.onMain ? 0 : 6),
+        child: ColoredBox(
+          color: const Color(0xFF23252F),
+          child: Stack(children: [
+            for (var i = first; i < last; i++)
+              Positioned(
+                left: i * h,
+                top: 0,
+                width: h,
+                height: h,
+                child: _tileOf(c, c.sourceSecond(skippedUs + (i * h / _pps * 1e6).round()) ~/ step * step),
+              ),
+            if (c.reversed)
+              const Positioned(left: 4, bottom: 3, child: Icon(Icons.fast_rewind_rounded, size: 15)),
+            if (c.frozen) const Positioned(left: 4, bottom: 3, child: Icon(Icons.ac_unit_rounded, size: 14)),
+          ]),
+        ),
+      );
+    }
+    return Container(color: const Color(0xFF23252F));
   }
 
-  Widget _tile(p.Clip c, int second) {
-    final f = widget.thumbs.get(c.source, second);
+  Widget _tileOf(p.Clip c, int second) {
+    final f = widget.thumbs.get(c.source, c.isImage ? 0 : second);
     return f == null
-        ? const SizedBox.shrink()
+        ? const ColoredBox(color: Color(0xFF23252F))
         : Image.file(f, fit: BoxFit.cover, cacheHeight: 120, gaplessPlayback: true,
             errorBuilder: (_, __, ___) => const SizedBox.shrink());
   }
 
-  List<Widget> _selection(p.Clip c, double left, double w, int durationUs) {
+  List<Widget> _selection(p.Clip c, double left, double w, double top, double h, int durationUs) {
     Widget handle(bool isLeft) => Positioned(
           key: ValueKey('trim-${isLeft ? 'start' : 'end'}'),
           left: isLeft ? left - _handleW : left + w,
-          top: _clipTop - 3,
+          top: top - 3,
           width: _handleW,
-          height: _clipH + 6,
+          height: h + 6,
           child: Semantics(
             label: isLeft ? 'Trim start' : 'Trim end',
             child: GestureDetector(
@@ -274,9 +466,9 @@ class _TimelineViewState extends State<TimelineView> with SingleTickerProviderSt
       Positioned(
         key: const ValueKey('selection'),
         left: left,
-        top: _clipTop - 3,
+        top: top - 3,
         width: w,
-        height: _clipH + 6,
+        height: h + 6,
         child: IgnorePointer(
           child: Container(
             alignment: Alignment.bottomLeft,
@@ -285,7 +477,7 @@ class _TimelineViewState extends State<TimelineView> with SingleTickerProviderSt
             child: w < 48
                 ? null
                 : Container(
-                    margin: const EdgeInsets.all(4),
+                    margin: const EdgeInsets.all(3),
                     padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
                     color: Colors.black87,
                     child: Text(p.clock(durationUs, tenths: true), style: const TextStyle(fontSize: 11)),
@@ -295,6 +487,14 @@ class _TimelineViewState extends State<TimelineView> with SingleTickerProviderSt
       ),
       handle(true),
       handle(false),
+    ];
+  }
+
+  List<Widget> _extra(double origin, double width) {
+    final n = _c.project.layers.length;
+    return [
+      _row('Add audio', Icons.music_note_rounded, _top(n), origin, width),
+      _row('Add text', Icons.title_rounded, _top(n + 1), origin, width),
     ];
   }
 

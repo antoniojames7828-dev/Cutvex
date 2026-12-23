@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 import 'dart:math' as math;
 
@@ -58,7 +59,7 @@ class _ExportScreenState extends State<ExportScreen> {
     try {
       // Written to a temporary file first; only a finished video reaches the gallery.
       await _channel.invokeMethod('start', {
-        'clips': _c.playerClips(),
+        'json': jsonEncode(_c.project.json), 'codec': 'h264',
         'width': plan['width'], 'height': plan['height'], 'fps': _fps,
         'bitrate': ((plan['videoKbps'] as num) * 1000).round(),
         'path': '${_c.app.cache.path}/export/Cutvex_${DateTime.now().millisecondsSinceEpoch}.mp4',
@@ -209,7 +210,7 @@ class _ExportScreenState extends State<ExportScreen> {
               _choice('$f fps', _fps == f, () => setState(() => _fps = f)),
           ]),
           const SizedBox(height: 8),
-          Text('Videos recorded at a lower frame rate keep their own rate.',
+          Text('A higher frame rate does not add new frames to slower videos.',
               style: TextStyle(fontSize: 12, color: Look.black.dim)),
           const SizedBox(height: 16),
           _main('Export  ·  about ${p.fileSize(plan['estimatedBytes'] as int)}', _start),

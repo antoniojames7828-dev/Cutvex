@@ -117,7 +117,7 @@ void main() {
     await settle(t);
     expect(exports.single['width'], 1080);
     expect(exports.single['height'], 1920);
-    expect((exports.single['clips'] as List).length, 3);
+    expect(((jsonDecode(exports.single['json'] as String) as Map)['tracks'] as List).first['clips'], hasLength(3));
     expect(find.text('0%'), findsOneWidget);
     await t.tap(find.text('Cancel export'));
     await settle(t);
@@ -141,6 +141,84 @@ void main() {
     await settle(t);
     expect(find.bySemanticsLabel(RegExp('^Clip ')), findsNWidgets(3));
     expect(find.textContaining('${clock(p.playheadUs)} / ', findRichText: true), findsOneWidget);
+    await close(t);
+  });
+
+  Future<void> start(WidgetTester t) async {
+    await launch(t);
+    await t.tap(find.text('New Video'));
+    await settle(t);
+  }
+
+  Future<void> tool(WidgetTester t, String name) async {
+    await t.scrollUntilVisible(find.text(name), 60,
+        scrollable: find.descendant(of: find.byKey(const ValueKey('toolbar')), matching: find.byType(Scrollable)));
+    await settle(t);
+    await t.tap(find.text(name));
+    await settle(t);
+  }
+
+  testWidgets('transition drawer: choose, change, apply to all, one undo step', (t) async {
+    gallery = ['content://a.mp4', 'content://b.jpg', 'content://c.mp4'];
+    await start(t);
+    await t.timedDragFrom(const Offset(60, 760), const Offset(200, 0), const Duration(seconds: 2));
+    await settle(t);
+    await t.tap(find.bySemanticsLabel('Seam 2'));
+    await settle(t);
+    await t.tap(find.text('Fade black'));
+    await settle(t);
+    await t.tap(find.text('Glitch').first);
+    await settle(t);
+    await t.tap(find.text('RGB split'));
+    await settle(t);
+    expect(saved().clips[1].transition, 'rgbSplit');
+    expect(saved().clips[2].startUs, saved().clips[1].endUs - 500000);
+    await t.tap(find.text('Apply to all'));
+    await settle(t);
+    expect(saved().clips[0].transition, 'rgbSplit');
+    await t.tap(find.bySemanticsLabel('Done'));
+    await settle(t);
+    await t.tap(find.byTooltip('Undo'));
+    await settle(t);
+    expect(saved().clips.every((c) => c.transition == null), isTrue);
+    await close(t);
+  });
+
+  testWidgets('layers, duplicate, reverse, freeze, delete and reorder', (t) async {
+    await start(t);
+    gallery = ['content://o.jpg'];
+    await tool(t, 'Overlay');
+    await tool(t, 'Overlay'); // no room at the same time: a second layer
+    expect(saved().layers, hasLength(3));
+    final o = saved().layers[1].clips.single;
+    expect(o.prop('scale'), .5);
+    expect(o.aspect, closeTo(1080 / 1920, .001)); // its own shape
+    expect(saved().durationUs, 7000000);
+
+    await t.timedDrag(find.byType(Texture), const Offset(40, 0), const Duration(milliseconds: 400));
+    await settle(t);
+    expect(saved().layers[2].clips.single.prop('x'), greaterThan(.05));
+
+    await tool(t, 'Delete');
+    expect(saved().layers, hasLength(2));
+    await t.tapAt(const Offset(30, 745)); // empty timeline: nothing selected
+    await settle(t);
+    await tool(t, 'Duplicate');
+    expect(saved().clips, hasLength(3));
+    await tool(t, 'Freeze');
+    expect(saved().clips.where((c) => c.frozen), hasLength(1));
+
+    // Hold the last clip and drop it at the front.
+    final before = saved().clips.map((c) => c.id).toList();
+    final last = find.bySemanticsLabel(RegExp('^Clip ${before.length},'));
+    final g = await t.startGesture(t.getRect(last).center);
+    await t.pump(const Duration(milliseconds: 700));
+    expect(find.textContaining('Drag to a new place'), findsOneWidget);
+    await g.moveTo(const Offset(5, 620));
+    await t.pump(const Duration(milliseconds: 200));
+    await g.up();
+    await settle(t);
+    expect(saved().clips.first.id, before.last);
     await close(t);
   });
 
