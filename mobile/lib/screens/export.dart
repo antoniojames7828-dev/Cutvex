@@ -76,7 +76,7 @@ class _ExportScreenState extends State<ExportScreen> {
   Future<void> _start() async {
     final plan = _plan;
     if (_format == 'gif' && _c.project.durationUs > 30000000) {
-      toast(context, 'A GIF can be at most 30 seconds long. Shorten the video first.');
+      toast(context, 'A GIF can be at most 30 seconds long. Shorten the video first.', above: 92);
       return;
     }
     setState(() {
@@ -154,7 +154,7 @@ class _ExportScreenState extends State<ExportScreen> {
   Widget build(BuildContext context) => PopScope(
         canPop: _stage != _Stage.working,
         onPopInvokedWithResult: (popped, _) {
-          if (!popped) toast(context, 'Tap Cancel export to stop first.');
+          if (!popped) toast(context, 'Tap Cancel export to stop first.', above: 92);
         },
         child: Scaffold(
           backgroundColor: Colors.black,
@@ -251,7 +251,7 @@ class _ExportScreenState extends State<ExportScreen> {
               for (final r in const ['720p', '750p', '1080p', '2K', '4K'])
                 _choice(r, _resolution == r, _supported(r)
                     ? () => setState(() => _resolution = r)
-                    : () => toast(context, 'This phone cannot make $r videos.'), !_supported(r)),
+                    : () => toast(context, 'This phone cannot make $r videos.', above: 92), !_supported(r)),
             ]),
             const SizedBox(height: 12),
             _label('Frame rate and format'),
@@ -261,7 +261,7 @@ class _ExportScreenState extends State<ExportScreen> {
               _choice('H.264', !_hevc, () => setState(() => _hevc = false)),
               _choice('HEVC', _hevc, _c.app.hevc
                   ? () => setState(() => _hevc = true)
-                  : () => toast(context, 'This phone cannot make HEVC videos.'), !_c.app.hevc),
+                  : () => toast(context, 'This phone cannot make HEVC videos.', above: 92), !_c.app.hevc),
             ]),
             Row(children: [
               const Text('Bitrate'),
