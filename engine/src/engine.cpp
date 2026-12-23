@@ -393,6 +393,37 @@ json exportPlan(Ctx& c) {
           {"frames", std::llround(sec * fps)}, {"estimatedBytes", std::llround((kbps + 192) * 1000 / 8 * sec)}};
 }
 
+json extractAudio(Ctx& c) {
+  auto& p = c.p;
+  auto r = clipArg(c);
+  if (r.clip.type != "video" || !r.clip.hasAudio || r.clip.freezeAtUs >= 0) fail("BAD_PARAM", "this clip has no sound to take out");
+  Clip k = r.clip;
+  k.id = newId(p); k.type = "audio"; k.width = k.height = 0; k.transition = {}; k.muted = false;
+  k.adjustments.clear(); k.filter.clear(); k.style = json::object(); k.blendMode = "normal";
+  for (auto it = k.keyframes.begin(); it != k.keyframes.end();) it = it->first == "volume" ? std::next(it) : k.keyframes.erase(it);
+  r.clip.muted = true;
+  size_t ti = 1;
+  while (ti < p.tracks.size() && !(p.tracks[ti].kind == "audio" && isFree(p.tracks[ti], k.startUs, k.endUs()))) ++ti;
+  if (ti == p.tracks.size()) p.tracks.push_back({"audio", false, false, {}});
+  p.tracks[ti].clips.push_back(k);
+  return placed(p, k.id);
+}
+
+json setSound(Ctx& c) {
+  auto r = clipArg(c);
+  if (!r.clip.hasAudio) fail("BAD_PARAM", "this clip has no sound");
+  auto& s = r.clip.sound;
+  if (c.a.contains("eq")) {
+    auto& e = c.a["eq"];
+    if (e.size() != 5) fail("BAD_PARAM", "eq needs 5 values");
+    for (auto& v : e) if (!v.is_number() || std::fabs(v.get<double>()) > 15) fail("BAD_PARAM", "eq values are -15 to 15 dB");
+    s["eq"] = e;
+  }
+  if (c.a.contains("voice")) s["voice"] = c.a["voice"];
+  if (c.a.contains("duck")) s["duck"] = c.a["duck"];
+  return {{"sound", s}};
+}
+
 const std::vector<Command>& commands() {
   const Param id{"clipId", "string", "Id of the clip", true};
   const Param time{"timeSec", "number", "Timeline time in seconds. Default: the playhead", false, 0, kMaxSeconds};
@@ -446,6 +477,16 @@ const std::vector<Command>& commands() {
      {id, {"name", "string", "Which adjustment", true, 0, 0, kAdjust}, {"value", "number", "-1 to 1", true, -1, 1}}, [](Ctx& c) -> json {
        auto r = clipArg(c); const std::string n = c.a["name"]; const double v = c.a["value"];
        if (v == 0) r.clip.adjustments.erase(n); else r.clip.adjustments[n] = v; return json::object(); }},
+    {"extractAudio", "Put a video's sound on its own audio track and mute the video.", Kind::Edit, {id}, extractAudio},
+    {"setSound", "Change how a clip sounds.", Kind::Edit,
+     {id, {"eq", "array", "5 gains in dB for 60, 230, 910, 3600 and 14000 Hz"},
+      {"voice", "string", "Voice effect", false, 0, 0, {"none", "deep", "chipmunk", "robot", "echo", "hall", "phone", "radio", "monster"}},
+      {"duck", "boolean", "Lower this clip while speech from other clips is heard"}}, setSound},
+    {"setMarkers", "Store beat markers of a clip, for snapping cuts to the music.", Kind::Edit,
+     {id, {"timesSec", "array", "Times in SOURCE file seconds", true}}, [](Ctx& c) -> json {
+       auto r = clipArg(c); std::vector<Us> m;
+       for (auto& t : c.a["timesSec"]) { if (!t.is_number() || t.get<double>() < 0 || t.get<double>() > kMaxSeconds) fail("BAD_PARAM", "bad time"); m.push_back(toUs(t)); }
+       std::sort(m.begin(), m.end()); r.clip.markers = m; return {{"count", m.size()}}; }},
     {"setKeyframe", "Add or replace a keyframe.", Kind::Edit,
      {id, {"property", "string", "What to animate", true, 0, 0, kProps}, {"value", "number", "Value at this time", true},
       {"clipTimeSec", "number", "Seconds from the clip start. Default: the playhead", false, 0, kMaxSeconds},
@@ -638,6 +679,7 @@ json CutvexEngine::toolSchema() {
       json s{{"type", p.type}, {"description", p.desc}};
       if (!p.options.empty()) s["enum"] = p.options;
       else if (p.max < 1e9) { s["minimum"] = p.min; s["maximum"] = p.max; }
+      if (p.name == "eq" || p.name == "timesSec") s["items"] = {{"type", "number"}};
       if (p.name == "ranges") s["items"] = {{"type", "object"}, {"required", {"startSec", "endSec"}},
           {"properties", {{"startSec", {{"type", "number"}}}, {"endSec", {{"type", "number"}}}}}};
       props[p.name] = s;

@@ -117,6 +117,24 @@ static void overlaysAndCuts() {
   ok(e, "setCanvas", {{"ratio", "2.35:1"}});
   CHECK(ok(e, "getExportPlan")["width"].get<int>() % 2 == 0);
 }
+static void sound() {
+  CutvexEngine e;
+  auto a = video(e, 4);
+  auto x = ok(e, "extractAudio", {{"clipId", a}});
+  CHECK(clip(e, a).muted && clip(e, x["clipId"]).type == "audio" && clip(e, x["clipId"]).durationUs() == 4000000);
+  CHECK(ok(e, "getFrame", {{"timeSec", 1}})["audio"].size() == 1);
+  ok(e, "setSound", {{"clipId", x["clipId"]}, {"eq", {3, 0, 0, 0, -3}}, {"voice", "robot"}, {"duck", true}});
+  CHECK(ok(e, "getFrame", {{"timeSec", 1}})["audio"][0]["sound"]["voice"] == "robot");
+  CHECK(err(e, "setSound", {{"clipId", x["clipId"]}, {"eq", {1, 2}}}) == "BAD_PARAM");
+  ok(e, "setClipProperties", {{"clipId", x["clipId"]}, {"fadeInSec", 2}});
+  double half = ok(e, "getFrame", {{"timeSec", 1}})["audio"][0]["gain"];
+  CHECK(near(half, 1 / 11.));                               // halfway a logarithmic fade is about -21 dB
+  ok(e, "setMarkers", {{"clipId", x["clipId"]}, {"timesSec", {1.5, .5}}});
+  CHECK(clip(e, x["clipId"]).markers == (std::vector<Us>{500000, 1500000}));
+  ok(e, "addClip", {{"type", "sticker"}, {"source", "emoji:\xF0\x9F\x98\x80"}, {"width", 512}, {"height", 512}, {"startSec", 0}, {"style", {{"loop", "pulse"}}}});
+  auto f = ok(e, "getFrame", {{"timeSec", 1}});
+  CHECK(f["layers"][1]["style"]["loop"] == "pulse" && f["layers"][1]["localUs"] == 1000000);
+}
 static void agent() {
   CutvexEngine e;
   json q = json::parse(R"({"commands":[
@@ -210,7 +228,7 @@ static void timing(const fs::path& dir) {
 }
 int main(int argc, char** argv) {
   char t[] = "/tmp/cutvexXXXXXX"; fs::path dir = mkdtemp(t);
-  timeline(); speedReverseKeyframes(); transitions(); overlaysAndCuts(); agent(); persistence(dir);
+  timeline(); speedReverseKeyframes(); transitions(); overlaysAndCuts(); sound(); agent(); persistence(dir);
   random(argc > 1 ? unsigned(std::atoi(argv[1])) : 200); timing(dir);
   fs::remove_all(dir);
   std::printf("%d checks, %d failures\n", checks, failures);

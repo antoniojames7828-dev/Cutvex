@@ -3,6 +3,9 @@
 #include "cutvex/engine.hpp"
 
 namespace cutvex {
+// Ears hear loudness in steps of ratio, so an even-sounding fade follows a logarithmic curve.
+static double loud(double fade) { return (std::pow(100., fade) - 1) / 99; }
+
 json evaluateFrame(const Project& p, Us t) {
   json layers = json::array(), audio = json::array();
   const double canvas = ratioValue(p.ratio);
@@ -41,14 +44,17 @@ json evaluateFrame(const Project& p, Us t) {
           l["h"] = (r >= canvas ? canvas / r : 1.0) * scale;
         } else l["scale"] = scale;
         if (!c.filter.empty()) l["filter"] = {{"id", c.filter}, {"intensity", c.filterIntensity}};
-        if (c.type == "text") { l["text"] = c.text; l["style"] = c.style; }
+        if (c.type == "text") l["text"] = c.text;
+        if (!c.style.empty()) l["style"] = c.style;
+        l["localUs"] = local; l["durationUs"] = c.durationUs();
         if (!seam.is_null()) l["transition"] = seam;
         layers.push_back(l);
       }
       if (c.hasAudio && !c.muted && !tr.muted && c.freezeAtUs < 0)
         audio.push_back({{"clipId", c.id}, {"source", c.source}, {"sourceTimeUs", c.sourceTimeAt(local)},
                          {"speed", c.speed}, {"reversed", c.reversed},
-                         {"gain", std::max(0., c.valueAt("volume", local) * fade * xfade)}});
+                         {"sound", c.sound},
+                         {"gain", std::max(0., c.valueAt("volume", local) * loud(fade) * xfade)}});
     }
   }
   return {{"timeUs", t}, {"canvas", {{"ratio", canvas}, {"background", p.background}}},

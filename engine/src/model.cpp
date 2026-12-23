@@ -154,7 +154,8 @@ json clipToJson(const Clip& c) {
          {"muted", c.muted}, {"props", c.props}, {"keyframes", kf},
          {"adjustments", c.adjustments}, {"filter", c.filter},
          {"filterIntensity", c.filterIntensity}, {"blendMode", c.blendMode},
-         {"fadeInUs", c.fadeInUs}, {"fadeOutUs", c.fadeOutUs}, {"style", c.style}};
+         {"fadeInUs", c.fadeInUs}, {"fadeOutUs", c.fadeOutUs}, {"style", c.style}, {"sound", c.sound},
+         {"markers", c.markers}};
   if (!c.transition.type.empty())
     j["transition"] = {{"type", c.transition.type}, {"durationUs", c.transition.durationUs},
                        {"nextId", c.transition.nextId}};
@@ -196,6 +197,8 @@ Project projectFromJson(const json& j) {
         c.filter = x.at("filter"); c.filterIntensity = x.at("filterIntensity");
         c.blendMode = x.at("blendMode"); c.fadeInUs = x.at("fadeInUs"); c.fadeOutUs = x.at("fadeOutUs");
         c.style = x.at("style");
+        c.sound = x.value("sound", json::object());
+        c.markers = x.value("markers", std::vector<Us>{});
         if (x.contains("transition")) {
           auto& tr = x["transition"];
           c.transition = {tr.at("type"), tr.at("durationUs"), tr.at("nextId")};

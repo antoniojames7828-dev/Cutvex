@@ -46,7 +46,9 @@ struct Clip {
   std::string filter, blendMode = "normal";
   double filterIntensity = 1;
   Us fadeInUs = 0, fadeOutUs = 0;
-  json style = json::object();               // text styling, passed to the renderer
+  json style = json::object();               // look and animation of text and stickers, passed to the renderer
+  json sound = json::object();               // eq (5 bands in dB), voice, duck, passed to the mixer
+  std::vector<Us> markers;                   // beats, in source time
   Transition transition;                     // seam to the NEXT clip (main track only)
 
   Us durationUs() const;
