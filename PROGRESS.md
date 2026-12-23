@@ -1,16 +1,34 @@
 # Cutvex progress
 
 To continue in a new session: read this file, PLAN.md and `engine/README.md`, then go on with "Next step".
+After changing a status, edit `tools/status.txt` and run `python3 tools/progress.py`.
 
-- **Current phase:** 3 (branch `phase-3`)
-- **Next step:** features 75-79, 81, 83-85, 88-92 (engine part and sound files are ready)
-- **APKs:** Phase 1: [cutvex-11](https://github.com/antoniojames7828-dev/Cutvex/actions/runs/51427840106/artifacts/17703705837), Phase 2: [cutvex-18](https://github.com/antoniojames7828-dev/Cutvex/actions/runs/51449162190/artifacts/17711991869)
-- **Rules:** one branch per phase, never merge into main, no placeholder shown as working, no invented API keys
-- **Waiting for you:** the screen design images mentioned in PLAN.md section 7
+- **Branches:** one per phase, `phase-1` to `phase-6`; each contains the ones before it. Nothing is merged into `main`.
+- **Next step:** get the phone tests of phases 4, 5 and 6 green, then build what is still marked *Not done*
+- **APKs:** Phase 1 [cutvex-11](https://github.com/antoniojames7828-dev/Cutvex/actions/runs/51427840106/artifacts/17703705837), Phase 2 [cutvex-18](https://github.com/antoniojames7828-dev/Cutvex/actions/runs/51449162190/artifacts/17711991869), Phase 3 [cutvex-41](https://github.com/antoniojames7828-dev/Cutvex/actions/runs/51465752661/artifacts/17717074862), Phases 4 to 6: being tested
+- **Rules:** never merge into main, no placeholder shown as working, no invented API keys
 
-"Done" means built and checked by automated tests or on the emulated phone, not on a real phone.
+**What the words mean.** *Done*: works in automated tests or on the emulated phone, or its picture was checked. *Partly done*:
+something is missing, or it has not been checked with real footage. Nothing has been tried on a real phone yet.
 
-**Totals:** Done: 20, Partly done: 4, Not done: 76
+## What you need to set up
+
+1. **The screen design images** from PLAN.md section 7. They never arrived; the screens follow the written description.
+2. **A server for the paid AI tools** (folder `backend/`). Any host that runs a Dockerfile works, for example Render, Railway or Fly.io.
+   Enter these settings there, never in the app or in this repository:
+
+   | Setting | What for | Where to get it |
+   |---|---|---|
+   | `APP_TOKEN` | A long password you make up; type the same one in the app | - |
+   | `OPENAI_API_KEY` | AI Agent, scripts, automatic captions (16, 20, 73) | platform.openai.com |
+   | `FAL_KEY` | AI pictures and videos (13, 14, 15) | fal.ai |
+   | `ELEVENLABS_API_KEY` | Voice cloning (22) | elevenlabs.io |
+
+   Then open a project, tap AI Agent > Server, and enter the server's https address and the password. Set a spending limit with each service.
+3. **Choices only you can make:** a music service (23), an avatar service (25), and a storage bucket for backups (96: Cloudflare R2 or AWS S3).
+4. **A permanent signing key** in the GitHub secrets. Until then every new APK needs the old app uninstalled first, which deletes its projects.
+
+**Totals:** Done: 59, Not done (waiting for you): 8, Partly done: 24, Not done: 9
 
 | # | Feature | Phase | Status | Notes |
 |---|---|---|---|---|
@@ -20,26 +38,26 @@ To continue in a new session: read this file, PLAN.md and `engine/README.md`, th
 | 4 | Native-ratio overlay track | 2 | Done |  |
 | 5 | Frame-accurate trim & split | 1 | Done |  |
 | 6 | Drag-and-drop clip reordering | 2 | Done | Hold a clip, then drag |
-| 7 | Unlimited multi-track layering (video, overlay, text, sticker, audio) | 2 | Partly done | Video and photo layers; text, stickers and audio come in Phase 3 |
-| 8 | Ripple delete & gap closer | 2 | Done | Main track closes by itself; Close gaps for layers |
+| 7 | Unlimited multi-track layering (video, overlay, text, sticker, audio) | 2 | Done |  |
+| 8 | Ripple delete & gap closer | 2 | Done | The main track closes by itself; Close gaps for layers |
 | 9 | Freeze frame generator | 2 | Done |  |
 | 10 | Reverse playback | 2 | Done | Preview of reversed clips can be slow on weak phones |
 | 11 | Duplicate/copy clip with effects & keyframes | 2 | Done |  |
 | 12 | Multi-step Undo/Redo command history stack | 2 | Done | 100 steps, until the project is closed |
-| 13 | AI Text-to-Video generator (inserts directly to timeline) | 5 | Not done |  |
-| 14 | AI Image-to-Video animator | 5 | Not done |  |
-| 15 | AI Text-to-Image generator | 5 | Not done |  |
-| 16 | AI Auto-Sequencer & story arranger | 5 | Not done |  |
-| 17 | AI Smart Rough-Cut (auto-silence & bad-take remover) | 5 | Not done |  |
-| 18 | AI Auto-Transition placer on `clip|clip` seams | 5 | Not done |  |
-| 19 | AI Auto-Effect & color matcher | 5 | Not done |  |
-| 20 | AI Scriptwriter | 5 | Not done |  |
-| 21 | AI Voiceover & Text-to-Speech (TTS) inserter | 5 | Not done |  |
-| 22 | AI Voice cloning | 5 | Not done |  |
-| 23 | AI Background music composer | 5 | Not done |  |
-| 24 | AI Auto-B-Roll overlay inserter | 5 | Not done |  |
-| 25 | AI Digital Avatar presenter | 5 | Not done |  |
-| 26 | AI One-Click "Make It Viral" full-timeline polish | 5 | Not done |  |
+| 13 | AI Text-to-Video generator (inserts directly to timeline) | 5 | Not done (waiting for you) | App and server parts are built, never run for real. Needs FAL_KEY |
+| 14 | AI Image-to-Video animator | 5 | Not done (waiting for you) | App and server parts are built, never run for real. Needs FAL_KEY |
+| 15 | AI Text-to-Image generator | 5 | Not done (waiting for you) | App and server parts are built, never run for real. Needs FAL_KEY |
+| 16 | AI Auto-Sequencer & story arranger | 5 | Not done (waiting for you) | The agent can reorder clips on request; needs OPENAI_API_KEY. It cannot see what is in the pictures |
+| 17 | AI Smart Rough-Cut (auto-silence & bad-take remover) | 5 | Partly done | Silence is cut on the phone. Finding bad takes is not built |
+| 18 | AI Auto-Transition placer on `clip|clip` seams | 5 | Partly done | Rule-based: suits transitions to clip length, does not look at the content |
+| 19 | AI Auto-Effect & color matcher | 5 | Partly done | Matches light, contrast, warmth and colour to the first clip. Choosing effects is not built |
+| 20 | AI Scriptwriter | 5 | Not done (waiting for you) | Built, never run for real. Needs OPENAI_API_KEY |
+| 21 | AI Voiceover & Text-to-Speech (TTS) inserter | 5 | Done | Uses the phone's own voices; quality depends on the phone |
+| 22 | AI Voice cloning | 5 | Not done (waiting for you) | Only the server part is built, with a consent check. Needs ELEVENLABS_API_KEY and an app screen |
+| 23 | AI Background music composer | 5 | Not done | Needs a paid music service to be chosen |
+| 24 | AI Auto-B-Roll overlay inserter | 5 | Not done | Needs the AI services working first |
+| 25 | AI Digital Avatar presenter | 5 | Not done | Needs a paid avatar service to be chosen |
+| 26 | AI One-Click "Make It Viral" full-timeline polish | 5 | Partly done | Polish cuts silence, matches colours, adds transitions and music. No captions or effects yet |
 | 27 | Tappable `clip|clip` seam trigger | 2 | Done |  |
 | 28 | 2-second auto-loop GPU seam preview on tap | 2 | Done |  |
 | 29 | Transition duration slider (`0.1s`–`3.0s`) | 2 | Done |  |
@@ -48,69 +66,69 @@ To continue in a new session: read this file, PLAN.md and `engine/README.md`, th
 | 32 | Camera & movement transitions (whip pan, zoom, spin, shake) | 2 | Done |  |
 | 33 | Glitch & RGB distortion transitions | 2 | Done |  |
 | 34 | Light leak & blur transitions | 2 | Done |  |
-| 35 | Uniform speed controller (`0.1x`–`100x`) | 4 | Not done |  |
-| 36 | Custom Bezier speed curves / velocity presets | 4 | Not done |  |
-| 37 | Optical flow AI slow-motion frame interpolation | 5 | Not done |  |
-| 38 | Keyframe transform engine (`X/Y` position, scale, rotation, opacity) | 4 | Not done |  |
-| 39 | Keyframe easing curves (ease-in, ease-out, bounce) | 4 | Not done |  |
-| 40 | Auto-Zoom / Ken Burns motion for images | 4 | Not done |  |
-| 41 | On-device AI Motion tracking (pin text/stickers to moving objects) | 5 | Not done |  |
-| 42 | AI Camera stabilization | 5 | Not done |  |
-| 43 | Auto-Reframe (smart subject tracking across aspect ratios) | 5 | Not done |  |
-| 44 | Pitch-locked audio time-stretching (`libswresample` / SoundTouch) | 4 | Not done |  |
-| 45 | On-device AI Auto-background removal (`Core ML` / `TFLite` segmentation) | 5 | Not done |  |
-| 46 | Custom brush & smart lasso cutout | 4 | Not done |  |
-| 47 | GPU Chroma key shader (green/blue screen with spill suppression) | 4 | Not done |  |
+| 35 | Uniform speed controller (`0.1x`–`100x`) | 4 | Done |  |
+| 36 | Custom Bezier speed curves / velocity presets | 4 | Done | Six presets and a curve editor |
+| 37 | Optical flow AI slow-motion frame interpolation | 5 | Not done | Slow motion repeats frames |
+| 38 | Keyframe transform engine (`X/Y` position, scale, rotation, opacity) | 4 | Done |  |
+| 39 | Keyframe easing curves (ease-in, ease-out, bounce) | 4 | Done |  |
+| 40 | Auto-Zoom / Ken Burns motion for images | 4 | Done | Zoom and drift, chosen per clip |
+| 41 | On-device AI Motion tracking (pin text/stickers to moving objects) | 5 | Partly done | Built, not checked on real footage. Follows position, not size or rotation |
+| 42 | AI Camera stabilization | 5 | Partly done | Built, not checked on real footage. Corrects shift, not rotation |
+| 43 | Auto-Reframe (smart subject tracking across aspect ratios) | 5 | Partly done | Built, not checked on real footage. Follows faces only |
+| 44 | Pitch-locked audio time-stretching (`libswresample` / SoundTouch) | 4 | Done |  |
+| 45 | On-device AI Auto-background removal (`Core ML` / `TFLite` segmentation) | 5 | Partly done | Built, not checked with real people |
+| 46 | Custom brush & smart lasso cutout | 4 | Partly done | Brush, lasso, pen and eraser. The lasso does not snap to edges |
+| 47 | GPU Chroma key shader (green/blue screen with spill suppression) | 4 | Done |  |
 | 48 | AI Video upscaler & detail enhancer | 5 | Not done |  |
-| 49 | AI Low-light & video denoiser | 5 | Not done |  |
-| 50 | On-device AI Face & skin retouching | 5 | Not done |  |
+| 49 | AI Low-light & video denoiser | 5 | Partly done | Noise filter, not an AI model |
+| 50 | On-device AI Face & skin retouching | 5 | Partly done | Built, not checked with real faces |
 | 51 | AI Body & posture reshape | 5 | Not done |  |
-| 52 | AI Relight studio (virtual 3D directional lighting) | 5 | Not done |  |
+| 52 | AI Relight studio (virtual 3D directional lighting) | 5 | Partly done | One virtual lamp that follows brightness, not true 3D |
 | 53 | AI Motion blur generator | 5 | Not done |  |
 | 54 | AI Flicker remover | 5 | Not done |  |
-| 55 | Curated GPU shader filter library | 4 | Not done |  |
-| 56 | Basic exposure suite (brightness, contrast, saturation, vibrance, highlights, shadows) | 4 | Not done |  |
-| 57 | Temperature & tint white balance | 4 | Not done |  |
-| 58 | 8-channel HSL color mixer | 4 | Not done |  |
-| 59 | RGB & Luma tone curves | 4 | Not done |  |
-| 60 | 3-Way color wheels (Shadows, Midtones, Highlights) | 4 | Not done |  |
-| 61 | Custom `.cube` 3D LUT shader importer | 4 | Not done |  |
-| 62 | Sharpen, clarity & texture | 4 | Not done |  |
-| 63 | Vignette & organic film grain | 4 | Not done |  |
-| 64 | Adjustment layers | 4 | Not done |  |
-| 65 | Canvas aspect ratio switcher (`9:16`, `16:9`, `1:1`, `4:5`, `2.35:1`) | 4 | Not done |  |
-| 66 | Custom canvas backgrounds (blurred video mirror, solid, gradient, image) | 4 | Not done |  |
-| 67 | Crop, rotate (`90°`), mirror & flip | 4 | Not done |  |
-| 68 | GPU Blend modes (Overlay, Screen, Multiply, Lighten, Darken, Soft Light) | 4 | Not done |  |
-| 69 | Geometric & split masks with feathering | 4 | Not done |  |
-| 70 | Custom Pen/Bezier keyframeable masking | 4 | Not done |  |
-| 71 | Picture-in-Picture (PiP) presets with rounded borders & drop shadows | 4 | Not done |  |
-| 72 | Opacity & fade-in/out controls | 4 | Not done |  |
-| 73 | AI Auto-Captions with word-level karaoke highlighting | 5 | Not done |  |
-| 74 | Bilingual subtitle translator | 5 | Not done |  |
-| 75 | `.srt` / `.vtt` subtitle import & export | 3 | Not done |  |
-| 76 | Rich text renderer (Skia / Core Text / FreeType) & custom .ttf/.otf font importer | 3 | Not done |  |
-| 77 | Dynamic text animations (In, Out, Loop) | 3 | Not done |  |
-| 78 | Text templates & social lower-thirds | 3 | Not done |  |
-| 79 | Animated stickers & emojis | 3 | Not done |  |
-| 80 | AI Custom sticker generator | 5 | Not done |  |
-| 81 | Doodle & animated freehand brush | 3 | Not done |  |
-| 82 | Auto-tracking privacy mosaic & Gaussian face blur | 5 | Not done |  |
-| 83 | Royalty-free music & SFX library | 3 | Not done |  |
-| 84 | Demux & extract audio from video | 3 | Not done |  |
-| 85 | In-app low-latency voiceover recorder with live waveform | 3 | Not done |  |
-| 86 | AI Vocal isolation (separate voice from music) | 5 | Not done |  |
-| 87 | AI Audio denoise & dialogue enhancer | 5 | Not done |  |
-| 88 | Auto beat-sync & timeline beat markers | 3 | Not done |  |
-| 89 | Volume keyframes & auto-ducking under speech | 3 | Not done |  |
-| 90 | Logarithmic audio fade-in / fade-out | 3 | Not done |  |
-| 91 | Real-time DSP voice changers & mic filters | 3 | Not done |  |
-| 92 | 5-Band parametric audio equalizer (EQ) | 3 | Not done |  |
-| 93 | 3-second brand splash & background C++/GPU warm-up | 1 | Partly done | Loads the engine and checks the encoder; no graphics warm-up |
-| 94 | Dual-entry front page (AI Agent Studio + Manual Gallery Edit + Saved Drafts) | 1 | Partly done | AI Agent card waits for Phase 5 |
+| 55 | Curated GPU shader filter library | 4 | Done | 16 filters |
+| 56 | Basic exposure suite (brightness, contrast, saturation, vibrance, highlights, shadows) | 4 | Done |  |
+| 57 | Temperature & tint white balance | 4 | Done |  |
+| 58 | 8-channel HSL color mixer | 4 | Done |  |
+| 59 | RGB & Luma tone curves | 4 | Done |  |
+| 60 | 3-Way color wheels (Shadows, Midtones, Highlights) | 4 | Done |  |
+| 61 | Custom `.cube` 3D LUT shader importer | 4 | Partly done | Built, not tried with a real .cube file on a phone |
+| 62 | Sharpen, clarity & texture | 4 | Done |  |
+| 63 | Vignette & organic film grain | 4 | Done |  |
+| 64 | Adjustment layers | 4 | Done |  |
+| 65 | Canvas aspect ratio switcher (`9:16`, `16:9`, `1:1`, `4:5`, `2.35:1`) | 4 | Done |  |
+| 66 | Custom canvas backgrounds (blurred video mirror, solid, gradient, image) | 4 | Done |  |
+| 67 | Crop, rotate (`90°`), mirror & flip | 4 | Done |  |
+| 68 | GPU Blend modes (Overlay, Screen, Multiply, Lighten, Darken, Soft Light) | 4 | Done |  |
+| 69 | Geometric & split masks with feathering | 4 | Done |  |
+| 70 | Custom Pen/Bezier keyframeable masking | 4 | Done | Pen outline; position, size and turn can be animated |
+| 71 | Picture-in-Picture (PiP) presets with rounded borders & drop shadows | 4 | Done |  |
+| 72 | Opacity & fade-in/out controls | 4 | Done |  |
+| 73 | AI Auto-Captions with word-level karaoke highlighting | 5 | Not done (waiting for you) | Built with word highlight, never run for real. Needs OPENAI_API_KEY |
+| 74 | Bilingual subtitle translator | 5 | Partly done | Built, on the phone; not checked yet |
+| 75 | `.srt` / `.vtt` subtitle import & export | 3 | Done |  |
+| 76 | Rich text renderer (Skia / Core Text / FreeType) & custom .ttf/.otf font importer | 3 | Partly done | Seven fonts and styling work; adding your own font is not tried on a phone |
+| 77 | Dynamic text animations (In, Out, Loop) | 3 | Done |  |
+| 78 | Text templates & social lower-thirds | 3 | Done | 10 templates |
+| 79 | Animated stickers & emojis | 3 | Done | About 120 emoji stickers |
+| 80 | AI Custom sticker generator | 5 | Not done | Needs the picture service working first |
+| 81 | Doodle & animated freehand brush | 3 | Done |  |
+| 82 | Auto-tracking privacy mosaic & Gaussian face blur | 5 | Partly done | Built, not checked with real faces |
+| 83 | Royalty-free music & SFX library | 3 | Done | 6 songs and 10 effects made for Cutvex |
+| 84 | Demux & extract audio from video | 3 | Done |  |
+| 85 | In-app low-latency voiceover recorder with live waveform | 3 | Partly done | Built, not checked with a real microphone |
+| 86 | AI Vocal isolation (separate voice from music) | 5 | Partly done | Splits by stereo position; mono songs cannot be split |
+| 87 | AI Audio denoise & dialogue enhancer | 5 | Partly done | Noise filter, not an AI model; not checked on real speech |
+| 88 | Auto beat-sync & timeline beat markers | 3 | Done |  |
+| 89 | Volume keyframes & auto-ducking under speech | 3 | Partly done | Built, automatic lowering not checked by ear |
+| 90 | Logarithmic audio fade-in / fade-out | 3 | Done |  |
+| 91 | Real-time DSP voice changers & mic filters | 3 | Partly done | Eight effects built, not checked by ear |
+| 92 | 5-Band parametric audio equalizer (EQ) | 3 | Partly done | Built, not checked by ear |
+| 93 | 3-second brand splash & background C++/GPU warm-up | 1 | Done |  |
+| 94 | Dual-entry front page (AI Agent Studio + Manual Gallery Edit + Saved Drafts) | 1 | Partly done | AI card opens the agent on your clips; creating from a prompt waits for the server |
 | 95 | Real-time auto-save & crash recovery | 2 | Done | Saved after every edit, with a backup copy |
-| 96 | Optional cloud draft backup & sync (Cloudflare R2 / AWS S3) | 6 | Not done |  |
-| 97 | Custom video cover & thumbnail designer | 6 | Not done |  |
-| 98 | Hardware-accelerated export (720p/750p up to 1080p, 2K, 4K at 24/30/60fps) | 1 | Partly done | 720p, 750p, 1080p; 2K and 4K in Phase 6 |
-| 99 | Bitrate, H.264/HEVC codec, MP3 audio-only & GIF export | 6 | Not done |  |
-| 100 | Glowing rounded-box perimeter progress display & direct gallery/social sharing | 6 | Not done |  |
+| 96 | Optional cloud draft backup & sync (Cloudflare R2 / AWS S3) | 6 | Not done (waiting for you) | Not built. Needs a Cloudflare R2 or AWS S3 bucket |
+| 97 | Custom video cover & thumbnail designer | 6 | Done |  |
+| 98 | Hardware-accelerated export (720p/750p up to 1080p, 2K, 4K at 24/30/60fps) | 1 | Partly done | 2K and 4K depend on the phone and are not tested; 1080p is |
+| 99 | Bitrate, H.264/HEVC codec, MP3 audio-only & GIF export | 6 | Done | GIF up to 30 seconds |
+| 100 | Glowing rounded-box perimeter progress display & direct gallery/social sharing | 6 | Done |  |
