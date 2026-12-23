@@ -125,8 +125,8 @@ for attempt in range(1, 4):
     if position() != before: break
 tap("^Split$"); wait("^Clip 4"); time.sleep(1); picture("split"); yellow_bar("split")
 seen = [n for n in nodes() if n[0].startswith("Clip")]
-mid = [n for n in seen if n[1][0] <= size[0]//2 + 20 <= n[1][2]][-1]
-adb("shell", f"input tap {size[0]//2 + 75} {(mid[1][1]+mid[1][3])//2}"); time.sleep(1)
+mid = max((n for n in seen if n[1][0] > 60), key=lambda n: min(n[1][2], size[0]*.85) - n[1][0])  # widest clip whose start is visible
+adb("shell", f"input tap {int((mid[1][0] + min(mid[1][2], size[0]*.85))/2)} {(mid[1][1]+mid[1][3])//2}"); time.sleep(1)
 end = wait("^Trim start$")[0][1]; shot("selected")
 cx, cy = (end[0]+end[2])//2, (end[1]+end[3])//2
 adb("shell", f"input swipe {cx} {cy} {cx+90} {cy} 900"); time.sleep(2); shot("trimmed")
