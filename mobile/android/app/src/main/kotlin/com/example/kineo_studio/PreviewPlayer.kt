@@ -35,6 +35,7 @@ class PreviewPlayer(private val context: Context, messenger: BinaryMessenger, pr
         val s = stage
         when (call.method) {
             "create" -> {
+                keepBackGesture(false)
                 stage?.close()
                 val made = Stage(textures.createSurfaceProducer())
                 stage = made
@@ -48,10 +49,20 @@ class PreviewPlayer(private val context: Context, messenger: BinaryMessenger, pr
             "loop" -> s?.play(long(call, "startUs"), long(call, "startUs") to long(call, "endUs"))
             "pause" -> s?.pause()
             "nudge" -> s?.nudge(call.argument<String>("json"))
-            "dispose" -> { s?.close(); stage = null }
+            "dispose" -> { s?.close(); stage = null; keepBackGesture(true) }
             else -> { result.notImplemented(); return }
         }
         result.success(null)
+    }
+
+    /** Dragging a clip near the edge of the timeline must not count as Android's "back" swipe. */
+    private fun keepBackGesture(keep: Boolean) {
+        val view = (context as? android.app.Activity)?.window?.decorView ?: return
+        if (android.os.Build.VERSION.SDK_INT < 29) return
+        val d = view.resources.displayMetrics.density
+        // Android allows at most 200 dp: the height of the timeline, above the toolbar.
+        view.systemGestureExclusionRects = if (keep) emptyList() else
+            listOf(android.graphics.Rect(0, view.height - (298 * d).toInt(), view.width, view.height - (98 * d).toInt()))
     }
 
     private fun long(call: MethodCall, name: String) = call.argument<Number>(name)!!.toLong()
@@ -122,20 +133,26 @@ class PreviewPlayer(private val context: Context, messenger: BinaryMessenger, pr
                 timeline = next
                 if (egl == null) egl = Egl()
                 if (compositor == null) compositor = Compositor(context).also { c -> c.onProblem = { send(error = it) } }
-                val r = next.project.getString("ratio").split(":").map { it.toDouble() }.let { it[0] / it[1] }
-                val w = if (r >= 1) (720 * r).toInt() / 2 * 2 else 720
-                val h = if (r >= 1) 720 else (720 / r).toInt() / 2 * 2
-                if (w != width || h != height || egl?.attached != true) {
-                    width = w; height = h
-                    producer.setSize(w, h)
-                    egl?.attach(producer.surface)
-                }
+                resize(next)
                 compositor?.nudge = null
                 position = us
                 draw()
                 send()
             }
             gl.post { main.post(done) }
+        }
+
+        private var short = 720
+        private var slow = 0
+
+        private fun resize(t: NativeTimeline) {
+            val r = t.project.getString("ratio").split(":").map { it.toDouble() }.let { it[0] / it[1] }
+            val w = if (r >= 1) (short * r).toInt() / 2 * 2 else short
+            val h = if (r >= 1) short else (short / r).toInt() / 2 * 2
+            if (w == width && h == height && egl?.attached == true) return
+            width = w; height = h
+            producer.setSize(w, h)
+            egl?.attach(producer.surface)
         }
 
         fun seek(us: Long, done: () -> Unit) {
@@ -166,8 +183,18 @@ class PreviewPlayer(private val context: Context, messenger: BinaryMessenger, pr
             if (t.project.getJSONArray("tracks").getJSONObject(0).getJSONArray("clips").length() == 0) return
             if (egl?.attached != true) return
             // The very end shows the last frame, not nothing.
+            val began = System.nanoTime()
             compositor?.draw(t, position.coerceIn(0, maxOf(0, t.durationUs - 1000)), width, height)
             egl?.present()
+            val ms = (System.nanoTime() - began) / 1000000
+            if (ms > 500) Log.i("Cutvex", "slow frame $ms ms at $position us, ${width}x$height")
+            // A phone that cannot keep up gets a smaller preview. Exports are always full size.
+            slow = if (speaker != null && ms > 45) slow + 1 else maxOf(0, slow - 1)
+            if (slow > 12 && short > 360) {
+                slow = 0; short = if (short > 540) 540 else 360
+                Log.i("Cutvex", "preview now $short")
+                resize(t)
+            }
         }
 
         private fun send(ended: Boolean = false, error: String? = null) {
