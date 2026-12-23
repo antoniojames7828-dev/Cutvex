@@ -1,0 +1,6 @@
+{
+1: (D, ""), 2: (D, ""), 3: (D, "Some phones return files in their own order, not the tapped order"), 5: (D, ""),
+93: (P, "Loads the engine and checks the encoder; no graphics warm-up"),
+94: (P, "AI Agent card waits for Phase 5"),
+98: (P, "720p, 750p, 1080p; 2K and 4K in Phase 6"),
+}
