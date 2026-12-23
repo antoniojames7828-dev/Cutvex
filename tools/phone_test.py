@@ -221,6 +221,15 @@ tool("Cutout"); tap("^Mask"); time.sleep(1); tap("^Circle$"); time.sleep(3); pic
 tool("Motion"); tap("^Zoom in$"); time.sleep(3); shot("motion"); tap("^Done$"); time.sleep(1)
 tool("Layer look"); shot("layer-look"); tap("^Done$"); time.sleep(1)
 tool("Crop"); tap("^Mirror$"); time.sleep(2); picture("crop"); tap("^Done$"); time.sleep(1)
+# ---- Phase 5 ----
+tap("^Clip 1"); time.sleep(1)
+tool("Smart"); tap("^Remove background"); time.sleep(8); settle(); shot("cutout"); tap("^Done$"); time.sleep(1)
+tap("^Undo$"); time.sleep(3)
+tool("AI Agent"); shot("agent")
+if not [n for n in nodes() if "Connect your server first" in n[0]]: failures.append("the agent does not say that a server is needed")
+tap("^Done$"); time.sleep(1)
+tool("Audio"); adb("shell", f"input swipe {size[0]*3//4} {int(size[1]*.64)} {size[0]//4} {int(size[1]*.64)} 300"); time.sleep(1); tap("^Speech"); time.sleep(2); shot("speech")
+tap("^Done$"); time.sleep(1)
 tap("^Export$"); wait("Frame rate"); time.sleep(1); shot("export")
 total = None
 tap("about .*B")
