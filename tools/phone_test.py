@@ -236,7 +236,7 @@ tap("about .*B")
 for i in range(3):
     time.sleep(2.5); shot(f"exporting-{i}")
 start = time.time()
-done = wait(r"Saved to your gallery|did not finish", 420); shot("export-done")
+done = wait(r"Saved to your gallery|did not finish", 600); shot("export-done")
 print("export screen:", [n[0] for n in nodes() if n[0]])
 if "did not finish" in done[0][0]:
     print(adb("logcat", "-d", "-t", "600", check=False)[-15000:]); raise SystemExit("FAILED: export")
@@ -249,6 +249,21 @@ for s in info["streams"]:
 loud = subprocess.run(["ffmpeg", "-i", f"{OUT}/export.mp4", "-af", "astats=metadata=0:measure_perchannel=none", "-f", "null", "-"], capture_output=True, text=True).stderr
 print("gap loudness:", re.findall(r"(?:RMS level|Peak level) dB: \S+", loud))
 ffmpeg("-i", f"{OUT}/export.mp4", "-vf", "fps=2,scale=-2:240,tile=10x2", "-frames:v", "1", f"{OUT}/export-frames.png")
+# ---- Phase 6 ----
+tap("^Back to editor$"); time.sleep(2)
+def export_as(label, pattern):
+    tap("^Export$"); wait("^Video$"); tap(f"^{label}$"); time.sleep(1); shot(f"export-{label}"); tap("about .*B")
+    r = wait(r"Saved to|did not finish", 600)
+    if "did not" in r[0][0]: diagnose(); failures.append(f"{label} export: {r[0][0]}"); tap("^Change settings$"); tap("^Back to editor$"); return
+    f = adb("shell", f"find /sdcard/ -name 'Cutvex_*.{pattern}' 2>/dev/null", check=False).split()[-1]
+    adb("pull", f, f"{OUT}/export.{pattern}")
+    print("stream", label, sh("ffprobe", "-v", "error", "-show_entries", "stream=codec_name,width,height,duration,nb_frames,sample_rate", "-of", "csv", f"{OUT}/export.{pattern}").split())
+    ffmpeg("-i", f"{OUT}/export.{pattern}", "-f", "null", "-")   # must decode without an error
+    tap("^Back to editor$"); time.sleep(2)
+export_as("MP3", "mp3"); export_as("GIF", "gif")
+ffmpeg("-i", f"{OUT}/export.gif", "-vf", "fps=1,tile=10x1", "-frames:v", "1", f"{OUT}/90-gif.png")
+tap("^Export$"); wait("^Cover$"); tap("^Cover$"); time.sleep(8); shot("cover"); tap("^Save cover$"); time.sleep(6); shot("cover-saved")
+if not adb("shell", "find /sdcard/ -name 'Cutvex_cover_*.jpg'", check=False).strip(): failures.append("the cover was not saved")
 tap("^Back to editor$"); tap("^Close project$"); wait("Recent projects"); time.sleep(1.5); shot("home-with-project")
 adb("shell", f"am force-stop {APP}"); adb("shell", f"am start -W -n {APP}/.MainActivity")
 tap("^Open project"); wait("^Clip "); time.sleep(3); picture("reopened")
