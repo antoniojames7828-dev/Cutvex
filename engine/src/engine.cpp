@@ -1,0 +1,650 @@
+#include "cutvex/engine.hpp"
+#include <algorithm>
+#include <cmath>
+#include <fstream>
+#include <functional>
+#include <sstream>
+
+namespace cutvex {
+namespace {
+constexpr size_t kUndoDepth = 100;
+constexpr double kMaxSeconds = 86400;
+
+[[noreturn]] void fail(const char* code, const std::string& m) { throw Error{code, m}; }
+Us toUs(double s) { return std::llround(s * 1e6); }
+
+// ---- Command table: one definition drives validation, dispatch and the AI tool schema ----
+struct Param {
+  std::string name, type, desc;   // string | number | integer | boolean | object | array
+  bool required = false;
+  double min = -1e9, max = 1e9;
+  std::vector<std::string> options{};
+};
+enum class Kind { Edit, View, Query };
+struct Ctx { Project& p; const json& a; };
+struct Command {
+  std::string name, desc;
+  Kind kind;
+  std::vector<Param> params;
+  std::function<json(Ctx&)> fn;
+};
+
+const std::vector<std::string> kProps{"x", "y", "scale", "rotation", "opacity", "volume"};
+const std::vector<std::string> kEases{"linear", "easeIn", "easeOut", "easeInOut", "bounce", "hold"};
+const std::vector<std::string> kTransitions{
+    "dissolve", "fadeBlack", "fadeWhite", "slide", "push", "wipe", "whipPan", "zoom", "spin",
+    "shake", "glitch", "rgbSplit", "lightLeak", "blur"};
+const std::vector<std::string> kBlends{"normal", "overlay", "screen", "multiply", "lighten", "darken", "softLight"};
+const std::vector<std::string> kAdjust{
+    "brightness", "contrast", "saturation", "vibrance", "highlights", "shadows", "temperature",
+    "tint", "sharpen", "clarity", "texture", "vignette", "grain"};
+
+void checkRange(const std::string& prop, double v) {
+  if ((prop == "opacity" && (v < 0 || v > 1)) || (prop == "volume" && (v < 0 || v > 4)) ||
+      (prop == "scale" && (v < 0.01 || v > 100)) || std::fabs(v) > 1e5)
+    fail("BAD_PARAM", prop + " is out of range");
+}
+
+struct Ref { size_t track, index; Clip& clip; };
+Ref find(Project& p, const std::string& id) {
+  for (size_t t = 0; t < p.tracks.size(); ++t)
+    for (size_t i = 0; i < p.tracks[t].clips.size(); ++i)
+      if (p.tracks[t].clips[i].id == id) return {t, i, p.tracks[t].clips[i]};
+  fail("CLIP_NOT_FOUND", "no clip with id " + id);
+}
+Ref clipArg(Ctx& c) { return find(c.p, c.a.at("clipId")); }
+
+bool isFree(const Track& t, Us start, Us end, const std::string& except = "") {
+  return std::none_of(t.clips.begin(), t.clips.end(), [&](const Clip& c) {
+    return c.id != except && start < c.endUs() && c.startUs < end;
+  });
+}
+std::string kindFor(const std::string& type) {
+  return type == "audio" ? "audio" : type == "text" ? "text" : "overlay";
+}
+void checkKind(const Project& p, size_t track, const std::string& type) {
+  const auto& k = p.tracks[track].kind;
+  bool ok = k == "main" ? (type == "video" || type == "image") : k == kindFor(type);
+  if (!ok) fail("WRONG_TRACK", "a " + type + " clip cannot go on the " + k + " track");
+}
+void requireLength(const Clip& c) {
+  if (c.durationUs() < kMinClipUs) fail("TOO_SHORT", "the clip would be shorter than one frame");
+}
+json placed(Project& p, const std::string& id) {
+  p.relayout();
+  auto r = find(p, id);
+  return {{"clipId", id}, {"trackIndex", r.track}, {"index", r.index},
+          {"startUs", r.clip.startUs}, {"endUs", r.clip.endUs()}};
+}
+std::string newId(Project& p) { return "c" + std::to_string(p.nextId++); }
+template <class V> void eraseAt(V& v, size_t i) { v.erase(v.begin() + long(i)); }
+template <class V, class T> void insertAt(V& v, size_t i, T x) { v.insert(v.begin() + long(i), std::move(x)); }
+
+size_t mainIndexAt(const Project& p, Us t) {
+  auto& m = p.tracks[0].clips;
+  for (size_t i = m.size(); i-- > 0;) if (m[i].startUs <= t && t < m[i].endUs()) return i;
+  fail("CLIP_NOT_FOUND", "no main-track clip at this time");
+}
+
+json addClip(Ctx& c) {
+  auto& p = c.p; auto& a = c.a;
+  Clip k;
+  k.type = a.at("type");
+  k.source = a.value("source", ""); k.text = a.value("text", "");
+  k.width = a.value("width", 0); k.height = a.value("height", 0);
+  k.style = a.value("style", json::object());
+  k.sourceDurationUs = toUs(a.value("sourceDurationSec", 0.0));
+  const bool timed = k.type == "video" || k.type == "audio";
+  if (timed && k.sourceDurationUs <= 0) fail("BAD_PARAM", "video and audio need sourceDurationSec");
+  if (!timed) k.sourceDurationUs = 0;
+  if ((k.type == "video" || k.type == "image") && (k.width <= 0 || k.height <= 0))
+    fail("BAD_PARAM", "video and image need width and height so the ratio can be locked");
+  if (k.type == "text" ? k.text.empty() : k.source.empty())
+    fail("BAD_PARAM", k.type == "text" ? "text clips need text" : "source is required");
+  k.hasAudio = k.type == "audio" || (k.type == "video" && a.value("hasAudio", true));
+  k.sourceOutUs = a.contains("durationSec") ? toUs(a["durationSec"]) : timed ? k.sourceDurationUs : 3000000;
+  if (timed && k.sourceOutUs > k.sourceDurationUs) fail("BAD_PARAM", "durationSec is longer than the source");
+  requireLength(k);
+
+  const bool onMain = k.type == "video" || k.type == "image";
+  std::optional<Us> start;
+  if (a.contains("startSec")) start = p.snap(toUs(a["startSec"]));
+  else if (k.type == "text" || k.type == "sticker") start = p.playheadUs;
+
+  size_t ti = 0;
+  if (a.contains("trackIndex")) {
+    ti = a["trackIndex"].get<size_t>();
+    if (ti > p.tracks.size()) fail("TRACK_NOT_FOUND", "no such track");
+    if (ti == p.tracks.size()) p.tracks.push_back({kindFor(k.type), false, false, {}});
+  } else if (!onMain) {
+    for (ti = 1; ti < p.tracks.size(); ++ti)
+      if (p.tracks[ti].kind == kindFor(k.type) &&
+          (!start || isFree(p.tracks[ti], *start, *start + k.durationUs()))) break;
+    if (ti == p.tracks.size()) p.tracks.push_back({kindFor(k.type), false, false, {}});
+  }
+  checkKind(p, ti, k.type);
+  auto& clips = p.tracks[ti].clips;
+  k.id = newId(p);
+  const std::string id = k.id;
+  if (ti == 0) {
+    if (a.contains("startSec")) fail("BAD_PARAM", "the main track has no free positions; use index or a trackIndex above 0");
+    size_t i = a.value("index", clips.size());
+    if (i > clips.size()) fail("BAD_PARAM", "index is past the end of the track");
+    insertAt(clips, i, k);
+  } else {
+    k.startUs = start.value_or(clips.empty() ? 0 : clips.back().endUs());
+    if (!isFree(p.tracks[ti], k.startUs, k.startUs + k.durationUs()))
+      fail("COLLISION", "another clip is already there on this track");
+    clips.push_back(k);
+  }
+  json r = placed(p, id);
+  // Auto-tail rule: the UI animates its scroll to this point.
+  if (onMain) p.playheadUs = r["endUs"];
+  r["scrollToUs"] = r["endUs"];
+  return r;
+}
+
+json splitClip(Ctx& c) {
+  auto& p = c.p;
+  const Us t = p.snap(c.a.contains("timeSec") ? toUs(c.a["timeSec"]) : p.playheadUs);
+  auto r = c.a.contains("clipId") ? clipArg(c) : find(p, p.tracks[0].clips[mainIndexAt(p, t)].id);
+  const Us local = t - r.clip.startUs, dur = r.clip.durationUs();
+  if (local <= 0 || local >= dur) fail("OUT_OF_RANGE", "the split point is not inside the clip");
+  Clip left = r.clip.slice(0, local), right = r.clip.slice(local, dur);
+  requireLength(left); requireLength(right);
+  right.id = newId(p);
+  right.startUs = left.endUs();
+  const auto lid = left.id, rid = right.id;
+  auto& v = p.tracks[r.track].clips;
+  const size_t i = r.index;
+  v[i] = left;
+  insertAt(v, i + 1, right);
+  p.relayout();
+  return {{"leftId", lid}, {"rightId", rid}, {"timeUs", find(p, rid).clip.startUs}};
+}
+
+json trimClip(Ctx& c) {
+  auto r = clipArg(c);
+  auto& k = r.clip;
+  if (k.freezeAtUs >= 0 && c.a.contains("sourceInSec")) fail("BAD_PARAM", "a freeze frame only has an end");
+  const Us in = c.a.contains("sourceInSec") ? toUs(c.a["sourceInSec"]) : k.sourceInUs;
+  const Us out = c.a.contains("sourceOutSec") ? toUs(c.a["sourceOutSec"]) : k.sourceOutUs;
+  if (in >= out) fail("BAD_PARAM", "sourceInSec must be before sourceOutSec");
+  if (k.sourceDurationUs && k.freezeAtUs < 0 && out > k.sourceDurationUs) fail("OUT_OF_RANGE", "past the end of the source");
+  // How far the visible left edge moves; keyframes stay on the same picture.
+  const Us shift = std::llround((k.reversed ? k.sourceOutUs - out : in - k.sourceInUs) / k.speed);
+  for (auto& [_, ks] : k.keyframes) for (auto& f : ks) f.t -= shift;
+  k.sourceInUs = in; k.sourceOutUs = out;
+  requireLength(k);
+  if (r.track) {
+    k.startUs += shift;
+    if (k.startUs < 0) fail("OUT_OF_RANGE", "the clip would start before zero");
+    if (!isFree(c.p.tracks[r.track], k.startUs, k.endUs(), k.id)) fail("COLLISION", "the clip would overlap its neighbour");
+  }
+  return placed(c.p, c.a["clipId"]);
+}
+
+json moveClip(Ctx& c) {
+  auto& p = c.p;
+  auto r = clipArg(c);
+  size_t to = c.a.value("trackIndex", r.track);
+  Clip k = r.clip;
+  if (to > p.tracks.size()) fail("TRACK_NOT_FOUND", "no such track");
+  if (to == p.tracks.size()) p.tracks.push_back({kindFor(k.type), false, false, {}});
+  checkKind(p, to, k.type);
+  eraseAt(p.tracks[r.track].clips, r.index);
+  k.transition = {};
+  auto& dst = p.tracks[to].clips;
+  if (to == 0) {
+    if (c.a.contains("startSec")) fail("BAD_PARAM", "use index on the main track");
+    size_t i = c.a.value("index", dst.size());
+    if (i > dst.size()) fail("BAD_PARAM", "index is past the end of the track");
+    insertAt(dst, i, k);
+  } else {
+    if (c.a.contains("index")) fail("BAD_PARAM", "use startSec on overlay, text and audio tracks");
+    if (c.a.contains("startSec")) k.startUs = p.snap(toUs(c.a["startSec"]));
+    if (!isFree(p.tracks[to], k.startUs, k.endUs())) fail("COLLISION", "another clip is already there on this track");
+    dst.push_back(k);
+  }
+  return placed(p, k.id);
+}
+
+json cutRanges(Ctx& c) {
+  auto& p = c.p;
+  auto r = clipArg(c);
+  if (r.track) fail("WRONG_TRACK", "cutRanges works on main-track clips");
+  const Clip k = r.clip;
+  if (k.freezeAtUs >= 0) fail("BAD_PARAM", "a freeze frame has nothing to cut");
+  std::vector<std::pair<Us, Us>> cuts;  // clip-local
+  for (auto& x : c.a.at("ranges")) {
+    if (!x.is_object() || !x.contains("startSec") || !x.contains("endSec") || !x["startSec"].is_number() || !x["endSec"].is_number())
+      fail("BAD_PARAM", "each range needs numeric startSec and endSec");
+    const double from = x["startSec"], till = x["endSec"];
+    if (from < 0 || till > kMaxSeconds || till <= from) fail("BAD_PARAM", "bad range");
+    Us s = std::max(toUs(from), k.sourceInUs), e = std::min(toUs(till), k.sourceOutUs);
+    if (s >= e) continue;
+    Us a = std::llround((k.reversed ? k.sourceOutUs - e : s - k.sourceInUs) / k.speed);
+    Us b = std::llround((k.reversed ? k.sourceOutUs - s : e - k.sourceInUs) / k.speed);
+    cuts.push_back({a, b});
+  }
+  std::sort(cuts.begin(), cuts.end());
+  std::vector<std::pair<Us, Us>> keep, gone;
+  Us at = 0;
+  const Us dur = k.durationUs();
+  for (auto [a, b] : cuts) { if (a - at >= kMinClipUs) keep.push_back({at, a}); at = std::max(at, b); }
+  if (dur - at >= kMinClipUs) keep.push_back({at, dur});
+  if (keep.empty()) fail("OUT_OF_RANGE", "this would remove the whole clip; use deleteClip");
+  at = 0;
+  for (auto [a, b] : keep) { if (a > at) gone.push_back({at, a}); at = b; }
+  if (at < dur) gone.push_back({at, dur});
+
+  auto& m = p.tracks[0].clips;
+  eraseAt(m, r.index);
+  json ids = json::array();
+  for (size_t i = 0; i < keep.size(); ++i) {
+    Clip part = k.slice(keep[i].first, keep[i].second);
+    if (i) part.id = newId(p);
+    if (i + 1 == keep.size()) part.transition = k.transition;
+    requireLength(part);
+    ids.push_back(part.id);
+    insertAt(m, r.index + i, part);
+  }
+  // Captions and overlays follow the picture. Audio tracks (music) are left alone.
+  Us removed = 0;
+  for (auto [a, b] : gone) removed += b - a;
+  for (auto& t : p.tracks) {
+    if (t.kind != "overlay" && t.kind != "text") continue;
+    for (auto& x : t.clips) {
+      Us before = 0;
+      for (auto [a, b] : gone) before += std::clamp(x.startUs - (k.startUs + a), Us(0), b - a);
+      x.startUs -= before;
+    }
+    std::vector<Clip> fit;
+    for (size_t i = 0; i < t.clips.size(); ++i) {
+      Clip x = t.clips[i];
+      if (i + 1 < t.clips.size() && x.endUs() > t.clips[i + 1].startUs)
+        x = x.slice(0, t.clips[i + 1].startUs - x.startUs);
+      if (x.durationUs() >= kMinClipUs) fit.push_back(x);
+    }
+    t.clips = fit;
+  }
+  p.relayout();
+  return {{"clipIds", ids}, {"removedUs", removed}};
+}
+
+json freezeFrame(Ctx& c) {
+  auto& p = c.p;
+  const Us t = p.snap(c.a.contains("timeSec") ? toUs(c.a["timeSec"]) : p.playheadUs);
+  const size_t i = mainIndexAt(p, t);
+  auto& m = p.tracks[0].clips;
+  const Clip k = m[i];
+  const Us local = t - k.startUs, dur = k.durationUs();
+  Clip f = k;
+  f.id = newId(p);
+  f.freezeAtUs = k.sourceTimeAt(local);
+  f.sourceInUs = 0; f.sourceOutUs = toUs(c.a.value("durationSec", 3.0));
+  f.speed = 1; f.reversed = false; f.muted = true; f.fadeInUs = f.fadeOutUs = 0; f.transition = {};
+  for (auto& prop : kProps) if (k.keyframes.count(prop)) f.props[prop] = k.valueAt(prop, local);
+  f.keyframes.clear();
+  requireLength(f);
+  const std::string id = f.id;
+  if (local < kMinClipUs) insertAt(m, i, f);
+  else if (dur - local < kMinClipUs) insertAt(m, i + 1, f);
+  else {
+    Clip left = k.slice(0, local), right = k.slice(local, dur);
+    requireLength(left); requireLength(right);
+    right.id = newId(p);
+    m[i] = left; insertAt(m, i + 1, f); insertAt(m, i + 2, right);
+  }
+  return placed(p, id);
+}
+
+json setTransition(Ctx& c) {
+  auto& p = c.p;
+  auto r = clipArg(c);
+  auto& m = p.tracks[0].clips;
+  if (r.track || r.index + 1 >= m.size()) fail("NO_SEAM", "there is no seam after this clip");
+  const Us want = toUs(c.a.value("durationSec", 0.5));
+  const Us room = std::min(m[r.index].durationUs(), m[r.index + 1].durationUs()) / 2;
+  if (room < kMinTransitionUs) fail("TOO_SHORT", "the clips at this seam are too short for a transition");
+  r.clip.transition = {c.a.at("type"), std::min(want, room), m[r.index + 1].id};
+  p.relayout();
+  return {{"clipId", c.a["clipId"]}, {"appliedDurationUs", r.clip.transition.durationUs}};
+}
+
+json setTransitionAll(Ctx& c) {
+  auto& m = c.p.tracks[0].clips;
+  if (m.size() < 2) fail("NO_SEAM", "there are no seams yet");
+  int applied = 0, skipped = 0;
+  for (size_t i = 0; i + 1 < m.size(); ++i) {
+    const Us room = std::min(m[i].durationUs(), m[i + 1].durationUs()) / 2;
+    if (room < kMinTransitionUs) { ++skipped; continue; }
+    m[i].transition = {c.a.at("type"), std::min(toUs(c.a.value("durationSec", 0.5)), room), m[i + 1].id};
+    ++applied;
+  }
+  c.p.relayout();
+  return {{"applied", applied}, {"skipped", skipped}};
+}
+
+json setKeyframe(Ctx& c) {
+  auto r = clipArg(c);
+  const std::string prop = c.a.at("property");
+  const double v = c.a.at("value");
+  checkRange(prop, v);
+  const Us t = c.a.contains("clipTimeSec") ? toUs(c.a["clipTimeSec"]) : c.p.playheadUs - r.clip.startUs;
+  if (t < 0 || t > r.clip.durationUs()) fail("OUT_OF_RANGE", "the keyframe is outside the clip");
+  auto& ks = r.clip.keyframes[prop];
+  Keyframe k{t, v, c.a.value("ease", "linear")};
+  auto it = std::lower_bound(ks.begin(), ks.end(), t, [](const Keyframe& f, Us x) { return f.t < x; });
+  if (it != ks.end() && it->t == t) *it = k; else ks.insert(it, k);
+  return {{"clipId", c.a["clipId"]}, {"count", ks.size()}};
+}
+
+json setClipProperties(Ctx& c) {
+  auto r = clipArg(c);
+  auto& k = r.clip; auto& a = c.a;
+  for (auto& prop : kProps) if (a.contains(prop)) {
+    checkRange(prop, a[prop]);
+    k.props[prop] = a[prop];
+    k.keyframes.erase(prop);  // a fixed value replaces the animation
+  }
+  if (a.contains("muted")) k.muted = a["muted"];
+  if (a.contains("blendMode")) k.blendMode = a["blendMode"];
+  if (a.contains("filter")) k.filter = a["filter"];
+  if (a.contains("filterIntensity")) k.filterIntensity = a["filterIntensity"];
+  if (a.contains("fadeInSec")) k.fadeInUs = toUs(a["fadeInSec"]);
+  if (a.contains("fadeOutSec")) k.fadeOutUs = toUs(a["fadeOutSec"]);
+  if (a.contains("text")) { if (k.type != "text") fail("BAD_PARAM", "not a text clip"); k.text = a["text"]; }
+  if (a.contains("style")) k.style.merge_patch(a["style"]);
+  if (!k.style.is_object()) k.style = json::object();
+  return {{"clip", clipToJson(k)}};
+}
+
+json setSpeed(Ctx& c) {
+  auto r = clipArg(c);
+  auto& k = r.clip;
+  if (k.type != "video" && k.type != "audio") fail("BAD_PARAM", "only video and audio have a speed");
+  if (k.freezeAtUs >= 0) fail("BAD_PARAM", "a freeze frame has no speed");
+  const double s = c.a.at("speed"), f = k.speed / s;
+  for (auto& [_, ks] : k.keyframes) {
+    for (auto& x : ks) x.t = std::llround(x.t * f);
+    // Extreme speed-ups can land two keyframes on one microsecond.
+    ks.erase(std::unique(ks.begin(), ks.end(), [](auto& a, auto& b) { return a.t == b.t; }), ks.end());
+  }
+  k.speed = s;
+  requireLength(k);
+  if (r.track && !isFree(c.p.tracks[r.track], k.startUs, k.endUs(), k.id)) fail("COLLISION", "the slower clip would overlap the next one");
+  return placed(c.p, c.a["clipId"]);
+}
+
+json exportPlan(Ctx& c) {
+  auto& a = c.a;
+  const std::string res = a.value("resolution", "1080p"), codec = a.value("codec", "h264");
+  const int s = res == "720p" ? 720 : res == "750p" ? 750 : res == "2K" ? 1440 : res == "4K" ? 2160 : 1080;
+  const double r = ratioValue(c.p.ratio);
+  auto even = [](double x) { return int(std::llround(x / 2)) * 2; };  // encoders need even sizes
+  const int w = r >= 1 ? even(s * r) : s, h = r >= 1 ? s : even(s / r);
+  const int fps = a.value("fps", c.p.fps);
+  if (fps != 24 && fps != 30 && fps != 60) fail("BAD_PARAM", "fps must be 24, 30 or 60");
+  const double kbps = a.contains("videoKbps") ? a["videoKbps"].get<double>()
+                                              : std::round(w * double(h) * fps * (codec == "hevc" ? .07 : .11) / 1000);
+  const double sec = c.p.durationUs() / 1e6;
+  return {{"width", w}, {"height", h}, {"fps", fps}, {"codec", codec}, {"videoKbps", kbps}, {"audioKbps", 192},
+          {"frames", std::llround(sec * fps)}, {"estimatedBytes", std::llround((kbps + 192) * 1000 / 8 * sec)}};
+}
+
+const std::vector<Command>& commands() {
+  const Param id{"clipId", "string", "Id of the clip", true};
+  const Param time{"timeSec", "number", "Timeline time in seconds. Default: the playhead", false, 0, kMaxSeconds};
+  const Param track{"trackIndex", "integer", "0 is the main track. Use the current track count to create a new track", false, 0, 1000};
+  const Param trType{"type", "string", "Transition style", true, 0, 0, kTransitions};
+  const Param trDur{"durationSec", "number", "Length, 0.1 to 3 seconds. Shortened automatically for short clips", false, .1, 3};
+  static const std::vector<Command> table{
+    {"addClip", "Add media or text. Video and image go to the end of the main track unless index or trackIndex is given; text and stickers go to the playhead.", Kind::Edit,
+     {{"type", "string", "Kind of clip", true, 0, 0, {"video", "image", "audio", "text", "sticker"}},
+      {"source", "string", "File path or URI of the media"}, {"text", "string", "Content of a text clip"},
+      {"width", "integer", "Intrinsic pixel width", false, 1, 32768}, {"height", "integer", "Intrinsic pixel height", false, 1, 32768},
+      {"sourceDurationSec", "number", "Full length of the video or audio file", false, 0, kMaxSeconds},
+      {"durationSec", "number", "Length to use", false, 0.016, kMaxSeconds}, {"hasAudio", "boolean", "Whether a video has sound"},
+      track, {"index", "integer", "Position on the main track", false, 0, 100000},
+      {"startSec", "number", "Start time on any track above 0", false, 0, kMaxSeconds},
+      {"style", "object", "Text style, passed to the text renderer"}}, addClip},
+    {"deleteClip", "Remove a clip. The main track closes the gap by itself.", Kind::Edit, {id}, [](Ctx& c) -> json {
+       auto r = clipArg(c); eraseAt(c.p.tracks[r.track].clips, r.index); c.p.relayout(); return json::object(); }},
+    {"splitClip", "Cut a clip in two at a time.", Kind::Edit, {{"clipId", "string", "Default: the main-track clip at that time"}, time}, splitClip},
+    {"trimClip", "Set which part of the source file is used. Can also extend a clip again.", Kind::Edit,
+     {id, {"sourceInSec", "number", "First used second of the source", false, 0, kMaxSeconds},
+      {"sourceOutSec", "number", "Last used second of the source", false, 0, kMaxSeconds}}, trimClip},
+    {"moveClip", "Reorder a clip or move it to another track.", Kind::Edit,
+     {id, track, {"index", "integer", "New position, main track only", false, 0, 100000},
+      {"startSec", "number", "New start, other tracks only", false, 0, kMaxSeconds}}, moveClip},
+    {"duplicateClip", "Copy a clip with its effects and keyframes and place the copy after it.", Kind::Edit, {id}, [](Ctx& c) -> json {
+       auto r = clipArg(c); Clip k = r.clip; k.id = newId(c.p); k.transition = {}; k.startUs = r.clip.endUs();
+       auto& t = c.p.tracks[r.track]; const auto nid = k.id;
+       if (r.track && !isFree(t, k.startUs, k.endUs())) k.startUs = t.clips.back().endUs();
+       insertAt(t.clips, r.index + 1, k); return placed(c.p, nid); }},
+    {"cutRanges", "Remove several parts of one main-track clip at once, such as silences or bad takes. Captions and overlays shift with the picture; music does not.", Kind::Edit,
+     {id, {"ranges", "array", "List of {startSec, endSec} in SOURCE file time", true}}, cutRanges},
+    {"freezeFrame", "Hold the frame at a time on the main track.", Kind::Edit, {time, {"durationSec", "number", "Length of the hold", false, .1, 60}}, freezeFrame},
+    {"setSpeed", "Change constant playback speed.", Kind::Edit, {id, {"speed", "number", "1 is normal", true, .1, 100}}, setSpeed},
+    {"setReversed", "Play a clip backwards or forwards.", Kind::Edit, {id, {"reversed", "boolean", "true for backwards", true}}, [](Ctx& c) -> json {
+       auto r = clipArg(c); r.clip.reversed = c.a["reversed"]; return json::object(); }},
+    {"setClipProperties", "Set position, look, sound or text. Position is a fraction of the canvas from its centre. A fixed value removes that property's keyframes.", Kind::Edit,
+     {id, {"x", "number", "Horizontal offset"}, {"y", "number", "Vertical offset"}, {"scale", "number", "1 fits the canvas"},
+      {"rotation", "number", "Degrees"}, {"opacity", "number", "0 to 1"}, {"volume", "number", "0 to 4, 1 is unchanged"},
+      {"muted", "boolean", "Silence the clip"}, {"blendMode", "string", "How it mixes with layers below", false, 0, 0, kBlends},
+      {"filter", "string", "Filter id, empty for none"}, {"filterIntensity", "number", "0 to 1", false, 0, 1},
+      {"fadeInSec", "number", "Fade in", false, 0, 60}, {"fadeOutSec", "number", "Fade out", false, 0, 60},
+      {"text", "string", "New text"}, {"style", "object", "Style fields to change"}}, setClipProperties},
+    {"setAdjustment", "Set one colour adjustment. 0 removes it.", Kind::Edit,
+     {id, {"name", "string", "Which adjustment", true, 0, 0, kAdjust}, {"value", "number", "-1 to 1", true, -1, 1}}, [](Ctx& c) -> json {
+       auto r = clipArg(c); const std::string n = c.a["name"]; const double v = c.a["value"];
+       if (v == 0) r.clip.adjustments.erase(n); else r.clip.adjustments[n] = v; return json::object(); }},
+    {"setKeyframe", "Add or replace a keyframe.", Kind::Edit,
+     {id, {"property", "string", "What to animate", true, 0, 0, kProps}, {"value", "number", "Value at this time", true},
+      {"clipTimeSec", "number", "Seconds from the clip start. Default: the playhead", false, 0, kMaxSeconds},
+      {"ease", "string", "Curve to the next keyframe", false, 0, 0, kEases}}, setKeyframe},
+    {"clearKeyframes", "Remove all keyframes of one property.", Kind::Edit, {id, {"property", "string", "Property", true, 0, 0, kProps}}, [](Ctx& c) -> json {
+       auto r = clipArg(c); r.clip.keyframes.erase(c.a["property"].get<std::string>()); return json::object(); }},
+    {"setTransition", "Put a transition on the seam after a main-track clip. The two clips overlap for its length.", Kind::Edit, {id, trType, trDur}, setTransition},
+    {"removeTransition", "Turn the seam after a clip back into a plain cut.", Kind::Edit, {id}, [](Ctx& c) -> json {
+       auto r = clipArg(c); r.clip.transition = {}; c.p.relayout(); return json::object(); }},
+    {"setTransitionAll", "Apply one transition to every seam.", Kind::Edit, {trType, trDur}, setTransitionAll},
+    {"setCanvas", "Change canvas ratio, frame rate or background.", Kind::Edit,
+     {{"ratio", "string", "Canvas ratio", false, 0, 0, {"9:16", "16:9", "1:1", "4:5", "2.35:1"}}, {"fps", "integer", "24, 30 or 60", false, 24, 60},
+      {"background", "object", "{type: solid|blur|gradient|image, ...}"}}, [](Ctx& c) -> json {
+       if (c.a.contains("ratio")) c.p.ratio = c.a["ratio"];
+       if (c.a.contains("fps")) { int f = c.a["fps"]; if (f != 24 && f != 30 && f != 60) fail("BAD_PARAM", "fps must be 24, 30 or 60"); c.p.fps = f; }
+       if (c.a.contains("background")) {
+         auto& b = c.a["background"]; const auto t = b.contains("type") && b["type"].is_string() ? b["type"].get<std::string>() : "";
+         if (t != "solid" && t != "blur" && t != "gradient" && t != "image") fail("BAD_PARAM", "background.type must be solid, blur, gradient or image");
+         c.p.background = b; }
+       return json::object(); }},
+    {"setTrack", "Mute or hide a whole track.", Kind::Edit,
+     {{"trackIndex", "integer", "Track", true, 0, 1000}, {"muted", "boolean", "Silence it"}, {"hidden", "boolean", "Hide it"}}, [](Ctx& c) -> json {
+       size_t i = c.a["trackIndex"]; if (i >= c.p.tracks.size()) fail("TRACK_NOT_FOUND", "no such track");
+       if (c.a.contains("muted")) c.p.tracks[i].muted = c.a["muted"];
+       if (c.a.contains("hidden")) c.p.tracks[i].hidden = c.a["hidden"];
+       return json::object(); }},
+    {"renameProject", "Rename the project.", Kind::Edit, {{"name", "string", "New name", true}}, [](Ctx& c) -> json { c.p.name = c.a["name"]; return json::object(); }},
+    {"setPlayhead", "Move the playhead. Saved, but not part of undo.", Kind::View, {{"timeSec", "number", "Time", true, 0, kMaxSeconds}}, [](Ctx& c) -> json {
+       c.p.playheadUs = std::min(c.p.snap(toUs(c.a["timeSec"])), c.p.durationUs()); return {{"playheadUs", c.p.playheadUs}}; }},
+    {"getProject", "Read the whole project.", Kind::Query, {}, [](Ctx& c) -> json { return toJson(c.p); }},
+    {"getFrame", "Read every visible layer and sound at a time.", Kind::Query, {time}, [](Ctx& c) -> json {
+       return evaluateFrame(c.p, c.a.contains("timeSec") ? toUs(c.a["timeSec"]) : c.p.playheadUs); }},
+    {"getSeamPreview", "Read the 2 second loop to play when a seam is tapped.", Kind::Query, {id}, [](Ctx& c) -> json {
+       auto r = clipArg(c); auto& m = c.p.tracks[0].clips;
+       if (r.track || r.index + 1 >= m.size()) fail("NO_SEAM", "there is no seam after this clip");
+       const Us seam = r.clip.endUs() - r.clip.transition.durationUs / 2;
+       return {{"seamUs", seam}, {"playheadUs", std::max(Us(0), seam - 1000000)},
+               {"loopStartUs", std::max(Us(0), seam - 1000000)}, {"loopEndUs", std::min(c.p.durationUs(), seam + 1000000)}}; }},
+    {"getExportPlan", "Work out export size, bitrate and estimated file size.", Kind::Query,
+     {{"resolution", "string", "Short side", false, 0, 0, {"720p", "750p", "1080p", "2K", "4K"}}, {"fps", "integer", "24, 30 or 60", false, 24, 60},
+      {"codec", "string", "Video codec", false, 0, 0, {"h264", "hevc"}}, {"videoKbps", "number", "Custom bitrate", false, 100, 400000}}, exportPlan},
+  };
+  return table;
+}
+
+void checkParams(const Command& cmd, const json& a) {
+  if (!a.is_object()) fail("BAD_PARAM", "params must be an object");
+  for (auto& [key, v] : a.items()) {
+    auto it = std::find_if(cmd.params.begin(), cmd.params.end(), [&, k = key](auto& p) { return p.name == k; });
+    if (it == cmd.params.end()) fail("BAD_PARAM", cmd.name + " has no parameter " + key);
+    const bool ok = it->type == "string" ? v.is_string() : it->type == "number" ? v.is_number()
+                  : it->type == "integer" ? v.is_number_integer() : it->type == "boolean" ? v.is_boolean()
+                  : it->type == "object" ? v.is_object() : v.is_array();
+    if (!ok) fail("BAD_PARAM", key + " must be of type " + it->type);
+    if (v.is_number() && (v.get<double>() < it->min || v.get<double>() > it->max)) fail("BAD_PARAM", key + " is out of range");
+    if (!it->options.empty() && std::find(it->options.begin(), it->options.end(), v.get<std::string>()) == it->options.end())
+      fail("BAD_PARAM", key + " has an unknown value");
+  }
+  for (auto& p : cmd.params) if (p.required && !a.contains(p.name)) fail("BAD_PARAM", cmd.name + " needs " + p.name);
+}
+
+// Lets later batch steps use earlier results: "$0.clipId" is the clipId returned by step 0.
+void resolveRefs(json& v, const json& results) {
+  if (v.is_structured()) { for (auto& x : v) resolveRefs(x, results); return; }
+  if (!v.is_string()) return;
+  const std::string s = v;
+  const auto dot = s.find('.');
+  if (s.size() < 4 || s[0] != '$' || dot == std::string::npos || dot < 2 || dot > 6 ||
+      !std::all_of(s.begin() + 1, s.begin() + long(dot), [](unsigned char c) { return std::isdigit(c); })) return;
+  const size_t i = std::stoul(s.substr(1, dot - 1));
+  const auto key = s.substr(dot + 1);
+  if (i >= results.size() || !results[i].contains(key)) fail("BAD_PARAM", "nothing to fill in for " + s);
+  v = json(results[i][key]);
+}
+} // namespace
+
+json CutvexEngine::run(const std::string& name, const json& a) {
+  if ((name == "undo" || name == "redo")) {
+    auto &from = name == "undo" ? undo_ : redo_, &to = name == "undo" ? redo_ : undo_;
+    if (from.empty()) fail(name == "undo" ? "NOTHING_TO_UNDO" : "NOTHING_TO_REDO", "history is empty");
+    to.push_back(std::move(p_)); p_ = std::move(from.back()); from.pop_back();
+    store();
+    return {{"canUndo", !undo_.empty()}, {"canRedo", !redo_.empty()}};
+  }
+  auto commit = [&](Project next) {
+    next.validate();  // last line of defence: a broken state is never kept
+    undo_.push_back(std::move(p_));
+    if (undo_.size() > kUndoDepth) undo_.pop_front();
+    redo_.clear();
+    p_ = std::move(next);
+    store();
+  };
+  if (name == "batch") {
+    if (!a.is_object() || !a.contains("commands") || !a["commands"].is_array() || a["commands"].empty())
+      fail("BAD_PARAM", "batch needs a non-empty commands list");
+    Project next = p_;
+    json results = json::array();
+    bool edits = false;
+    for (auto& s : a["commands"]) {
+      const std::string at = "step " + std::to_string(results.size()) + ": ";
+      try {
+        if (!s.is_object() || !s.contains("command") || !s["command"].is_string()) fail("BAD_REQUEST", "missing command");
+        const std::string n = s["command"];
+        auto it = std::find_if(commands().begin(), commands().end(), [&](auto& c) { return c.name == n; });
+        if (it == commands().end()) fail("UNKNOWN_COMMAND", "cannot use " + n + " in a batch");
+        json params = s.value("params", json::object());
+        resolveRefs(params, results);
+        checkParams(*it, params);
+        Ctx c{next, params};
+        json r = it->fn(c);
+        results.push_back(std::move(r));
+        edits |= it->kind != Kind::Query;
+      } catch (Error& e) { throw Error{e.code, at + e.message}; }
+    }
+    if (edits) commit(std::move(next));
+    return {{"results", results}};
+  }
+  auto it = std::find_if(commands().begin(), commands().end(), [&](auto& c) { return c.name == name; });
+  if (it == commands().end()) fail("UNKNOWN_COMMAND", "unknown command " + name);
+  checkParams(*it, a);
+  if (it->kind == Kind::Query) { Ctx c{p_, a}; return it->fn(c); }
+  Project next = p_;
+  Ctx c{next, a};
+  json r = it->fn(c);
+  if (it->kind == Kind::View) { p_ = std::move(next); store(); }
+  else commit(std::move(next));
+  return r;
+}
+
+void CutvexEngine::store() {
+  ++revision_;
+  p_.playheadUs = std::min(p_.playheadUs, p_.durationUs());
+  if (saver_) saver_->submit(p_);
+}
+
+json CutvexEngine::executeCommand(const json& q) {
+  std::lock_guard l(m_);
+  auto error = [&](const std::string& c, const std::string& m) {
+    return json{{"ok", false}, {"revision", revision_}, {"error", {{"code", c}, {"message", m}}}};
+  };
+  try {
+    if (!q.is_object() || !q.contains("command") || !q["command"].is_string()) return error("BAD_REQUEST", "missing command");
+    json r = run(q["command"], q.value("params", json::object()));
+    return {{"ok", true}, {"revision", revision_}, {"result", std::move(r)}};
+  } catch (const Error& e) { return error(e.code, e.message);
+  } catch (const std::exception& e) { return error("INTERNAL", e.what()); }
+}
+std::string CutvexEngine::executeCommand(const std::string& s) {
+  json q = json::parse(s, nullptr, false);
+  if (q.is_discarded()) return R"({"ok":false,"error":{"code":"BAD_REQUEST","message":"not valid JSON"}})";
+  return executeCommand(q).dump();
+}
+
+json CutvexEngine::open(const std::string& path) {
+  std::lock_guard l(m_);
+  saver_.reset();  // finishes writing the previous draft
+  std::string source = "new";
+  Project next;
+  bool damaged = false;
+  for (auto& [file, label] : {std::pair{path, "draft"}, std::pair{path + ".bak", "backup"}}) {
+    std::ifstream f(file);
+    if (!f) continue;
+    std::stringstream ss; ss << f.rdbuf();
+    try {
+      json j = json::parse(ss.str());
+      next = projectFromJson(j); source = label; break;
+    } catch (const std::exception&) { damaged = true;
+    } catch (const Error& e) {
+      if (e.code == "UNSUPPORTED_VERSION") return {{"ok", false}, {"error", {{"code", e.code}, {"message", e.message}}}};
+      damaged = true;
+    }
+  }
+  // Never let a fresh project silently overwrite a draft we could not read.
+  if (source == "new" && damaged) return {{"ok", false}, {"error", {{"code", "DAMAGED_DRAFT"}, {"message", "the draft and its backup cannot be read"}}}};
+  p_ = std::move(next);
+  undo_.clear(); redo_.clear(); ++revision_;
+  saver_ = std::make_unique<AutoSaver>(path);
+  return {{"ok", true}, {"revision", revision_}, {"result", {{"loadedFrom", source}, {"playheadUs", p_.playheadUs}}}};
+}
+bool CutvexEngine::flush() { std::lock_guard l(m_); return !saver_ || saver_->flush(); }
+Project CutvexEngine::snapshot() const { std::lock_guard l(m_); return p_; }
+
+json CutvexEngine::toolSchema() {
+  json tools = json::array();
+  for (auto& c : commands()) {
+    json props = json::object(), req = json::array();
+    for (auto& p : c.params) {
+      json s{{"type", p.type}, {"description", p.desc}};
+      if (!p.options.empty()) s["enum"] = p.options;
+      else if (p.max < 1e9) { s["minimum"] = p.min; s["maximum"] = p.max; }
+      if (p.name == "ranges") s["items"] = {{"type", "object"}, {"required", {"startSec", "endSec"}},
+          {"properties", {{"startSec", {{"type", "number"}}}, {"endSec", {{"type", "number"}}}}}};
+      props[p.name] = s;
+      if (p.required) req.push_back(p.name);
+    }
+    tools.push_back({{"name", c.name}, {"description", c.desc},
+                     {"input_schema", {{"type", "object"}, {"properties", props}, {"required", req}, {"additionalProperties", false}}}});
+  }
+  const json none{{"type", "object"}, {"properties", json::object()}};
+  tools.push_back({{"name", "undo"}, {"description", "Undo the last edit or batch."}, {"input_schema", none}});
+  tools.push_back({{"name", "redo"}, {"description", "Redo."}, {"input_schema", none}});
+  tools.push_back({{"name", "batch"},
+    {"description", "Run several commands as one all-or-nothing edit and one undo step. Use \"$0.clipId\" to refer to a value returned by step 0."},
+    {"input_schema", {{"type", "object"}, {"required", {"commands"}}, {"properties", {{"commands", {{"type", "array"},
+      {"items", {{"type", "object"}, {"required", {"command"}}, {"properties", {{"command", {{"type", "string"}}}, {"params", {{"type", "object"}}}}}}}}}}}}}});
+  return tools;
+}
+} // namespace cutvex

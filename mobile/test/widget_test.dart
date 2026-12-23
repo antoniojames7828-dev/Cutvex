@@ -1,24 +1,174 @@
+import 'dart:convert';
 import 'dart:io';
 
+import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
-
+import 'package:kineo_studio/core/app_state.dart';
+import 'package:kineo_studio/core/project.dart';
 import 'package:kineo_studio/main.dart';
 
+/// Runs the real screens on the real C++ engine (CUTVEX_LIB). Only Android itself is faked.
 void main() {
-  testWidgets('opens on an empty timeline', (WidgetTester tester) async {
-    // The app looks for a saved draft on start; point it at an empty folder.
-    final dir = Directory.systemTemp.createTempSync('cutvex_test');
-    addTearDown(() => dir.deleteSync(recursive: true));
-    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
-      const MethodChannel('plugins.flutter.io/path_provider'),
-      (call) async => dir.path,
-    );
+  late Directory dir;
+  late List<String> gallery;
+  final exports = <Map<dynamic, dynamic>>[];
 
-    await tester.pumpWidget(const KineoStudioApp());
+  setUp(() {
+    dir = Directory.systemTemp.createTempSync('cutvex_test');
+    gallery = ['content://a.mp4', 'content://b.jpg'];
+    exports.clear();
+    final m = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    m.setMockMethodCallHandler(
+        const MethodChannel('plugins.flutter.io/path_provider'), (_) async => dir.path);
+    m.setMockMethodCallHandler(const MethodChannel('cutvex/media'), (c) async {
+      switch (c.method) {
+        case 'pick':
+          return gallery;
+        case 'capabilities':
+          return {'maxShortSide': 1080};
+        case 'probe':
+          final uri = (c.arguments as Map)['uri'] as String;
+          if (uri.contains('broken')) throw PlatformException(code: 'MEDIA', message: 'cannot be read');
+          final video = uri.endsWith('mp4');
+          return {
+            'type': video ? 'video' : 'image', 'name': uri, 'durationUs': video ? 4000000 : 0,
+            'width': 1080, 'height': 1920, 'hasAudio': video,
+          };
+      }
+      return true;
+    });
+    m.setMockMethodCallHandler(
+        const MethodChannel('cutvex/player'), (c) async => c.method == 'create' ? 1 : null);
+    m.setMockMethodCallHandler(const MethodChannel('cutvex/export'), (c) async {
+      if (c.method == 'start') exports.add(c.arguments as Map);
+      return null;
+    });
+    for (final e in ['cutvex/player/events', 'cutvex/export/events']) {
+      m.setMockStreamHandler(EventChannel(e), MockStreamHandler.inline(onListen: (_, __) {}));
+    }
+  });
+  tearDown(() => dir.deleteSync(recursive: true));
 
-    expect(find.text('Cutvex Editor'), findsOneWidget);
-    expect(find.text('Tap + Media to build your timeline'), findsOneWidget);
-    expect(find.text('Media'), findsOneWidget);
+  Future<void> settle(WidgetTester t) async {
+    for (var i = 0; i < 30; i++) {
+      await t.pump(const Duration(milliseconds: 50));
+    }
+  }
+
+  Future<void> launch(WidgetTester t) async {
+    t.view.physicalSize = const Size(1080, 2340);
+    t.view.devicePixelRatio = 2.75;
+    addTearDown(t.view.reset);
+    await t.pumpWidget(CutvexApp(key: UniqueKey(), state: AppState()));
+    await t.pump(const Duration(milliseconds: 2900));
+    expect(find.text('New Video'), findsNothing); // the splash lasts three seconds
+    await settle(t);
+    expect(find.text('New Video'), findsOneWidget);
+  }
+
+  Future<void> close(WidgetTester t) async {
+    await t.pumpWidget(const SizedBox());
+    await t.pump(const Duration(seconds: 1));
+  }
+
+  Project saved() {
+    final d = Directory('${dir.path}/projects').listSync().single;
+    return Project.fromJson(
+        jsonDecode(File('${d.path}/draft.json').readAsStringSync()) as Map<String, dynamic>);
+  }
+
+  testWidgets('import, split, undo, trim, resume and export', (t) async {
+    await launch(t);
+    await t.tap(find.text('New Video'));
+    await settle(t);
+    expect(find.text('00:07'), findsNothing);
+    expect(find.textContaining('00:07 / 00:07', findRichText: true), findsOneWidget); // auto-tail
+    expect(find.byIcon(Icons.play_arrow_rounded), findsOneWidget);
+
+    await t.tap(find.text('Split')); // the playhead is at the very end
+    await t.pump();
+    expect(find.textContaining('Move the timeline into a clip'), findsOneWidget);
+
+    // Drag five seconds back (60 px per second), into the video.
+    await t.timedDragFrom(const Offset(120, 560), const Offset(300, 0), const Duration(seconds: 2));
+    await settle(t);
+    await t.tap(find.text('Split'));
+    await settle(t);
+    expect(find.bySemanticsLabel(RegExp('^Clip ')), findsNWidgets(3));
+
+    await t.tap(find.byTooltip('Undo'));
+    await settle(t);
+    expect(find.bySemanticsLabel(RegExp('^Clip ')), findsNWidgets(2));
+    await t.tap(find.byTooltip('Redo'));
+    await settle(t);
+
+    await t.tap(find.bySemanticsLabel(RegExp('^Clip 2')));
+    await settle(t);
+    final edge = find.byKey(const ValueKey('trim-start'));
+    final box = t.getRect(edge);
+    await t.timedDragFrom(box.center, const Offset(60, 0), const Duration(milliseconds: 500));
+    await settle(t);
+
+    await t.tap(find.text('Export'));
+    await settle(t);
+    expect(find.textContaining('about'), findsOneWidget);
+    await t.tap(find.textContaining('about'));
+    await settle(t);
+    expect(exports.single['width'], 1080);
+    expect(exports.single['height'], 1920);
+    expect((exports.single['clips'] as List).length, 3);
+    expect(find.text('0%'), findsOneWidget);
+    await t.tap(find.text('Cancel export'));
+    await settle(t);
+    await t.tap(find.byTooltip('Back to editor'));
+    await settle(t);
+    await t.tap(find.byTooltip('Close project'));
+    await settle(t);
+
+    final p = saved();
+    expect(p.clips.length, 3);
+    expect(p.clips[1].startUs, p.clips[0].endUs);
+    // Trimmed by about a second, on a whole frame.
+    final cut = p.clips[1].inUs - p.clips[0].outUs;
+    expect(cut, inInclusiveRange(600000, 1100000));
+    expect((cut * 30 / 1e6 - (cut * 30 / 1e6).round()).abs(), lessThan(.001));
+    expect(p.playheadUs, greaterThan(0));
+
+    await launch(t); // a fresh start of the app
+    expect(find.text('Recent projects'), findsOneWidget);
+    await t.tap(find.bySemanticsLabel(RegExp('^Open project')));
+    await settle(t);
+    expect(find.bySemanticsLabel(RegExp('^Clip ')), findsNWidgets(3));
+    expect(find.textContaining('${clock(p.playheadUs)} / ', findRichText: true), findsOneWidget);
+    await close(t);
+  });
+
+  testWidgets('cancelled or unreadable imports leave no project behind', (t) async {
+    await launch(t);
+    gallery = [];
+    await t.tap(find.text('New Video'));
+    await settle(t);
+    expect(find.text('Quick tools'), findsOneWidget);
+    gallery = ['content://broken'];
+    await t.tap(find.text('New Video'));
+    await settle(t);
+    await settle(t);
+    expect(find.text('Quick tools'), findsOneWidget);
+    expect(find.textContaining('Projects you start'), findsOneWidget);
+    await close(t);
+  });
+
+  testWidgets('unfinished tools say so, and the theme is remembered', (t) async {
+    await launch(t);
+    await t.tap(find.text('AI Agent'));
+    await t.pump(const Duration(milliseconds: 500));
+    expect(find.textContaining('not built yet'), findsOneWidget);
+    await t.tap(find.text('White'));
+    await settle(t);
+    await t.tap(find.text('Projects').last);
+    await settle(t);
+    expect(jsonDecode(File('${dir.path}/settings.json').readAsStringSync()), {'white': true});
+    await close(t);
   });
 }

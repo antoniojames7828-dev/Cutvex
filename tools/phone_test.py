@@ -1,0 +1,128 @@
+"""Uses the finished APK like a person would, on an emulated phone.
+
+Import three files from the real Android gallery picker, play, split, trim, export at 1080p,
+reopen the project, and check the exported video. Screenshots go to phone-test/.
+"""
+import json, os, re, subprocess, sys, time
+import xml.etree.ElementTree as ET
+
+APK, OUT, APP = sys.argv[1], "phone-test", "com.example.kineo_studio"
+os.makedirs(OUT, exist_ok=True)
+
+
+def sh(*a, check=True, binary=False):
+    r = subprocess.run(a, capture_output=True)
+    if check and r.returncode:
+        raise SystemExit(f"FAILED {' '.join(a)}\n{r.stdout.decode(errors='replace')}{r.stderr.decode(errors='replace')}")
+    return r.stdout if binary else r.stdout.decode(errors="replace")
+
+
+def adb(*a, **k): return sh("adb", *a, **k)
+
+
+shots = 0
+def shot(name):
+    global shots
+    shots += 1
+    with open(f"{OUT}/{shots:02d}-{name}.png", "wb") as f:
+        f.write(adb("exec-out", "screencap", "-p", binary=True))
+    print("shot", name, flush=True)
+
+
+def nodes():
+    for _ in range(4):
+        adb("shell", "uiautomator dump /sdcard/ui.xml", check=False)
+        try:
+            root = ET.fromstring(adb("shell", "cat /sdcard/ui.xml", check=False))
+        except ET.ParseError:
+            time.sleep(1); continue
+        found = []
+        for n in root.iter("node"):
+            x = [int(v) for v in re.findall(r"\d+", n.get("bounds"))]
+            found.append((n.get("text") or n.get("content-desc") or n.get("hint") or "", x))
+        return found
+    return []
+
+
+def wait(pattern, seconds=30):
+    end = time.time() + seconds
+    while time.time() < end:
+        hit = [n for n in nodes() if re.search(pattern, n[0], re.S)]
+        if hit: return hit
+        time.sleep(1)
+    shot("missing")
+    print("ON SCREEN:", [n[0] for n in nodes() if n[0]])
+    print(adb("logcat", "-d", "-t", "300", check=False)[-12000:])
+    raise SystemExit(f"FAILED: never saw {pattern!r}")
+
+
+def press(box): adb("shell", f"input tap {(box[0]+box[2])//2} {(box[1]+box[3])//2}")
+def tap(pattern, seconds=30): press(wait(pattern, seconds)[0][1])
+
+
+def ffmpeg(*a): sh("ffmpeg", "-y", "-v", "error", *a)
+ffmpeg("-f", "lavfi", "-i", "testsrc2=s=1280x720:r=30:d=4", "-f", "lavfi", "-i", "sine=440:d=4",
+       "-pix_fmt", "yuv420p", "-c:v", "libx264", "-c:a", "aac", "-shortest", "wide.mp4")
+ffmpeg("-f", "lavfi", "-i", "smptebars=s=720x1280:r=30:d=3", "-pix_fmt", "yuv420p", "-c:v", "libx264", "tall.mp4")
+ffmpeg("-f", "lavfi", "-i", "mandelbrot=s=3000x4000", "-frames:v", "1", "-update", "1", "photo.jpg")
+adb("shell", "mkdir -p /sdcard/DCIM/Camera")
+for f in ("wide.mp4", "tall.mp4", "photo.jpg"):
+    adb("push", f, "/sdcard/DCIM/Camera/")
+adb("shell", "content call --method scan_volume --uri content://media --arg external_primary")
+adb("install", "-r", APK)
+adb("logcat", "-c")
+adb("shell", f"am start -W -n {APP}/.MainActivity")
+time.sleep(1.2); shot("splash")
+wait("New Video"); shot("home")
+tap("^White$"); time.sleep(1); shot("home-white"); tap("^Black$")
+tap("New Video")
+media = wait(r"(?i)(photo|video) taken|media", 40); shot("gallery")
+media = [n for n in media if re.search(r"(?i)(photo|video).* taken", n[0])] or media
+print("gallery items:", [m[0] for m in media])
+for m in media[:3]:
+    press(m[1]); time.sleep(1.5)
+shot("gallery-chosen")
+tap(r"^(Add|Done|Select)( \(\d+\))?$")
+clips = wait(r"^Clip 3", 60); time.sleep(3); shot("editor")
+print("timeline:", [n[0] for n in nodes() if n[0].startswith("Clip")])
+tap("^Play$"); time.sleep(2.2); shot("playing"); time.sleep(3.5); shot("playing-later"); time.sleep(8)
+size = [int(v) for v in re.findall(r"\d+", adb("shell", "wm size"))][:2]
+y = clips[0][1][1] + 10
+row = wait("Add text")[0][1]; ry = (row[1] + row[3]) // 2 + 60
+adb("shell", f"input swipe {size[0]//4} {ry} {size[0]*3//4} {ry} 1500"); time.sleep(2)
+tap("^Split$"); wait("^Clip 4"); time.sleep(1); shot("split")
+seen = [n for n in nodes() if n[0].startswith("Clip")]
+mid = [n for n in seen if n[1][0] <= size[0]//2 + 20 <= n[1][2]][-1]
+adb("shell", f"input tap {size[0]//2 + 40} {(mid[1][1]+mid[1][3])//2}"); time.sleep(1)
+end = wait("^Trim start$")[0][1]; shot("selected")
+cx, cy = (end[0]+end[2])//2, (end[1]+end[3])//2
+adb("shell", f"input swipe {cx} {cy} {cx+90} {cy} 900"); time.sleep(2); shot("trimmed")
+after = [n[0] for n in nodes() if n[0].startswith("Clip")]
+print("before trim:", [n[0] for n in seen], "after:", after)
+tap("^Export$"); wait("Frame rate"); time.sleep(1); shot("export")
+total = None
+tap("about .*B")
+for i in range(3):
+    time.sleep(2.5); shot(f"exporting-{i}")
+start = time.time()
+done = wait(r"Saved to your gallery|did not finish", 420); shot("export-done")
+print("export screen:", [n[0] for n in nodes() if n[0]])
+if "did not finish" in done[0][0]:
+    print(adb("logcat", "-d", "-t", "600", check=False)[-15000:]); raise SystemExit("FAILED: export")
+path = adb("shell", "find /sdcard/ -name 'Cutvex_*.mp4' 2>/dev/null", check=False).split()
+print("in gallery:", path)
+adb("pull", path[-1], f"{OUT}/export.mp4")
+info = json.loads(sh("ffprobe", "-v", "error", "-show_streams", "-show_format", "-of", "json", f"{OUT}/export.mp4"))
+for s in info["streams"]:
+    print("stream:", {k: s.get(k) for k in ("codec_name", "width", "height", "avg_frame_rate", "duration", "bit_rate", "side_data_list")})
+ffmpeg("-i", f"{OUT}/export.mp4", "-vf", "fps=1,scale=-2:320,tile=12x1", "-frames:v", "1", f"{OUT}/export-frames.png")
+tap("^Back to editor$"); tap("^Close project$"); wait("Recent projects"); time.sleep(1.5); shot("home-with-project")
+adb("shell", f"am force-stop {APP}"); adb("shell", f"am start -W -n {APP}/.MainActivity")
+tap("^Open project"); wait("^Clip "); time.sleep(3); shot("reopened")
+crashes = [l for l in adb("logcat", "-d", check=False).splitlines() if "FATAL EXCEPTION" in l or ("flutter" in l and "Exception" in l)]
+print("crashes:", crashes)
+v = next(s for s in info["streams"] if s["codec_type"] == "video")
+assert {v["width"], v["height"]} & {1080}, "export is not 1080p"
+assert any(s["codec_type"] == "audio" for s in info["streams"]), "export has no sound"
+assert not crashes
+print("PHONE TEST PASSED")

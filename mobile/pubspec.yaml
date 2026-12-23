@@ -1,5 +1,5 @@
 name: kineo_studio
-description: Kineo Studio AI video editor and timeline app.
+description: Cutvex Editor, a mobile video editor.
 publish_to: "none"
 version: 1.0.0+1
 
@@ -10,12 +10,9 @@ dependencies:
   flutter:
     sdk: flutter
   cupertino_icons: ^1.0.8
-  fc_native_video_thumbnail: ^0.15.0
+  ffi: ^2.1.3
   gal: ^2.3.0
-  http: ^1.2.2
   path_provider: ^2.1.4
-  photo_manager: ^3.6.3
-  video_player: ^2.9.2
 
 dev_dependencies:
   flutter_test:
