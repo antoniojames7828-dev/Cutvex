@@ -273,9 +273,14 @@ void main() {
     c = saved().all.singleWhere((x) => x.isAudio);
     expect(c.endUs, 7000000); // ends with the video
     await tool(t, 'Sound');
+    await t.scrollUntilVisible(find.text('Quieter while others speak'), 60, scrollable: find.ancestor(of: find.text('Mute'), matching: find.byType(Scrollable)).first);
+    await t.ensureVisible(find.text('Quieter while others speak'));
+    await settle(t);
     await t.tap(find.text('Quieter while others speak'));
     await settle(t);
-    await t.scrollUntilVisible(find.text('Find the beat'), 60, scrollable: find.byType(Scrollable).last);
+    await t.scrollUntilVisible(find.text('Find the beat'), 60, scrollable: find.ancestor(of: find.text('Mute'), matching: find.byType(Scrollable)).first);
+    await t.ensureVisible(find.text('Find the beat'));
+    await settle(t);
     await t.tap(find.text('Find the beat'));
     await settle(t);
     await t.tap(find.text('Voice'));

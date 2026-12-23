@@ -110,7 +110,8 @@ object Drawn {
                 color = color(o, "color", Color.WHITE); style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND
                 strokeWidth = (o.optDouble("width", .015) * minOf(w, h)).toFloat()
             }
-            fun x(k: Int) = (pts.getDouble(k * 2) * w).toFloat(); fun y(k: Int) = (pts.getDouble(k * 2 + 1) * h).toFloat()
+            fun x(k: Int) = (pts.getDouble(k * 2) * w).toFloat()
+            fun y(k: Int) = (pts.getDouble(k * 2 + 1) * h).toFloat()
             if (o.optBoolean("glow")) p.setShadowLayer(p.strokeWidth, 0f, 0f, p.color)
             val path = Path().apply { moveTo(x(0), y(0)) }
             for (k in 1 until n) path.quadTo(x(k - 1), y(k - 1), (x(k - 1) + x(k)) / 2, (y(k - 1) + y(k)) / 2)
