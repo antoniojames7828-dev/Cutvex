@@ -157,6 +157,7 @@ class _TransitionSheetState extends State<TransitionSheet> {
         button: true,
         selected: on,
         child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
           onTap: () => _choose(type),
           child: SizedBox(
             width: 72,

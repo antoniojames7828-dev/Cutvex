@@ -142,6 +142,8 @@ def pick_first():
 adb("shell", f"input tap {size[0]//2 + 40} {ry}"); time.sleep(1)
 tap("^Seam"); tap("^Camera"); time.sleep(1); tap("Whip pan"); time.sleep(3); shot("whip-chosen"); tap("Whip pan"); time.sleep(3); picture("transition-a"); picture("transition-b"); picture("transition-c")
 tap("^Done$"); time.sleep(1.5)
+seams = [n[0] for n in nodes() if n[0].startswith("Seam")]; print("layers seams:", seams)
+if not any("whipPan" in x for x in seams): failures.append("the transition was not applied")
 scroll_tools()
 tap("^Overlay$"); pick_first(); picture("overlay")
 adb("shell", f"input swipe {size[0]//2} {int(info_h*.36)} {int(size[0]*.75)} {int(info_h*.36)} 900"); time.sleep(2); shot("overlay-moved")
