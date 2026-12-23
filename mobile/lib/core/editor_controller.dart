@@ -158,8 +158,8 @@ class EditorController extends ChangeNotifier {
     for (final p in good) {
       final total = project.durationUs;
       var length = p['type'] == 'video' ? ((p['sourceDurationSec'] as double) * 1e6).round() : 3000000;
-      final from = math.max(0, math.min(playhead.value, total - math.min(length, 1000000)));
-      length = math.min(length, math.max(500000, total - from));
+      final from = math.max<int>(0, math.min<int>(playhead.value, total - math.min<int>(length, 1000000)));
+      length = math.min<int>(length, math.max<int>(500000, total - from));
       final error = edit('batch', {
         'commands': [
           {
