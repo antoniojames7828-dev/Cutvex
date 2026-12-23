@@ -200,7 +200,7 @@ class _SoundSheetState extends State<SoundSheet> {
     final error = await _c.findBeats(c);
     if (!mounted) return;
     setState(() => _listening = false);
-    toast(context, error ?? '${_c.clip(c.id)?.markers.length ?? 0} beats marked. Clips snap to them when you move them.', above: 340);
+    if (error != null) toast(context, error, above: 340);
   }
 
   @override
@@ -245,6 +245,8 @@ class _SoundSheetState extends State<SoundSheet> {
                 icon: const Icon(Icons.auto_graph_rounded),
                 label: Text(_listening ? 'Listening...' : 'Find the beat'),
               ),
+            if (c.markers.isNotEmpty)
+              Text('${c.markers.length} beats marked. Clips snap to them when you move them.', style: TextStyle(color: Look.black.dim)),
           ]),
           ListView(padding: const EdgeInsets.all(16), children: [
             Choices(options: _voices, value: c.sound['voice'] as String? ?? 'none', onChanged: (v) => _do('setSound', {'voice': v})),
