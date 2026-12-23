@@ -40,6 +40,13 @@ class MediaLibrary(private val activity: Activity, messenger: BinaryMessenger) {
                 "thumbnails" -> background(result) { thumbnails(call) }
                 "peaks" -> background(result) { listen(call) { Listen.peaks(it, call.argument<Int>("perSecond")!!) } }
                 "beats" -> background(result) { listen(call) { Listen.beats(it) } }
+                "faces" -> study(call, result) { it.faces(long(call, "fromUs"), long(call, "toUs")) }
+                "track" -> study(call, result) { it.track(long(call, "fromUs"), long(call, "toUs"), call.argument<Double>("x")!!, call.argument<Double>("y")!!, call.argument<Double>("size")!!) }
+                "steady" -> study(call, result) { it.steady(long(call, "fromUs"), long(call, "toUs")) }
+                "colors" -> study(call, result) { a -> a.colors(call.argument<List<Number>>("timesUs")!!.map { it.toLong() }) }
+                "clean" -> background(result) { listen(call) { Clean.run(it, File(call.argument<String>("path")!!), call.argument<String>("mode")!!) } }
+                "speak" -> speak(call, result)
+                "translate" -> translate(call, result)
                 "openDocument" -> open(call, result)
                 "saveDocument" -> save(call, result)
                 "record" -> record(call, result)
@@ -95,6 +102,63 @@ class MediaLibrary(private val activity: Activity, messenger: BinaryMessenger) {
         }
         pending = null
         result.error("NO_PICKER", "this phone has no gallery picker", null)
+    }
+
+    private fun long(call: MethodCall, name: String) = call.argument<Number>(name)!!.toLong()
+    private val studies = Executors.newSingleThreadExecutor()   // one video at a time, with its own graphics context
+
+    private fun study(call: MethodCall, result: MethodChannel.Result, work: (Analysis) -> Any?) {
+        studies.execute {
+            try {
+                val a = Analysis(activity, call.argument<String>("uri")!!, call.argument<Boolean>("image") == true)
+                val v = try { work(a) } finally { a.release() }
+                main.post { result.success(v) }
+            } catch (e: Exception) {
+                android.util.Log.e("Cutvex", call.method, e)
+                main.post { result.error("ANALYSIS", e.message ?: e.javaClass.simpleName, null) }
+            }
+        }
+    }
+
+    // ---- the phone's own voice; also reports when every word is spoken ----
+
+    private var voice: android.speech.tts.TextToSpeech? = null
+
+    private fun speak(call: MethodCall, result: MethodChannel.Result) {
+        val text = call.argument<String>("text")!!; val file = File(call.argument<String>("path")!!)
+        val words = ArrayList<Long>()
+        fun fail(m: String) = main.post { result.error("VOICE", m, null) }
+        lateinit var tts: android.speech.tts.TextToSpeech
+        tts = android.speech.tts.TextToSpeech(activity) { status ->
+            if (status != android.speech.tts.TextToSpeech.SUCCESS) { fail("this phone has no voice installed"); return@TextToSpeech }
+            val locale = java.util.Locale.forLanguageTag(call.argument<String>("language")!!)
+            if (tts.setLanguage(locale) < 0) { fail("this phone has no ${locale.displayLanguage} voice installed"); return@TextToSpeech }
+            tts.setPitch(call.argument<Double>("pitch")!!.toFloat()); tts.setSpeechRate(call.argument<Double>("rate")!!.toFloat())
+            var rate = 24000
+            tts.setOnUtteranceProgressListener(object : android.speech.tts.UtteranceProgressListener() {
+                override fun onStart(id: String?) {}
+                override fun onBeginSynthesis(id: String?, r: Int, format: Int, channels: Int) { rate = r }
+                override fun onRangeStart(id: String?, start: Int, end: Int, frame: Int) { words.add(start.toLong()); words.add(end.toLong()); words.add(frame * 1000000L / rate) }
+                override fun onDone(id: String?) { main.post { result.success(words.toLongArray()); tts.shutdown() } }
+                @Deprecated("Deprecated in Java") override fun onError(id: String?) { fail("the voice could not be created"); tts.shutdown() }
+                override fun onError(id: String?, code: Int) { fail("the voice could not be created"); tts.shutdown() }
+            })
+            file.parentFile?.mkdirs()
+            if (tts.synthesizeToFile(text, android.os.Bundle(), file, "cutvex") != android.speech.tts.TextToSpeech.SUCCESS) fail("the voice could not be created")
+        }
+        voice = tts
+    }
+
+    /** Translates on the phone. The language pack is downloaded once, about 30 MB. */
+    private fun translate(call: MethodCall, result: MethodChannel.Result) = background(result) {
+        val options = com.google.mlkit.nl.translate.TranslatorOptions.Builder()
+            .setSourceLanguage(call.argument<String>("from")!!).setTargetLanguage(call.argument<String>("to")!!).build()
+        val t = com.google.mlkit.nl.translate.Translation.getClient(options)
+        try {
+            try { com.google.android.gms.tasks.Tasks.await(t.downloadModelIfNeeded(), 180, java.util.concurrent.TimeUnit.SECONDS) }
+            catch (e: Exception) { throw IllegalStateException("the language pack could not be downloaded") }
+            call.argument<List<String>>("texts")!!.map { com.google.android.gms.tasks.Tasks.await(t.translate(it), 60, java.util.concurrent.TimeUnit.SECONDS) }
+        } finally { t.close() }
     }
 
     private fun <T> listen(call: MethodCall, work: (PcmFile) -> T): T {

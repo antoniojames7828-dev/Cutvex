@@ -19,6 +19,7 @@ class Compositor(private val context: Context) {
     private val blur = Program(context, "blur.frag")
     private val pool = TexPool()
     private val looks = Looks(context, pool)
+    private val smart = Smart(context, pool, layer)
     private val pictures = HashMap<String, Picture>()
     private val broken = HashSet<String>()
     private var background: Pair<String, Tex>? = null
@@ -166,7 +167,9 @@ class Compositor(private val context: Context) {
         val style = l.optJSONObject("style") ?: EMPTY
         val pose = Drawn.pose(style, l.optLong("localUs"), l.optLong("durationUs", 1))
         val raw = drawn(l, style, pose, canvas) ?: picture(l, maxOf(canvas.width, canvas.height), used) ?: return
-        val t = if (looks.needed(l)) looks.apply(raw, l, l.optLong("localUs")) else raw
+        val seen = if (smart.needed(l) && l.getString("type") != "text") smart.apply(raw, l) else raw
+        val t = if (looks.needed(l)) looks.apply(seen, l, l.optLong("localUs")) else seen
+        if (t !== seen && seen !== raw) pool.give(seen)
         val text = l.getString("type") == "text"
         val width = if (text) t.width * l.getDouble("scale").toFloat() else (l.getDouble("w") * canvas.width).toFloat()
         val height = if (text) t.height * l.getDouble("scale").toFloat() else (l.getDouble("h") * canvas.height).toFloat()
@@ -175,6 +178,12 @@ class Compositor(private val context: Context) {
         nudge?.takeIf { it.optString("id") == l.getString("clipId") }?.let {
             x += it.optDouble("x", 0.0).toFloat(); y += it.optDouble("y", 0.0).toFloat()
             turn += it.optDouble("rotation", 0.0).toFloat(); grow = it.optDouble("scale", 1.0).toFloat()
+        }
+        l.optJSONObject("look")?.optJSONObject("steady")?.let { k ->
+            // Zoomed in a little, so the correction never shows an empty edge.
+            val at = path(k.getJSONArray("path"), l.getLong("sourceTimeUs"))
+            grow *= 1.16f
+            x += at.first * width * grow / canvas.width; y += at.second * height * grow / canvas.height
         }
         x += pose.x; y += pose.y; turn += pose.turn; grow *= pose.scale
         val wide = width * grow; val high = height * grow
@@ -205,6 +214,18 @@ class Compositor(private val context: Context) {
         glDisable(GL_BLEND)
         if (under != null) pool.give(under)
         if (t !== raw) pool.give(t)
+    }
+
+    /** Reads a flat list of time, x, y at one moment. */
+    private fun path(a: org.json.JSONArray, us: Long): Pair<Float, Float> {
+        val n = a.length() / 3
+        if (n == 0) return 0f to 0f
+        var lo = 0; var hi = n - 1
+        while (lo < hi) { val m = (lo + hi + 1) / 2; if (a.getDouble(m * 3) <= us) lo = m else hi = m - 1 }
+        val k = minOf(lo + 1, n - 1); val t0 = a.getDouble(lo * 3); val t1 = a.getDouble(k * 3)
+        val f = if (t1 > t0) ((us - t0) / (t1 - t0)).coerceIn(0.0, 1.0) else 0.0
+        fun v(c: Int) = (a.getDouble(lo * 3 + c) + (a.getDouble(k * 3 + c) - a.getDouble(lo * 3 + c)) * f).toFloat()
+        return v(1) to v(2)
     }
 
     private fun mask(m: JSONObject, l: JSONObject, t: Tex) {
@@ -289,7 +310,7 @@ class Compositor(private val context: Context) {
 
     fun release() {
         pictures.values.forEach { it.release() }
-        pictures.clear(); drawn.values.forEach { it.release() }; drawn.clear(); looks.release(); pool.release(); background?.second?.release(); background = null
+        pictures.clear(); drawn.values.forEach { it.release() }; drawn.clear(); looks.release(); smart.release(); pool.release(); background?.second?.release(); background = null
     }
 
     private fun color(s: String) = try { Color.parseColor(s) } catch (_: Exception) { Color.BLACK }

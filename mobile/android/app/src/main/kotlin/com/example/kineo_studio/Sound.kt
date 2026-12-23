@@ -157,9 +157,12 @@ class Mixer(private val context: Context, private val waitMs: Long) {
         val tracks = timeline.project.getJSONArray("tracks")
         for (t in 0 until tracks.length()) {
             val clips = tracks.getJSONObject(t).getJSONArray("clips")
-            for (i in 0 until clips.length()) clips.getJSONObject(i).let { if (it.optBoolean("hasAudio")) file(it.getString("source")) }
+            for (i in 0 until clips.length()) clips.getJSONObject(i).let { if (it.optBoolean("hasAudio")) file(source(it)) }
         }
     }
+
+    /** A cleaned copy of the sound takes the place of the original. */
+    private fun source(o: org.json.JSONObject) = o.optJSONObject("sound")?.optString("file").orEmpty().ifEmpty { o.getString("source") }
 
     private fun file(source: String) = files.getOrPut(source) {
         PcmFile(context, Uri.parse(source), File(context.cacheDir, "sound/${source.hashCode().toUInt()}_${source.length}.pcm"))
@@ -174,9 +177,9 @@ class Mixer(private val context: Context, private val waitMs: Long) {
         val music = FloatArray(out.size)        // clips that step back while others speak
         for (k in 0 until items.length()) {
             val a = items.getJSONObject(k)
-            val id = a.getString("clipId")
+            val id = a.getString("clipId") + source(a)
             alive.add(id)
-            val v = voices.getOrPut(id) { Voice(file(a.getString("source"))) }
+            val v = voices.getOrPut(id) { Voice(file(source(a))) }
             val step = if (a.getBoolean("reversed")) -1 else 1
             val wanted = a.getLong("sourceTimeUs") * RATE / 1000000
             // Rounding differs by a sample or two between blocks; only follow real jumps.
@@ -418,5 +421,108 @@ object Listen {
         val out = ArrayList<Double>()
         while (k >= 0) { out.add(k * hop.toDouble() / RATE); k = from[k] }
         return out.reversed()
+    }
+}
+
+/** Takes noise out of speech, or splits voices from music, in overlapping slices of the spectrum. */
+object Clean {
+    private const val N = 2048
+    private const val HOP = N / 4
+
+    fun run(pcm: PcmFile, out: File, mode: String): String {
+        while (!pcm.finished) Thread.sleep(20)
+        val total = pcm.length
+        require(total > N) { "this sound is too short" }
+        val window = FloatArray(N) { (.5 - .5 * Math.cos(2 * Math.PI * it / N)).toFloat() }
+        val l = FloatArray(N * 2); val r = FloatArray(N * 2); val p = FloatArray(2)
+        fun load(at: Long) {
+            for (i in 0 until N) { pcm.sample(at + i, p); l[i * 2] = p[0] * window[i]; l[i * 2 + 1] = 0f; r[i * 2] = p[1] * window[i]; r[i * 2 + 1] = 0f }
+            fft(l, false); fft(r, false)
+        }
+        // The quietest fifth of each frequency is taken to be the background noise.
+        val floor = FloatArray(N / 2 + 1)
+        if (mode == "noise") {
+            val looks = 200; val seen = Array(N / 2 + 1) { FloatArray(looks) }
+            for (k in 0 until looks) { load((total - N) * k / looks); for (b in floor.indices) seen[b][k] = Math.hypot(l[b * 2].toDouble(), l[b * 2 + 1].toDouble()).toFloat() }
+            for (b in floor.indices) { seen[b].sort(); floor[b] = seen[b][looks / 5] * 1.6f }
+        }
+        val gain = FloatArray(N / 2 + 1) { 1f }
+        val mixL = FloatArray(N); val mixR = FloatArray(N)
+        out.parentFile?.mkdirs()
+        java.io.RandomAccessFile(out, "rw").use { f ->
+            f.setLength(0); f.write(ByteArray(44))
+            val bytes = java.nio.ByteBuffer.allocate(HOP * 4).order(ByteOrder.LITTLE_ENDIAN)
+            var at = -(N - HOP).toLong(); var written = 0L
+            while (written < total) {
+                load(at)
+                for (b in 0..N / 2) {
+                    val lx = l[b * 2]; val ly = l[b * 2 + 1]; val rx = r[b * 2]; val ry = r[b * 2 + 1]
+                    val ml = kotlin.math.sqrt(lx * lx + ly * ly); val mr = kotlin.math.sqrt(rx * rx + ry * ry)
+                    var g = 1f
+                    if (mode == "noise") {
+                        val e = maxOf(ml, mr); g = if (e <= 0f) 0f else maxOf(.06f, 1 - (floor[b] / e) * (floor[b] / e))
+                    } else {
+                        // Voices usually sit in the middle: alike on the left and the right.
+                        val same = if (ml + mr < 1e-6f) 0f else (2 * (lx * rx + ly * ry) / (ml * ml + mr * mr + 1e-9f)).coerceIn(0f, 1f)
+                        val hz = b * RATE.toFloat() / N
+                        val voice = if (hz < 110 || hz > 9000) 0f else same * same * same
+                        g = if (mode == "vocals") voice else 1 - voice
+                    }
+                    // Rises at once and falls slowly, which avoids chirping.
+                    gain[b] = if (g > gain[b]) g else gain[b] * .7f + g * .3f
+                    for (a in arrayOf(l, r)) {
+                        a[b * 2] *= gain[b]; a[b * 2 + 1] *= gain[b]
+                        if (b > 0 && b < N / 2) { a[(N - b) * 2] = a[b * 2]; a[(N - b) * 2 + 1] = -a[b * 2 + 1] }
+                    }
+                }
+                fft(l, true); fft(r, true)
+                for (i in 0 until N) { mixL[i] += l[i * 2] * window[i] / 1.5f; mixR[i] += r[i * 2] * window[i] / 1.5f }
+                if (at >= 0) {
+                    val n = minOf(HOP.toLong(), total - written).toInt()
+                    bytes.clear()
+                    for (i in 0 until n) for (v in floatArrayOf(mixL[i], mixR[i])) bytes.putShort((v * 32767).toInt().coerceIn(-32768, 32767).toShort())
+                    f.write(bytes.array(), 0, n * 4)
+                    written += n
+                }
+                System.arraycopy(mixL, HOP, mixL, 0, N - HOP); mixL.fill(0f, N - HOP); System.arraycopy(mixR, HOP, mixR, 0, N - HOP); mixR.fill(0f, N - HOP)
+                at += HOP
+            }
+            val size = (written * 4).toInt()
+            val h = java.nio.ByteBuffer.allocate(44).order(ByteOrder.LITTLE_ENDIAN)
+            h.put("RIFF".toByteArray()).putInt(36 + size).put("WAVEfmt ".toByteArray()).putInt(16).putShort(1).putShort(2)
+                .putInt(RATE).putInt(RATE * 4).putShort(4).putShort(16).put("data".toByteArray()).putInt(size)
+            f.seek(0); f.write(h.array())
+        }
+        return out.path
+    }
+
+    /** In-place radix-2 transform of interleaved complex numbers. */
+    private fun fft(a: FloatArray, back: Boolean) {
+        val n = a.size / 2
+        var j = 0
+        for (i in 1 until n) {
+            var bit = n shr 1
+            while (j and bit != 0) { j = j xor bit; bit = bit shr 1 }
+            j = j xor bit
+            if (i < j) { val x = a[i * 2]; a[i * 2] = a[j * 2]; a[j * 2] = x; val y = a[i * 2 + 1]; a[i * 2 + 1] = a[j * 2 + 1]; a[j * 2 + 1] = y }
+        }
+        var len = 2
+        while (len <= n) {
+            val ang = 2 * Math.PI / len * (if (back) 1 else -1)
+            val wr = Math.cos(ang); val wi = Math.sin(ang)
+            var i = 0
+            while (i < n) {
+                var cr = 1.0; var ci = 0.0
+                for (k in 0 until len / 2) {
+                    val u = (i + k) * 2; val v = u + len
+                    val xr = (a[v] * cr - a[v + 1] * ci).toFloat(); val xi = (a[v] * ci + a[v + 1] * cr).toFloat()
+                    a[v] = a[u] - xr; a[v + 1] = a[u + 1] - xi; a[u] += xr; a[u + 1] += xi
+                    val t = cr * wr - ci * wi; ci = cr * wi + ci * wr; cr = t
+                }
+                i += len
+            }
+            len = len shl 1
+        }
+        if (back) for (i in a.indices) a[i] /= n
     }
 }

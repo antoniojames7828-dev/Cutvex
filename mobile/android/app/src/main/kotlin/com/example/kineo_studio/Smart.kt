@@ -1,0 +1,282 @@
+package com.example.kineo_studio
+
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.Color
+import android.net.Uri
+import android.opengl.GLES30.*
+import android.util.Log
+import com.google.android.gms.tasks.Tasks
+import com.google.mlkit.vision.common.InputImage
+import com.google.mlkit.vision.face.FaceDetection
+import com.google.mlkit.vision.face.FaceDetectorOptions
+import com.google.mlkit.vision.segmentation.Segmentation
+import com.google.mlkit.vision.segmentation.Segmenter
+import com.google.mlkit.vision.segmentation.selfie.SelfieSegmenterOptions
+import org.json.JSONArray
+import org.json.JSONObject
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import java.util.concurrent.TimeUnit
+import kotlin.math.abs
+import kotlin.math.exp
+import kotlin.math.sqrt
+
+/** Reads a small copy of a GPU picture back, top row first. */
+internal fun snapshot(t: Tex, w: Int, h: Int, copy: Program, pool: TexPool): ByteBuffer {
+    val small = pool.take(w, h)
+    small.target(); glDisable(GL_BLEND)
+    // Upside down on purpose: OpenGL reads from the bottom row.
+    val flip = FloatArray(16).also { android.opengl.Matrix.setIdentityM(it, 0); it[5] = -1f; it[13] = 1f }
+    copy.use().bind("image", 0, t.id).bind("under", 1, t.id).bind("maskImage", 2, t.id).set("opacity", 1f).set("radius", 0f).set("border", 0f)
+        .set("shadow", 0f).set("blend", 0).set("maskType", 0).draw(texMatrix = flip)
+    val b = ByteBuffer.allocateDirect(w * h * 4).order(ByteOrder.nativeOrder())
+    glPixelStorei(GL_PACK_ALIGNMENT, 1)
+    glReadPixels(0, 0, w, h, GL_RGBA, GL_UNSIGNED_BYTE, b)
+    pool.give(small)
+    return b
+}
+
+/** People, faces, light and noise for one layer. Everything runs on the phone. */
+class Smart(context: Context, private val pool: TexPool, private val copy: Program) {
+    private val program = Program(context, "smart.frag")
+    private var segmenter: Segmenter? = null
+    private val masks = LinkedHashMap<String, Tex>()
+
+    fun needed(l: JSONObject) = l.optJSONObject("look")?.let { k -> KEYS.any { k.has(it) } } ?: false
+
+    fun apply(t: Tex, l: JSONObject): Tex {
+        val look = l.getJSONObject("look")
+        val cut = look.optJSONObject("cutout")
+        val person = if (cut != null) mask(t, "${l.getString("source")} ${l.getLong("sourceTimeUs")}") else null
+        val boxes = faces(look.optJSONArray("faces"), l.getLong("sourceTimeUs"))
+        val skin = look.optJSONObject("retouch"); val lamp = look.optJSONObject("light")
+        val out = pool.take(t.width, t.height)
+        out.target(); glDisable(GL_BLEND)
+        program.use().bind("image", 0, t.id).bind("person", 1, (person ?: t).id)
+            .set("texel", 1f / t.width, 1f / t.height)
+            .set("cutout", if (person == null) 0f else 1f).set("soften", (cut?.optDouble("soft", .2) ?: 0.0).toFloat())
+            .set("faceCount", boxes.size)
+            .set("privacy", when (look.optString("privacy")) { "mosaic" -> 1; "blur" -> 2; else -> 0 })
+            .set("smoothSkin", (skin?.optDouble("smooth", 0.0) ?: 0.0).toFloat()).set("brighten", (skin?.optDouble("brighten", 0.0) ?: 0.0).toFloat())
+            .set("denoise", look.optDouble("denoise", 0.0).toFloat())
+            .set("light", (lamp?.optDouble("x", .3) ?: .5).toFloat(), 1 - (lamp?.optDouble("y", .2) ?: .5).toFloat(),
+                (lamp?.optDouble("strength", 0.0) ?: 0.0).toFloat(), (lamp?.optDouble("size", .5) ?: .5).toFloat())
+        val c = try { Color.parseColor(lamp?.optString("color", "#FFFFFF") ?: "#FFFFFF") } catch (_: Exception) { Color.WHITE }
+        program.set("lightColor", Color.red(c) / 255f, Color.green(c) / 255f, Color.blue(c) / 255f)
+        for ((i, b) in boxes.withIndex()) program.set("faces[$i]", b[0], 1 - b[1], b[2], b[3])
+        program.draw()
+        return out
+    }
+
+    /** Where people are, 0 to 255 for every point of a 256-wide picture. */
+    private fun mask(t: Tex, key: String): Tex? {
+        masks[key]?.let { return it }
+        return try {
+            val w = 256; val h = maxOf(32, 256 * t.height / t.width / 2 * 2).coerceAtMost(512)
+            val b = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+            b.copyPixelsFromBuffer(snapshot(t, w, h, copy, pool))
+            val s = segmenter ?: Segmentation.getClient(SelfieSegmenterOptions.Builder().setDetectorMode(SelfieSegmenterOptions.SINGLE_IMAGE_MODE).build()).also { segmenter = it }
+            val m = Tasks.await(s.process(InputImage.fromBitmap(b, 0)), 5, TimeUnit.SECONDS)
+            val px = ByteBuffer.allocateDirect(m.width * m.height * 4)
+            val v = m.buffer.order(ByteOrder.nativeOrder()); v.rewind()
+            for (y in 0 until m.height) for (x in 0 until m.width) {
+                val a = (v.float * 255).toInt().coerceIn(0, 255).toByte()
+                val at = ((m.height - 1 - y) * m.width + x) * 4
+                px.put(at, a).put(at + 1, a).put(at + 2, a).put(at + 3, -1)
+            }
+            px.position(0)
+            Tex(m.width, m.height, px).also { masks[key] = it; while (masks.size > 6) masks.remove(masks.keys.first())!!.release() }
+        } catch (e: Exception) { Log.e("Cutvex", "segmentation", e); null }
+    }
+
+    /** Boxes between two looks at the video are blended, so they follow smoothly. */
+    private fun faces(track: JSONArray?, us: Long): List<FloatArray> {
+        if (track == null || track.length() == 0) return emptyList()
+        var i = 0
+        while (i + 1 < track.length() && track.getJSONObject(i + 1).getLong("t") <= us) i++
+        fun boxes(k: Int) = track.getJSONObject(k).getJSONArray("b").let { a -> (0 until minOf(6, a.length())).map { n -> a.getJSONArray(n).let { q -> FloatArray(4) { j -> q.getDouble(j).toFloat() } } } }
+        val a = boxes(i)
+        if (i + 1 >= track.length()) return a
+        val b = boxes(i + 1)
+        val t0 = track.getJSONObject(i).getLong("t"); val t1 = track.getJSONObject(i + 1).getLong("t")
+        val f = ((us - t0).toFloat() / (t1 - t0)).coerceIn(0f, 1f)
+        if (a.isEmpty()) return if (f > .5f) b else a
+        return a.map { p ->
+            val n = b.minByOrNull { abs(it[0] - p[0]) + abs(it[1] - p[1]) }?.takeIf { abs(it[0] - p[0]) + abs(it[1] - p[1]) < .3f }
+            if (n == null) p else FloatArray(4) { p[it] + (n[it] - p[it]) * f }
+        }
+    }
+
+    fun release() { masks.values.forEach { it.release() }; masks.clear(); segmenter?.close(); segmenter = null }
+    private companion object { val KEYS = listOf("cutout", "privacy", "retouch", "denoise", "light") }
+}
+
+/** Looks through a video once and reports what it found. Runs on a worker thread. */
+class Analysis(private val context: Context, private val source: String, private val image: Boolean) {
+    private val egl = Egl()
+    private val pool = TexPool()
+    private val copy = Program(context, "layer.frag")
+    private val picture: Picture =
+        if (image) StillPicture(context, Uri.parse(source), 960) else VideoPicture(context, Uri.parse(source), Program(context, "video.frag"), 960)
+
+    private fun bitmap(us: Long, side: Int): Bitmap? {
+        val t = picture.at(us, false) ?: return null
+        val k = minOf(1f, side.toFloat() / maxOf(t.width, t.height))
+        val w = maxOf(32, (t.width * k).toInt()); val h = maxOf(32, (t.height * k).toInt())
+        return Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888).also { it.copyPixelsFromBuffer(snapshot(t, w, h, copy, pool)) }
+    }
+
+    /** [{t, b: [[centre x, centre y, half width, half height]]}] as fractions of the picture. */
+    fun faces(from: Long, to: Long): String {
+        val finder = FaceDetection.getClient(FaceDetectorOptions.Builder().setPerformanceMode(FaceDetectorOptions.PERFORMANCE_MODE_ACCURATE).setMinFaceSize(.06f).build())
+        val out = JSONArray()
+        try {
+            val step = maxOf(133333L, (to - from) / 600)
+            var t = from
+            while (t <= to) {
+                val b = bitmap(t, 640) ?: break
+                val found = Tasks.await(finder.process(InputImage.fromBitmap(b, 0)), 10, TimeUnit.SECONDS)
+                val boxes = JSONArray()
+                for (f in found) f.boundingBox.let { r ->
+                    boxes.put(JSONArray(listOf(r.exactCenterX().toDouble() / b.width, r.exactCenterY().toDouble() / b.height, r.width() * .58 / b.width, r.height() * .66 / b.height)))
+                }
+                out.put(JSONObject().put("t", t).put("b", boxes))
+                if (image) break
+                t += step
+            }
+        } finally { finder.close() }
+        return out.toString()
+    }
+
+    private fun gray(us: Long, w: Int, h: Int): FloatArray? {
+        val t = picture.at(us, false) ?: return null
+        val b = snapshot(t, w, h, copy, pool)
+        return FloatArray(w * h) { ((b.get(it * 4).toInt() and 255) * .3f + (b.get(it * 4 + 1).toInt() and 255) * .59f + (b.get(it * 4 + 2).toInt() and 255) * .11f) }
+    }
+
+    private fun size(side: Int): Pair<Int, Int> {
+        val t = picture.at(0, false) ?: throw IllegalStateException("the video cannot be read")
+        return if (t.width >= t.height) side to maxOf(16, side * t.height / t.width) else maxOf(16, side * t.width / t.height) to side
+    }
+
+    /** Follows the patch around (x, y) through the video. Flat list of time, x, y. */
+    fun track(from: Long, to: Long, x: Double, y: Double, size: Double): DoubleArray {
+        val (w, h) = size(320)
+        val r = (size * minOf(w, h) / 2).toInt().coerceIn(7, 40)
+        var px = (x * w).toInt().coerceIn(r, w - r - 1); var py = (y * h).toInt().coerceIn(r, h - r - 1)
+        val side = 2 * r + 1
+        val first = gray(from, w, h) ?: throw IllegalStateException("the video cannot be read")
+        fun patch(g: FloatArray, cx: Int, cy: Int) = FloatArray(side * side) { g[(cy - r + it / side) * w + cx - r + it % side] }.also { p ->
+            val m = p.average().toFloat(); var n = 1e-3f
+            for (i in p.indices) { p[i] -= m; n += p[i] * p[i] }
+            n = sqrt(n); for (i in p.indices) p[i] /= n
+        }
+        val original = patch(first, px, py); var model = original
+        val out = ArrayList<Double>().apply { add(from.toDouble()); add(px.toDouble() / w); add(py.toDouble() / h) }
+        var vx = 0; var vy = 0; var lost = 0
+        val step = 66667L
+        var t = from + step
+        while (t <= to) {
+            val g = gray(t, w, h) ?: break
+            var best = -1f; var bx = px; var by = py
+            val reach = 22 + lost * 10
+            fun test(cx: Int, cy: Int, every: Int) {
+                if (cx < r || cy < r || cx > w - r - 1 || cy > h - r - 1) return
+                var s = 0f; var sum = 0f; var sq = 0f; var n = 0; var both = 0f
+                var i = 0
+                while (i < side * side) {
+                    val v = g[(cy - r + i / side) * w + cx - r + i % side]
+                    s += v * model[i]; both += model[i]; sum += v; sq += v * v; n++
+                    i += every
+                }
+                val dev = sqrt(maxOf(1e-3f, sq - sum * sum / n)) / sqrt(n.toFloat() / (side * side)) * sqrt(n.toFloat() / (side * side))
+                val score = (s - both * sum / n) * sqrt(side * side / n.toFloat()) / dev
+                if (score > best) { best = score; bx = cx; by = cy }
+            }
+            for (dy in -reach..reach step 3) for (dx in -reach..reach step 3) test(px + vx + dx, py + vy + dy, 5)
+            val mx = bx; val my = by; best = -1f
+            for (dy in -3..3) for (dx in -3..3) test(mx + dx, my + dy, 1)
+            if (best > .55f) {
+                vx = ((bx - px) * .7f).toInt(); vy = ((by - py) * .7f).toInt()
+                px = bx; py = by; lost = 0
+                // Learns slow changes but never forgets the first look.
+                val now = patch(g, px, py)
+                model = FloatArray(model.size) { original[it] * .5f + model[it] * .3f + now[it] * .2f }
+            } else { lost++; vx = 0; vy = 0; if (lost > 12) break }
+            if (lost == 0) { out.add(t.toDouble()); out.add(px.toDouble() / w); out.add(py.toDouble() / h) }
+            t += step
+        }
+        return out.toDoubleArray()
+    }
+
+    /**
+     * Camera shake: how far every frame has to move to follow a calm path.
+     * Flat list of time, x, y as fractions of the picture.
+     */
+    fun steady(from: Long, to: Long): DoubleArray {
+        val (w, h) = size(160)
+        val step = 33333L
+        val times = ArrayList<Long>(); val xs = ArrayList<Float>(); val ys = ArrayList<Float>()
+        var before = gray(from, w, h) ?: throw IllegalStateException("the video cannot be read")
+        var x = 0f; var y = 0f
+        times.add(from); xs.add(0f); ys.add(0f)
+        var t = from + step
+        while (t <= to) {
+            val g = gray(t, w, h) ?: break
+            val (dx, dy) = shift(before, g, w, h)
+            x += dx; y += dy
+            times.add(t); xs.add(x); ys.add(y)
+            before = g
+            t += step
+        }
+        val out = ArrayList<Double>()
+        for (i in times.indices) {
+            var sx = 0f; var sy = 0f; var n = 0f
+            for (k in maxOf(0, i - 30)..minOf(times.size - 1, i + 30)) { val q = (k - i) / 14f; val e = exp(-q * q); sx += xs[k] * e; sy += ys[k] * e; n += e }
+            out.add(times[i].toDouble())
+            out.add(((sx / n - xs[i]) / w).toDouble().coerceIn(-.07, .07)); out.add(((sy / n - ys[i]) / h).toDouble().coerceIn(-.07, .07))
+        }
+        return out.toDoubleArray()
+    }
+
+    /** The movement most parts of the picture agree on, to a fraction of a pixel. */
+    private fun shift(a: FloatArray, b: FloatArray, w: Int, h: Int): Pair<Float, Float> {
+        val votes = ArrayList<Pair<Float, Float>>()
+        val r = 7
+        for (gy in 1..4) for (gx in 1..5) {
+            val cx = w * gx / 6; val cy = h * gy / 5
+            if (cx < r + 11 || cy < r + 11 || cx > w - r - 12 || cy > h - r - 12) continue
+            var mean = 0f; var vary = 0f
+            for (j in -r..r) for (i in -r..r) mean += a[(cy + j) * w + cx + i]
+            mean /= (2 * r + 1) * (2 * r + 1)
+            for (j in -r..r) for (i in -r..r) vary += abs(a[(cy + j) * w + cx + i] - mean)
+            if (vary < 900) continue                 // too plain to follow
+            fun cost(dx: Int, dy: Int): Float { var s = 0f; for (j in -r..r) for (i in -r..r) s += abs(a[(cy + j) * w + cx + i] - b[(cy + j + dy) * w + cx + i + dx]); return s }
+            var best = Float.MAX_VALUE; var bx = 0; var by = 0
+            for (dy in -9..9) for (dx in -9..9) { val c = cost(dx, dy); if (c < best) { best = c; bx = dx; by = dy } }
+            fun fine(l: Float, c: Float, n: Float) = if (l + n - 2 * c <= 0) 0f else ((l - n) / (2 * (l + n - 2 * c))).coerceIn(-.5f, .5f)
+            votes.add(bx + fine(cost(bx - 1, by), best, cost(bx + 1, by)) to by + fine(cost(bx, by - 1), best, cost(bx, by + 1)))
+        }
+        if (votes.size < 3) return 0f to 0f
+        return votes.map { it.first }.sorted()[votes.size / 2] to votes.map { it.second }.sorted()[votes.size / 2]
+    }
+
+    /** Average red, green, blue, spread of brightness and saturation, 0 to 1. */
+    fun colors(times: List<Long>): DoubleArray {
+        val s = DoubleArray(6); var n = 0
+        for (t in times) {
+            val b = bitmap(t, 64) ?: continue
+            val px = IntArray(b.width * b.height); b.getPixels(px, 0, b.width, 0, 0, b.width, b.height)
+            for (p in px) {
+                val r = Color.red(p) / 255.0; val g = Color.green(p) / 255.0; val u = Color.blue(p) / 255.0; val y = .2126 * r + .7152 * g + .0722 * u
+                s[0] += r; s[1] += g; s[2] += u; s[3] += y * y; s[4] += maxOf(r, g, u) - minOf(r, g, u); s[5] += y; n++
+            }
+        }
+        check(n > 0) { "the picture cannot be read" }
+        for (i in s.indices) s[i] /= n
+        return doubleArrayOf(s[0], s[1], s[2], sqrt(maxOf(0.0, s[3] - s[5] * s[5])), s[4])
+    }
+
+    fun release() { picture.release(); pool.release(); egl.release() }
+}

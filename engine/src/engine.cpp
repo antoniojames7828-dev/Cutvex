@@ -452,6 +452,7 @@ json setSound(Ctx& c) {
   }
   if (c.a.contains("voice")) s["voice"] = c.a["voice"];
   if (c.a.contains("duck")) s["duck"] = c.a["duck"];
+  if (c.a.contains("file")) { if (c.a["file"] == "") s.erase("file"); else s["file"] = c.a["file"]; }
   if (c.a.contains("keepPitch")) s["keepPitch"] = c.a["keepPitch"];
   return {{"sound", s}};
 }
@@ -525,6 +526,7 @@ const std::vector<Command>& commands() {
     {"setSound", "Change how a clip sounds.", Kind::Edit,
      {id, {"eq", "array", "5 gains in dB for 60, 230, 910, 3600 and 14000 Hz"},
       {"voice", "string", "Voice effect", false, 0, 0, {"none", "deep", "chipmunk", "robot", "echo", "hall", "phone", "radio", "monster"}},
+      {"file", "string", "A processed copy of the same sound to play instead; empty for the original"},
       {"keepPitch", "boolean", "Keep the natural pitch when the speed changes"},
       {"duck", "boolean", "Lower this clip while speech from other clips is heard"}}, setSound},
     {"setMarkers", "Store beat markers of a clip, for snapping cuts to the music.", Kind::Edit,
