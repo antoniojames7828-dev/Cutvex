@@ -39,13 +39,18 @@ json evaluateFrame(const Project& p, Us t) {
         const double scale = c.valueAt("scale", local);
         if (c.width > 0 && c.height > 0) {
           // Contain-fit, as fractions of the canvas: the source ratio is never altered.
-          const double r = double(c.width) / c.height;
+          double r = double(c.width) / c.height;
+          if (auto q = c.look.find("crop"); q != c.look.end())
+            r *= (1 - (*q)[0].get<double>() - (*q)[2].get<double>()) / (1 - (*q)[1].get<double>() - (*q)[3].get<double>());
           l["w"] = (r >= canvas ? 1.0 : r / canvas) * scale;
           l["h"] = (r >= canvas ? canvas / r : 1.0) * scale;
         } else l["scale"] = scale;
         if (!c.filter.empty()) l["filter"] = {{"id", c.filter}, {"intensity", c.filterIntensity}};
         if (c.type == "text") l["text"] = c.text;
         if (!c.style.empty()) l["style"] = c.style;
+        if (!c.look.empty()) l["look"] = c.look;
+        if (c.look.contains("mask"))
+          l["maskPose"] = {c.valueAt("maskX", local), c.valueAt("maskY", local), c.valueAt("maskSize", local), c.valueAt("maskRotation", local)};
         l["localUs"] = local; l["durationUs"] = c.durationUs();
         if (!seam.is_null()) l["transition"] = seam;
         layers.push_back(l);
@@ -53,7 +58,7 @@ json evaluateFrame(const Project& p, Us t) {
       if (c.hasAudio && !c.muted && !tr.muted && c.freezeAtUs < 0)
         audio.push_back({{"clipId", c.id}, {"source", c.source}, {"sourceTimeUs", c.sourceTimeAt(local)},
                          {"speed", c.speed}, {"reversed", c.reversed},
-                         {"sound", c.sound},
+                         {"sound", c.sound}, {"curved", !c.curve.empty()},
                          {"gain", std::max(0., c.valueAt("volume", local) * loud(fade) * xfade)}});
     }
   }

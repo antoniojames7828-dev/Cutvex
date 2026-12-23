@@ -48,10 +48,15 @@ struct Clip {
   Us fadeInUs = 0, fadeOutUs = 0;
   json style = json::object();               // look and animation of text and stickers, passed to the renderer
   json sound = json::object();               // eq (5 bands in dB), voice, duck, passed to the mixer
+  json look = json::object();                // crop, colour, key, mask and frame, passed to the renderer
+  std::vector<std::pair<Us, double>> curve;  // changing speed: source time and speed, in source order
   std::vector<Us> markers;                   // beats, in source time
   Transition transition;                     // seam to the NEXT clip (main track only)
 
   Us durationUs() const;
+  double playTime(double from, double to) const;   // timeline time needed for a stretch of source
+  Us sourceOffset(Us local) const;                 // source time passed after `local` on the timeline
+  Us localOffset(Us source) const;                 // the reverse
   Us endUs() const { return startUs + durationUs(); }
   Us sourceTimeAt(Us local) const;
   double valueAt(const std::string& prop, Us local) const;

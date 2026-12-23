@@ -135,6 +135,35 @@ static void sound() {
   auto f = ok(e, "getFrame", {{"timeSec", 1}});
   CHECK(f["layers"][1]["style"]["loop"] == "pulse" && f["layers"][1]["localUs"] == 1000000);
 }
+static void looks() {
+  CutvexEngine e;
+  auto a = video(e, 8);
+  ok(e, "setSpeedCurve", {{"clipId", a}, {"points", {{{"at", 0}, {"speed", 1}}, {{"at", .5}, {"speed", 4}}, {{"at", 1}, {"speed", 1}}}}});
+  CHECK(clip(e, a).durationUs() == 5000000);               // 1/speed averages 0.625
+  CHECK(clip(e, a).sourceTimeAt(2500000) == 4000000);
+  for (bool back : {false, true}) {
+    ok(e, "setReversed", {{"clipId", a}, {"reversed", back}});
+    Clip w = clip(e, a);
+    auto s = ok(e, "splitClip", {{"timeSec", 1.7}});
+    Clip l = clip(e, s["leftId"]), r = clip(e, s["rightId"]);
+    CHECK(l.durationUs() + r.durationUs() == 5000000 || std::abs(l.durationUs() + r.durationUs() - 5000000) <= 2);
+    for (Us t = 0; t < 4990000; t += 33333)                  // a split inside a curve is invisible
+      CHECK(std::abs(w.sourceTimeAt(t) - (t < l.durationUs() ? l.sourceTimeAt(t) : r.sourceTimeAt(t - l.durationUs()))) <= 8);
+    ok(e, "undo");
+  }
+  ok(e, "setSpeed", {{"clipId", a}, {"speed", 2}});
+  CHECK(clip(e, a).curve.empty() && clip(e, a).durationUs() == 4000000);
+  ok(e, "setLook", {{"clipId", a}, {"look", {{"crop", {.25, 0, .25, 0}}, {"flipH", true}}}});
+  auto f = ok(e, "getFrame", {{"timeSec", 0}})["layers"][0];
+  CHECK(near(double(f["w"]) * 9 / (double(f["h"]) * 16), 1920 * .5 / 1080));
+  CHECK(err(e, "setLook", {{"clipId", a}, {"look", {{"crop", {.5, 0, .5, 0}}}}}) == "BAD_PARAM");
+  ok(e, "setLook", {{"clipId", a}, {"look", {{"crop", nullptr}, {"mask", {{"type", "circle"}}}}}});
+  ok(e, "setKeyframe", {{"clipId", a}, {"property", "maskX"}, {"value", 0}, {"clipTimeSec", 0}});
+  ok(e, "setKeyframe", {{"clipId", a}, {"property", "maskX"}, {"value", .4}, {"clipTimeSec", 2}});
+  CHECK(near(ok(e, "getFrame", {{"timeSec", 1}})["layers"][0]["maskPose"][0], .2));
+  ok(e, "addClip", {{"type", "adjust"}, {"startSec", 0}, {"durationSec", 2}});
+  CHECK(ok(e, "getFrame", {{"timeSec", 1}})["layers"][1]["type"] == "adjust");
+}
 static void agent() {
   CutvexEngine e;
   json q = json::parse(R"({"commands":[
@@ -182,7 +211,7 @@ static void random(unsigned seeds) {
       const json id = ids[g() % ids.size()]; const double T = cur.durationUs() / 1e6 + .1;
       const char* types[]{"video", "image", "audio", "text", "sticker"}; const char* tr[]{"blur", "zoom"};
       std::string c; json p;
-      switch (g() % 14) {
+      switch (g() % 15) {
         case 0: case 1: case 2: { c = "addClip"; double d = R(.05, 9);
           p = {{"type", types[g() % 5]}, {"source", "s"}, {"text", "t"}, {"width", 16}, {"height", 9}, {"sourceDurationSec", d}};
           if (g() % 2) p["trackIndex"] = g() % 5; if (g() % 3 == 0) p["startSec"] = R(0, T); break; }
@@ -196,6 +225,7 @@ static void random(unsigned seeds) {
         case 10: { c = "cutRanges"; double x = R(0, 5), y = R(0, 5); p = {{"clipId", id}, {"ranges", {{{"startSec", x}, {"endSec", x + R(.01, 2)}}, {{"startSec", y}, {"endSec", y + 1}}}}}; break; }
         case 11: c = "freezeFrame"; p = {{"timeSec", R(0, T)}, {"durationSec", R(.1, 3)}}; break;
         case 12: c = "duplicateClip"; p = {{"clipId", id}}; break;
+        case 14: c = "setSpeedCurve"; p = {{"clipId", id}, {"points", {{{"at", 0}, {"speed", R(.2, 9)}}, {{"at", R(.2, .8)}, {"speed", R(.2, 9)}}, {{"at", 1}, {"speed", R(.2, 9)}}}}}; break;
         case 13: c = "setKeyframe"; p = {{"clipId", id}, {"property", "x"}, {"value", R(-1, 1)}, {"clipTimeSec", R(0, 3)}, {"ease", "bounce"}}; break;
       }
       json r = call(e, c, p); ++total;
@@ -228,7 +258,7 @@ static void timing(const fs::path& dir) {
 }
 int main(int argc, char** argv) {
   char t[] = "/tmp/cutvexXXXXXX"; fs::path dir = mkdtemp(t);
-  timeline(); speedReverseKeyframes(); transitions(); overlaysAndCuts(); sound(); agent(); persistence(dir);
+  timeline(); speedReverseKeyframes(); transitions(); overlaysAndCuts(); sound(); looks(); agent(); persistence(dir);
   random(argc > 1 ? unsigned(std::atoi(argv[1])) : 200); timing(dir);
   fs::remove_all(dir);
   std::printf("%d checks, %d failures\n", checks, failures);

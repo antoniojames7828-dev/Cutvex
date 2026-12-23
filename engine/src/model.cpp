@@ -20,7 +20,7 @@ double ease(const std::string& e, double p) {
   return p;
 }
 double defaultProp(const std::string& p) {
-  return p == "scale" || p == "opacity" || p == "volume" ? 1.0 : 0.0;
+  return p == "scale" || p == "maskSize" || p == "opacity" || p == "volume" ? 1.0 : 0.0;
 }
 } // namespace
 
@@ -32,11 +32,44 @@ double ratioValue(const std::string& r) {
   return it->second;
 }
 
-Us Clip::durationUs() const { return std::llround((sourceOutUs - sourceInUs) / speed); }
+// With a speed curve, the time one source microsecond takes (1 / speed) runs in straight lines
+// between the points. That keeps sums and inverses exact, so splitting never shifts a frame.
+double Clip::playTime(double from, double to) const {
+  if (curve.empty()) return (to - from) / speed;
+  auto slow = [&](size_t i) { return 1 / curve[i].second; };
+  double sum = 0;
+  if (from < curve.front().first) { double e = std::min<double>(to, curve.front().first); sum += (e - from) * slow(0); from = e; }
+  for (size_t i = 0; i + 1 < curve.size() && from < to; ++i) {
+    const double a = curve[i].first, b = curve[i + 1].first;
+    if (from >= b) continue;
+    const double e = std::min(to, b), k = (slow(i + 1) - slow(i)) / (b - a);
+    sum += (e - from) * (slow(i) + k * ((from + e) / 2 - a));
+    from = e;
+  }
+  if (from < to) sum += (to - from) * slow(curve.size() - 1);
+  return sum;
+}
+
+Us Clip::durationUs() const { return std::llround(playTime(sourceInUs, sourceOutUs)); }
+
+Us Clip::sourceOffset(Us local) const {
+  if (curve.empty()) return std::llround(local * speed);
+  double lo = 0, hi = sourceOutUs - sourceInUs;
+  for (int i = 0; i < 48 && hi - lo > .25; ++i) {
+    const double m = (lo + hi) / 2;
+    const double t = reversed ? playTime(sourceOutUs - m, sourceOutUs) : playTime(sourceInUs, sourceInUs + m);
+    (t < local ? lo : hi) = m;
+  }
+  return std::llround((lo + hi) / 2);
+}
+
+Us Clip::localOffset(Us source) const {
+  return std::llround(reversed ? playTime(sourceOutUs - source, sourceOutUs) : playTime(sourceInUs, sourceInUs + source));
+}
 
 Us Clip::sourceTimeAt(Us local) const {
   if (freezeAtUs >= 0) return freezeAtUs;
-  Us d = std::llround(local * speed);
+  Us d = sourceOffset(local);
   return std::clamp(reversed ? sourceOutUs - d : sourceInUs + d, sourceInUs, sourceOutUs);
 }
 
@@ -60,7 +93,7 @@ Clip Clip::slice(Us from, Us to) const {
   Clip c = *this;
   const Us dur = durationUs();
   // Clip edges use the exact stored source edge, so repeated edits never drift.
-  auto offset = [&](Us l) { return l <= 0 ? Us(0) : l >= dur ? sourceOutUs - sourceInUs : Us(std::llround(l * speed)); };
+  auto offset = [&](Us l) { return l <= 0 ? Us(0) : l >= dur ? sourceOutUs - sourceInUs : sourceOffset(l); };
   Us a = offset(from), b = offset(to);
   if (reversed) { c.sourceInUs = sourceOutUs - b; c.sourceOutUs = sourceOutUs - a; }
   else { c.sourceInUs = sourceInUs + a; c.sourceOutUs = sourceInUs + b; }
@@ -121,6 +154,8 @@ void Project::validate() const {
       need(!c.sourceDurationUs || c.freezeAtUs >= 0 || c.sourceOutUs <= c.sourceDurationUs,
            "clip " + c.id + " runs past its source");
       need(c.startUs >= 0, "negative clip start");
+      for (size_t k = 0; k < c.curve.size(); ++k)
+        need(c.curve[k].second >= .1 && c.curve[k].second <= 100 && (!k || c.curve[k].first > c.curve[k - 1].first), "bad speed curve");
       if (i == 0) {
         need(c.startUs == prevEnd, "main track has a gap");
         need(c.transition.type.empty() ||
@@ -155,7 +190,7 @@ json clipToJson(const Clip& c) {
          {"adjustments", c.adjustments}, {"filter", c.filter},
          {"filterIntensity", c.filterIntensity}, {"blendMode", c.blendMode},
          {"fadeInUs", c.fadeInUs}, {"fadeOutUs", c.fadeOutUs}, {"style", c.style}, {"sound", c.sound},
-         {"markers", c.markers}};
+         {"markers", c.markers}, {"look", c.look}, {"curve", c.curve}};
   if (!c.transition.type.empty())
     j["transition"] = {{"type", c.transition.type}, {"durationUs", c.transition.durationUs},
                        {"nextId", c.transition.nextId}};
@@ -198,6 +233,8 @@ Project projectFromJson(const json& j) {
         c.blendMode = x.at("blendMode"); c.fadeInUs = x.at("fadeInUs"); c.fadeOutUs = x.at("fadeOutUs");
         c.style = x.at("style");
         c.sound = x.value("sound", json::object());
+        c.look = x.value("look", json::object());
+        c.curve = x.value("curve", std::vector<std::pair<Us, double>>{});
         c.markers = x.value("markers", std::vector<Us>{});
         if (x.contains("transition")) {
           auto& tr = x["transition"];

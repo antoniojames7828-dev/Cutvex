@@ -29,7 +29,7 @@ struct Command {
   std::function<json(Ctx&)> fn;
 };
 
-const std::vector<std::string> kProps{"x", "y", "scale", "rotation", "opacity", "volume"};
+const std::vector<std::string> kProps{"x", "y", "scale", "rotation", "opacity", "volume", "maskX", "maskY", "maskSize", "maskRotation"};
 const std::vector<std::string> kEases{"linear", "easeIn", "easeOut", "easeInOut", "bounce", "hold"};
 const std::vector<std::string> kTransitions{
     "dissolve", "fadeBlack", "fadeWhite", "slide", "push", "wipe", "whipPan", "zoom", "spin",
@@ -41,7 +41,7 @@ const std::vector<std::string> kAdjust{
 
 void checkRange(const std::string& prop, double v) {
   if ((prop == "opacity" && (v < 0 || v > 1)) || (prop == "volume" && (v < 0 || v > 4)) ||
-      (prop == "scale" && (v < 0.01 || v > 100)) || std::fabs(v) > 1e5)
+      ((prop == "scale" || prop == "maskSize") && (v < 0.01 || v > 100)) || std::fabs(v) > 1e5)
     fail("BAD_PARAM", prop + " is out of range");
 }
 
@@ -99,7 +99,7 @@ json addClip(Ctx& c) {
   if (!timed) k.sourceDurationUs = 0;
   if ((k.type == "video" || k.type == "image") && (k.width <= 0 || k.height <= 0))
     fail("BAD_PARAM", "video and image need width and height so the ratio can be locked");
-  if (k.type == "text" ? k.text.empty() : k.source.empty())
+  if (k.type != "adjust" && (k.type == "text" ? k.text.empty() : k.source.empty()))
     fail("BAD_PARAM", k.type == "text" ? "text clips need text" : "source is required");
   k.hasAudio = k.type == "audio" || (k.type == "video" && a.value("hasAudio", true));
   k.sourceOutUs = a.contains("durationSec") ? toUs(a["durationSec"]) : timed ? k.sourceDurationUs : 3000000;
@@ -109,7 +109,7 @@ json addClip(Ctx& c) {
   const bool onMain = k.type == "video" || k.type == "image";
   std::optional<Us> start;
   if (a.contains("startSec")) start = p.snap(toUs(a["startSec"]));
-  else if (k.type == "text" || k.type == "sticker") start = p.playheadUs;
+  else if (k.type == "text" || k.type == "sticker" || k.type == "adjust") start = p.playheadUs;
 
   size_t ti = 0;
   if (a.contains("trackIndex")) {
@@ -172,7 +172,7 @@ json trimClip(Ctx& c) {
   if (in >= out) fail("BAD_PARAM", "sourceInSec must be before sourceOutSec");
   if (k.sourceDurationUs && k.freezeAtUs < 0 && out > k.sourceDurationUs) fail("OUT_OF_RANGE", "past the end of the source");
   // How far the visible left edge moves; keyframes stay on the same picture.
-  const Us shift = std::llround((k.reversed ? k.sourceOutUs - out : in - k.sourceInUs) / k.speed);
+  const Us shift = std::llround(k.reversed ? k.playTime(out, k.sourceOutUs) : k.playTime(k.sourceInUs, in));
   for (auto& [_, ks] : k.keyframes) for (auto& f : ks) f.t -= shift;
   k.sourceInUs = in; k.sourceOutUs = out;
   requireLength(k);
@@ -223,8 +223,8 @@ json cutRanges(Ctx& c) {
     if (from < 0 || till > kMaxSeconds || till <= from) fail("BAD_PARAM", "bad range");
     Us s = std::max(toUs(from), k.sourceInUs), e = std::min(toUs(till), k.sourceOutUs);
     if (s >= e) continue;
-    Us a = std::llround((k.reversed ? k.sourceOutUs - e : s - k.sourceInUs) / k.speed);
-    Us b = std::llround((k.reversed ? k.sourceOutUs - s : e - k.sourceInUs) / k.speed);
+    Us a = k.localOffset(k.reversed ? k.sourceOutUs - e : s - k.sourceInUs);
+    Us b = k.localOffset(k.reversed ? k.sourceOutUs - s : e - k.sourceInUs);
     cuts.push_back({a, b});
   }
   std::sort(cuts.begin(), cuts.end());
@@ -365,15 +365,46 @@ json setSpeed(Ctx& c) {
   auto& k = r.clip;
   if (k.type != "video" && k.type != "audio") fail("BAD_PARAM", "only video and audio have a speed");
   if (k.freezeAtUs >= 0) fail("BAD_PARAM", "a freeze frame has no speed");
-  const double s = c.a.at("speed"), f = k.speed / s;
+  const double s = c.a.at("speed");
+  const Us was = k.durationUs();
+  { Clip next = k; next.speed = s; next.curve.clear(); if (next.durationUs() < kMinClipUs) fail("TOO_SHORT", "the clip would be shorter than one frame"); }
+  const double f = (k.sourceOutUs - k.sourceInUs) / s / was;
   for (auto& [_, ks] : k.keyframes) {
     for (auto& x : ks) x.t = std::llround(x.t * f);
     // Extreme speed-ups can land two keyframes on one microsecond.
     ks.erase(std::unique(ks.begin(), ks.end(), [](auto& a, auto& b) { return a.t == b.t; }), ks.end());
   }
-  k.speed = s;
+  k.speed = s; k.curve.clear();
   requireLength(k);
   if (r.track && !isFree(c.p.tracks[r.track], k.startUs, k.endUs(), k.id)) fail("COLLISION", "the slower clip would overlap the next one");
+  return placed(c.p, c.a["clipId"]);
+}
+
+json setSpeedCurve(Ctx& c) {
+  auto r = clipArg(c);
+  auto& k = r.clip;
+  if ((k.type != "video" && k.type != "audio") || k.freezeAtUs >= 0) fail("BAD_PARAM", "only moving video and audio have a speed");
+  std::vector<std::pair<Us, double>> v;
+  const double len = k.sourceOutUs - k.sourceInUs;
+  for (auto& x : c.a["points"]) {
+    if (!x.is_object() || !x.contains("at") || !x.contains("speed") || !x["at"].is_number() || !x["speed"].is_number()) fail("BAD_PARAM", "each point needs numeric at and speed");
+    const double at = x["at"], sp = x["speed"];
+    if (at < 0 || at > 1 || sp < .1 || sp > 100) fail("BAD_PARAM", "at is 0 to 1, speed is 0.1 to 100");
+    // "at" counts from the start as seen by the viewer.
+    v.push_back({k.sourceInUs + std::llround((k.reversed ? 1 - at : at) * len), sp});
+  }
+  std::sort(v.begin(), v.end());
+  v.erase(std::unique(v.begin(), v.end(), [](auto& a, auto& b) { return a.first == b.first; }), v.end());
+  if (v.size() < 2) fail("BAD_PARAM", "a curve needs at least two points");
+  const Us was = k.durationUs();
+  k.curve = v;
+  requireLength(k);
+  const double f = double(k.durationUs()) / was;
+  for (auto& [_, ks] : k.keyframes) {
+    for (auto& x : ks) x.t = std::llround(x.t * f);
+    ks.erase(std::unique(ks.begin(), ks.end(), [](auto& a, auto& b) { return a.t == b.t; }), ks.end());
+  }
+  if (r.track && !isFree(c.p.tracks[r.track], k.startUs, k.endUs(), k.id)) fail("COLLISION", "the clip would overlap the next one");
   return placed(c.p, c.a["clipId"]);
 }
 
@@ -432,7 +463,7 @@ const std::vector<Command>& commands() {
   const Param trDur{"durationSec", "number", "Length, 0.1 to 3 seconds. Shortened automatically for short clips", false, .1, 3};
   static const std::vector<Command> table{
     {"addClip", "Add media or text. Video and image go to the end of the main track unless index or trackIndex is given; text and stickers go to the playhead.", Kind::Edit,
-     {{"type", "string", "Kind of clip", true, 0, 0, {"video", "image", "audio", "text", "sticker"}},
+     {{"type", "string", "Kind of clip", true, 0, 0, {"video", "image", "audio", "text", "sticker", "adjust"}},
       {"source", "string", "File path or URI of the media"}, {"text", "string", "Content of a text clip"},
       {"width", "integer", "Intrinsic pixel width", false, 1, 32768}, {"height", "integer", "Intrinsic pixel height", false, 1, 32768},
       {"sourceDurationSec", "number", "Full length of the video or audio file", false, 0, kMaxSeconds},
@@ -464,6 +495,18 @@ const std::vector<Command>& commands() {
      {id, {"ranges", "array", "List of {startSec, endSec} in SOURCE file time", true}}, cutRanges},
     {"freezeFrame", "Hold the frame at a time on the main track.", Kind::Edit, {time, {"durationSec", "number", "Length of the hold", false, .1, 60}}, freezeFrame},
     {"setSpeed", "Change constant playback speed.", Kind::Edit, {id, {"speed", "number", "1 is normal", true, .1, 100}}, setSpeed},
+    {"setSpeedCurve", "Let the speed change during the clip, for example slow in the middle.", Kind::Edit,
+     {id, {"points", "array", "List of {at, speed}; at runs from 0 (start) to 1 (end)", true}}, setSpeedCurve},
+    {"setLook", "Change crop, flip, colour, green screen, mask or frame of a clip. Given fields are merged; null removes one.", Kind::Edit,
+     {id, {"look", "object", "crop [left, top, right, bottom] as fractions; flipH, flipV; hsl; curves; wheels; lut; key; mask; frame", true}}, [](Ctx& c) -> json {
+       auto r = clipArg(c); r.clip.look.merge_patch(c.a["look"]); if (!r.clip.look.is_object()) r.clip.look = json::object();
+       auto it = r.clip.look.find("crop");
+       if (it != r.clip.look.end()) {
+         if (!it->is_array() || it->size() != 4) fail("BAD_PARAM", "crop needs 4 numbers");
+         for (auto& v : *it) if (!v.is_number() || v.get<double>() < 0 || v.get<double>() > .95) fail("BAD_PARAM", "crop values are 0 to 0.95");
+         auto& q = *it; if (q[0].get<double>() + q[2].get<double>() > .95 || q[1].get<double>() + q[3].get<double>() > .95) fail("BAD_PARAM", "nothing would be left");
+       }
+       return {{"look", r.clip.look}}; }},
     {"setReversed", "Play a clip backwards or forwards.", Kind::Edit, {id, {"reversed", "boolean", "true for backwards", true}}, [](Ctx& c) -> json {
        auto r = clipArg(c); r.clip.reversed = c.a["reversed"]; return json::object(); }},
     {"setClipProperties", "Set position, look, sound or text. Position is a fraction of the canvas from its centre. A fixed value removes that property's keyframes.", Kind::Edit,
@@ -680,6 +723,7 @@ json CutvexEngine::toolSchema() {
       if (!p.options.empty()) s["enum"] = p.options;
       else if (p.max < 1e9) { s["minimum"] = p.min; s["maximum"] = p.max; }
       if (p.name == "eq" || p.name == "timesSec") s["items"] = {{"type", "number"}};
+      if (p.name == "points") s["items"] = {{"type", "object"}, {"required", {"at", "speed"}}, {"properties", {{"at", {{"type", "number"}}}, {"speed", {{"type", "number"}}}}}};
       if (p.name == "ranges") s["items"] = {{"type", "object"}, {"required", {"startSec", "endSec"}},
           {"properties", {{"startSec", {{"type", "number"}}}, {"endSec", {{"type", "number"}}}}}};
       props[p.name] = s;
