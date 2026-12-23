@@ -74,6 +74,7 @@ class PreviewPlayer(private val context: Context, messenger: BinaryMessenger, pr
         private var height = 0
         private var position = 0L
         private var speaker: Speaker? = null
+        private val mixer = Mixer(context, 40)   // keeps decoded sound between plays
         private var loop: Pair<Long, Long>? = null
         @Volatile private var closed = false
 
@@ -149,7 +150,7 @@ class PreviewPlayer(private val context: Context, messenger: BinaryMessenger, pr
         private fun restart(us: Long) {
             stopSound()
             position = us
-            speaker = timeline?.let { Speaker(it, us) }
+            speaker = timeline?.let { Speaker(mixer, it, us) }
         }
 
         fun pause() = run { val was = speaker != null; loop = null; stopSound(); if (was) send() }
@@ -180,6 +181,7 @@ class PreviewPlayer(private val context: Context, messenger: BinaryMessenger, pr
             producer.setCallback(null)
             gl.post {
                 stopSound()
+                mixer.release()
                 compositor?.release()
                 egl?.release()
                 timeline?.release()
@@ -190,7 +192,7 @@ class PreviewPlayer(private val context: Context, messenger: BinaryMessenger, pr
     }
 
     /** Plays the mix from a position. The number of samples heard so far is the master clock. */
-    private inner class Speaker(private val timeline: NativeTimeline, private val startUs: Long) {
+    private class Speaker(private val mixer: Mixer, private val timeline: NativeTimeline, private val startUs: Long) {
         @Volatile private var running = true
         private val began = System.nanoTime()
         private val track = AudioTrack.Builder()
@@ -202,17 +204,24 @@ class PreviewPlayer(private val context: Context, messenger: BinaryMessenger, pr
             .build()
         private val worker = Thread({
             android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_AUDIO)
-            val mixer = Mixer(context, 40)
             val block = FloatArray(2048)
             var frame = startUs * RATE / 1000000
             try {
+                mixer.reset()
                 mixer.prepare(timeline)
                 while (running) {
                     mixer.mix(timeline, frame, block)
-                    if (track.write(block, 0, block.size, AudioTrack.WRITE_BLOCKING) <= 0) break
+                    // Never a blocking write: on a paused track that would wait for ever.
+                    var done = 0
+                    while (running && done < block.size) {
+                        val n = track.write(block, done, block.size - done, AudioTrack.WRITE_NON_BLOCKING)
+                        if (n < 0) return@Thread
+                        done += n
+                        if (done < block.size) Thread.sleep(4)
+                    }
                     frame += block.size / 2
                 }
-            } catch (e: Exception) { Log.e("Cutvex", "sound", e) } finally { mixer.release(); track.release() }
+            } catch (e: Exception) { Log.e("Cutvex", "sound", e) } finally { track.release() }
         }, "cutvex-speaker")
 
         init { track.play(); worker.start() }
@@ -226,8 +235,9 @@ class PreviewPlayer(private val context: Context, messenger: BinaryMessenger, pr
 
         fun stop() {
             running = false
-            try { track.pause(); track.flush() } catch (_: Exception) {}
-            worker.join(500)
+            try { track.pause() } catch (_: Exception) {}
+            // At most one mixing step away; the mixer must not be shared by two threads.
+            worker.join()
         }
     }
 }
