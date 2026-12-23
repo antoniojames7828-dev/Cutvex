@@ -79,6 +79,10 @@ class VideoPicture(context: Context, uri: Uri, private val blit: Program, maxSid
     private var waiting = -1                // decoded output buffer not shown yet
     private var waitingUs = 0L
     private var inputDone = false
+    private var fed = false                 // anything given to the decoder since it started
+    private var answered = false            // the decoder has produced something, so it knows the format
+    private val setup: List<ByteArray>      // codec set-up data (SPS/PPS)
+    private val setupLeft = ArrayDeque<ByteArray>()
     private var outputDone = false
     private val run = ArrayList<Pair<Long, Tex>>()  // reversed clips: frames in time order
     private var runFrom = 0L
@@ -110,6 +114,8 @@ class VideoPicture(context: Context, uri: Uri, private val blit: Program, maxSid
         }
         if (Build.VERSION.SDK_INT >= 31) f.setInteger(MediaFormat.KEY_COLOR_TRANSFER_REQUEST, MediaFormat.COLOR_TRANSFER_SDR_VIDEO)
 
+        setup = (0..2).mapNotNull { i -> f.getByteBuffer("csd-$i")?.duplicate()?.let { b -> b.rewind(); ByteArray(b.remaining()).also { b.get(it) } } }
+
         val t = IntArray(1)
         glGenTextures(1, t, 0)
         oes = t[0]
@@ -138,8 +144,8 @@ class VideoPicture(context: Context, uri: Uri, private val blit: Program, maxSid
             if (waitingUs > sourceUs && shown >= 0) break
             // Far behind: skip without drawing. Near or first: draw.
             if (waitingUs + frameUs * 9 / 10 <= sourceUs) { drop(); continue }
-            val t = current ?: Tex(width, height).also { current = it }
-            show(t)
+            val t = current ?: Tex(width, height)
+            if (show(t)) current = t else if (t !== current) t.release()
             if (shown > sourceUs) break
         }
         return current
@@ -158,8 +164,7 @@ class VideoPicture(context: Context, uri: Uri, private val blit: Program, maxSid
             if (waitingUs > sourceUs && run.isNotEmpty()) break
             if (waitingUs < runFrom - frameUs / 2) { drop(); continue }
             val t = Tex(width, height)
-            show(t)
-            run.add(shown to t)
+            if (show(t)) run.add(shown to t) else t.release()
         }
         shown = -1
         return pick()?.second
@@ -168,7 +173,11 @@ class VideoPicture(context: Context, uri: Uri, private val blit: Program, maxSid
     private fun jump(us: Long) {
         if (waiting >= 0) drop()
         extractor.seekTo(us, MediaExtractor.SEEK_TO_PREVIOUS_SYNC)
-        codec.flush()
+        if (fed) {
+            codec.flush()
+            // A reset before the first answer also throws away the set-up data: send it again.
+            if (!answered) { setupLeft.clear(); setupLeft.addAll(setup) }
+        }
         inputDone = false; outputDone = false; shown = -1
     }
 
@@ -180,6 +189,12 @@ class VideoPicture(context: Context, uri: Uri, private val blit: Program, maxSid
             if (!inputDone) {
                 val i = codec.dequeueInputBuffer(0)
                 if (i >= 0) {
+                    fed = true
+                    setupLeft.removeFirstOrNull()?.let {
+                        codec.getInputBuffer(i)!!.put(it)
+                        codec.queueInputBuffer(i, 0, it.size, 0, MediaCodec.BUFFER_FLAG_CODEC_CONFIG)
+                        continue
+                    }
                     val n = extractor.readSampleData(codec.getInputBuffer(i)!!, 0)
                     if (n < 0) {
                         codec.queueInputBuffer(i, 0, 0, 0, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
@@ -191,6 +206,7 @@ class VideoPicture(context: Context, uri: Uri, private val blit: Program, maxSid
                 }
             }
             val o = codec.dequeueOutputBuffer(info, 2000)
+            if (o == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED || o >= 0) answered = true
             if (o < 0) continue
             val last = info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0
             if (last) outputDone = true
@@ -205,12 +221,12 @@ class VideoPicture(context: Context, uri: Uri, private val blit: Program, maxSid
 
     private fun drop() { codec.releaseOutputBuffer(waiting, false); waiting = -1 }
 
-    private fun show(t: Tex) {
+    private fun show(t: Tex): Boolean {
         arrived.drainPermits()
         codec.releaseOutputBuffer(waiting, true)
         waiting = -1
         shown = waitingUs
-        if (!arrived.tryAcquire(1, TimeUnit.SECONDS)) return
+        if (!arrived.tryAcquire(3, TimeUnit.SECONDS)) return false
         input.updateTexImage()
         input.getTransformMatrix(matrix)
         val m = FloatArray(16)
@@ -218,6 +234,7 @@ class VideoPicture(context: Context, uri: Uri, private val blit: Program, maxSid
         glDisable(GL_BLEND)
         t.target()
         blit.use().bind("image", 0, oes, Program.EXTERNAL).draw(texMatrix = m)
+        return true
     }
 
     override fun release() {

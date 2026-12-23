@@ -213,7 +213,11 @@ void main() {
     // Hold the last clip and drop it at the front.
     final before = saved().clips.map((c) => c.id).toList();
     final last = find.bySemanticsLabel(RegExp('^Clip ${before.length},'));
-    final g = await t.startGesture(t.getRect(last).center);
+    for (var i = 0; i < 3; i++) {
+      await t.timedDragFrom(const Offset(350, 760), const Offset(-340, 0), const Duration(seconds: 1));
+      await settle(t);
+    }
+    final g = await t.startGesture(Offset(170, t.getRect(last).center.dy));
     await t.pump(const Duration(milliseconds: 700));
     expect(find.textContaining('Drag to a new place'), findsOneWidget);
     await g.moveTo(const Offset(5, 620));

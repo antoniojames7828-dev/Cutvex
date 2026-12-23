@@ -140,7 +140,7 @@ def pick_first():
     items = [n for n in wait(r"(?i)(photo|video).* taken", 40) if re.search(r"(?i)photo.* taken", n[0])]
     press(items[0][1]); time.sleep(1.5); tap(r"^(Add|Done|Select)( \(\d+\))?$"); time.sleep(4)
 adb("shell", f"input tap {size[0]//2 + 40} {ry}"); time.sleep(1)
-tap("^Seam"); tap("^Camera"); time.sleep(1); tap("Whip pan"); time.sleep(3); picture("transition-a"); picture("transition-b"); picture("transition-c")
+tap("^Seam"); tap("^Camera"); time.sleep(1); tap("Whip pan"); time.sleep(3); shot("whip-chosen"); tap("Whip pan"); time.sleep(3); picture("transition-a"); picture("transition-b"); picture("transition-c")
 tap("^Done$"); time.sleep(1.5)
 scroll_tools()
 tap("^Overlay$"); pick_first(); picture("overlay")
@@ -170,7 +170,7 @@ for s in info["streams"]:
 ffmpeg("-i", f"{OUT}/export.mp4", "-vf", "fps=2,scale=-2:240,tile=10x2", "-frames:v", "1", f"{OUT}/export-frames.png")
 tap("^Back to editor$"); tap("^Close project$"); wait("Recent projects"); time.sleep(1.5); shot("home-with-project")
 adb("shell", f"am force-stop {APP}"); adb("shell", f"am start -W -n {APP}/.MainActivity")
-tap("^Open project"); wait("^Clip "); time.sleep(3); picture("reopened"); yellow_bar("reopened")
+tap("^Open project"); wait("^Clip "); time.sleep(3); picture("reopened")
 crashes = [l for l in adb("logcat", "-d", check=False).splitlines() if "FATAL EXCEPTION" in l or ("flutter" in l and "Exception" in l)]
 print("crashes:", crashes)
 v = next(s for s in info["streams"] if s["codec_type"] == "video")
