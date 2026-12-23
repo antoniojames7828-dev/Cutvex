@@ -148,7 +148,7 @@ class _EditorScreenState extends State<EditorScreen>
                 thumbs: _thumbs,
                 onAdd: _pickMore,
                 onTouch: _glide.stop,
-                onError: (m) => toast(context, m),
+                onError: (m) => toast(context, m, above: kEditorPanel),
               ),
             ),
             _toolbar(c),
@@ -300,12 +300,12 @@ class _EditorScreenState extends State<EditorScreen>
       onTap: phase > 0 ? () => notYet(context, name, phase, above: kEditorPanel) : onTap,
       child: SizedBox(
         width: 76,
-        child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
+        child: FittedBox(fit: BoxFit.scaleDown, child: Column(mainAxisSize: MainAxisSize.min, children: [
           Icon(icon, size: 23, color: phase > 0 ? color.withValues(alpha: .6) : color),
           const SizedBox(height: 4),
           Text(name, maxLines: 1, style: TextStyle(fontSize: 12, color: color)),
           if (phase > 0) PhaseTag(phase, color: color),
-        ]),
+        ])),
       ),
     );
   }

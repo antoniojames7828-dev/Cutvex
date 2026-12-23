@@ -183,14 +183,14 @@ class _HomeScreenState extends State<HomeScreen> {
         child: InkWell(
           borderRadius: BorderRadius.circular(16),
           onTap: onTap ?? () => notYet(context, name, phase),
-          child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
+          child: FittedBox(fit: BoxFit.scaleDown, child: Column(mainAxisSize: MainAxisSize.min, children: [
             Icon(icon, color: phase == 0 ? kBlue : k.dim.withValues(alpha: .6)),
             const SizedBox(height: 7),
             Text(name,
                 style: TextStyle(
                     fontSize: 13, fontWeight: FontWeight.w600, color: phase == 0 ? k.text : k.dim)),
             if (phase > 0) PhaseTag(phase, color: k.dim),
-          ]),
+          ])),
         ),
       );
 

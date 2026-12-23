@@ -245,7 +245,7 @@ class _ExportScreenState extends State<ExportScreen> {
                 onTap: onTap,
                 child: SizedBox(
                   height: 46,
-                  child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
+                  child: FittedBox(fit: BoxFit.scaleDown, child: Column(mainAxisSize: MainAxisSize.min, children: [
                     Text(t,
                         style: TextStyle(
                             fontSize: 13.5,
@@ -256,7 +256,7 @@ class _ExportScreenState extends State<ExportScreen> {
                                     ? Look.black.dim
                                     : Colors.white)),
                     if (phase > 0) PhaseTag(phase, color: Look.black.dim),
-                  ]),
+                  ])),
                 ),
               ),
             ),
