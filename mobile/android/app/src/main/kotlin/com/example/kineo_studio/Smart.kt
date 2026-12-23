@@ -274,7 +274,7 @@ class Analysis(private val context: Context, private val source: String, private
             }
         }
         check(n > 0) { "the picture cannot be read" }
-        for (i in s.indices) s[i] /= n
+        for (i in s.indices) s[i] = s[i] / n
         return doubleArrayOf(s[0], s[1], s[2], sqrt(maxOf(0.0, s[3] - s[5] * s[5])), s[4])
     }
 

@@ -207,9 +207,16 @@ if not re.search(r"^(6[5-9]|7\d) beats", beats): failures.append("128 bpm music 
 tap("^Done$"); time.sleep(5)
 print("layers:", [n[0] for n in nodes() if re.match("Clip|Layer|Seam", n[0])]); shot("timeline-3")
 # ---- Phase 4 ----
+def to_start():
+    """Scrolls the timeline back until the first clip can be pressed."""
+    for _ in range(8):
+        hit = [n for n in nodes() if re.match("Clip 1,", n[0]) and n[1][2] - n[1][0] > 200]
+        if hit: press(hit[0][1]); time.sleep(1.5); return
+        adb("shell", f"input swipe {size[0]//5} {int(size[1]*.655)} {size[0]*4//5} {int(size[1]*.655)} 700"); time.sleep(2)
+    raise SystemExit("FAILED: clip 1 cannot be reached")
 adb("shell", f"input tap {size[0]//5} {int(size[1]*.645)}"); time.sleep(1)      # ruler: nothing selected
 tool("Canvas"); tap("^Blurred video$"); time.sleep(3); picture("canvas-blur"); tap("^Done$"); time.sleep(1)
-tap("^Clip 1"); time.sleep(1)
+to_start()
 tool("Speed"); tap("^2x$"); time.sleep(2); tap("^Curve"); time.sleep(1); tap("^Ramp up$"); time.sleep(4); shot("speed-curve"); tap("^Done$"); time.sleep(1)
 tool("Colour"); tap("^Noir$"); time.sleep(3); picture("noir")
 f = f"{OUT}/{shots:02d}-noir.png"
@@ -222,7 +229,7 @@ tool("Motion"); tap("^Zoom in$"); time.sleep(3); shot("motion"); tap("^Done$"); 
 tool("Layer look"); shot("layer-look"); tap("^Done$"); time.sleep(1)
 tool("Crop"); tap("^Mirror$"); time.sleep(2); picture("crop"); tap("^Done$"); time.sleep(1)
 # ---- Phase 5 ----
-tap("^Clip 1"); time.sleep(1)
+to_start()
 tool("Smart"); tap("^Remove background"); time.sleep(8); settle(); shot("cutout"); tap("^Done$"); time.sleep(1)
 tap("^Undo$"); time.sleep(3)
 tool("AI Agent"); shot("agent")
