@@ -212,7 +212,12 @@ class EditorController extends ChangeNotifier {
           },
       ]
     });
-    if (error == null) select(((result['results'] as List).first as Map)['clipId'] as String);
+    if (error == null) {
+      select(((result['results'] as List).first as Map)['clipId'] as String);
+      // Past the entry animation, so the new item can be seen.
+      final c = selected!;
+      seek(c.startUs + math.min<int>(700000, c.durationUs ~/ 2));
+    }
     return error;
   }
 
