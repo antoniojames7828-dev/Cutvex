@@ -586,7 +586,7 @@ class EditorController extends ChangeNotifier {
 
   String? _coverKey;
   void _writeCover() {
-    if (project.clips.isEmpty) return;
+    if (project.clips.isEmpty || app.ownCover(draftId).existsSync()) return;
     final c = project.clips.first;
     final at = (c.sourceSecond(0) * 1e6).round();
     final key = '${c.source}@$at';

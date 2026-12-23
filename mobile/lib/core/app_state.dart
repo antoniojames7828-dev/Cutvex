@@ -22,6 +22,7 @@ class AppState extends ChangeNotifier {
   late final Directory root;
   late final Directory cache;
   int maxShortSide = 1080;
+  bool hevc = false;
   bool white = false;
   List<Draft> drafts = const [];
 
@@ -40,7 +41,9 @@ class AppState extends ChangeNotifier {
       } catch (_) {}
     }
     try {
-      maxShortSide = await Media.maxShortSide();
+      final can = await Media.capabilities();
+      maxShortSide = can.shortSide;
+      hevc = can.hevc;
     } catch (_) {}
     reload();
   }
@@ -76,6 +79,9 @@ class AppState extends ChangeNotifier {
     File(path).copySync(to);
     return to;
   }
+
+  /// Present once the user has designed a cover, which must then not be replaced.
+  File ownCover(String id) => File(projectFile(id, 'cover.own'));
 
   String newDraftId() {
     final id = DateTime.now().microsecondsSinceEpoch.toString();

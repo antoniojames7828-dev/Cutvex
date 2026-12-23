@@ -47,6 +47,9 @@ class MediaLibrary(private val activity: Activity, messenger: BinaryMessenger) {
                 "clean" -> background(result) { listen(call) { Clean.run(it, File(call.argument<String>("path")!!), call.argument<String>("mode")!!) } }
                 "speak" -> speak(call, result)
                 "translate" -> translate(call, result)
+                "publish" -> background(result) { publish(File(call.argument<String>("path")!!), call.argument<String>("mime")!!) }
+                "share" -> { share(call); result.success(null) }
+                "still" -> background(result) { still(call) }
                 "openDocument" -> open(call, result)
                 "saveDocument" -> save(call, result)
                 "record" -> record(call, result)
@@ -165,6 +168,56 @@ class MediaLibrary(private val activity: Activity, messenger: BinaryMessenger) {
     private fun <T> listen(call: MethodCall, work: (PcmFile) -> T): T {
         val pcm = Listen.open(activity, call.argument<String>("uri")!!)
         try { return work(pcm) } finally { pcm.release() }
+    }
+
+    // ---- finished work: gallery and sharing ----
+
+    /** Puts a finished file into the phone's gallery or music and returns its address. */
+    private fun publish(file: File, mime: String): String {
+        val kind = mime.substringBefore('/')
+        val folder = when (kind) { "audio" -> android.os.Environment.DIRECTORY_MUSIC; "image" -> android.os.Environment.DIRECTORY_PICTURES; else -> android.os.Environment.DIRECTORY_MOVIES }
+        val r = activity.contentResolver
+        if (Build.VERSION.SDK_INT >= 29) {
+            val table = when (kind) { "audio" -> MediaStore.Audio.Media.EXTERNAL_CONTENT_URI; "image" -> MediaStore.Images.Media.EXTERNAL_CONTENT_URI; else -> MediaStore.Video.Media.EXTERNAL_CONTENT_URI }
+            val v = android.content.ContentValues().apply {
+                put(MediaStore.MediaColumns.DISPLAY_NAME, file.name); put(MediaStore.MediaColumns.MIME_TYPE, mime)
+                put(MediaStore.MediaColumns.RELATIVE_PATH, "$folder/Cutvex"); put(MediaStore.MediaColumns.IS_PENDING, 1)
+            }
+            val uri = r.insert(table, v) ?: throw IllegalStateException("the gallery did not accept the file")
+            try { r.openOutputStream(uri)!!.use { o -> file.inputStream().use { it.copyTo(o) } } }
+            catch (e: Exception) { r.delete(uri, null, null); throw IllegalStateException("there is not enough free space") }
+            r.update(uri, android.content.ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }, null, null)
+            return uri.toString()
+        }
+        @Suppress("DEPRECATION")
+        val to = File(android.os.Environment.getExternalStoragePublicDirectory(folder), "Cutvex/${file.name}")
+        to.parentFile?.mkdirs()
+        file.copyTo(to, true)
+        val done = java.util.concurrent.CountDownLatch(1); var uri: Uri? = null
+        android.media.MediaScannerConnection.scanFile(activity, arrayOf(to.path), arrayOf(mime)) { _, u -> uri = u; done.countDown() }
+        done.await(10, java.util.concurrent.TimeUnit.SECONDS)
+        return uri?.toString() ?: throw IllegalStateException("the gallery did not accept the file")
+    }
+
+    private fun share(call: MethodCall) {
+        val send = Intent(Intent.ACTION_SEND).setType(call.argument<String>("mime"))
+            .putExtra(Intent.EXTRA_STREAM, Uri.parse(call.argument<String>("uri"))).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        send.clipData = android.content.ClipData.newRawUri("", Uri.parse(call.argument<String>("uri")))
+        activity.startActivity(Intent.createChooser(send, null))
+    }
+
+    /** One finished picture of the project, for covers. */
+    private fun still(call: MethodCall): Boolean {
+        val w = call.argument<Int>("width")!!; val h = call.argument<Int>("height")!!
+        val egl = Egl(); val t = NativeTimeline(call.argument<String>("json")!!); val c = Compositor(activity); val canvas = Tex(w, h)
+        try {
+            c.draw(t, long(call, "posUs"), w, h, canvas)
+            val px = java.nio.ByteBuffer.allocateDirect(w * h * 4)
+            android.opengl.GLES30.glReadPixels(0, 0, w, h, android.opengl.GLES30.GL_RGBA, android.opengl.GLES30.GL_UNSIGNED_BYTE, px)
+            val b = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888).also { it.copyPixelsFromBuffer(px) }
+            write(Bitmap.createBitmap(b, 0, 0, w, h, Matrix().apply { postScale(1f, -1f) }, false), call.argument<String>("path")!!)
+        } finally { canvas.release(); c.release(); t.release(); egl.release() }
+        return true
     }
 
     // ---- files: subtitles, fonts and sounds go through Android's own file chooser ----
@@ -379,11 +432,14 @@ class MediaLibrary(private val activity: Activity, messenger: BinaryMessenger) {
         for (info in MediaCodecList(MediaCodecList.REGULAR_CODECS).codecInfos) {
             if (!info.isEncoder || info.supportedTypes.none { it.equals(MediaFormat.MIMETYPE_VIDEO_AVC, true) }) continue
             val video = info.getCapabilitiesForType(MediaFormat.MIMETYPE_VIDEO_AVC).videoCapabilities ?: continue
-            for ((w, h) in listOf(1280 to 720, 1334 to 750, 1920 to 1080)) {
+            for ((w, h) in listOf(1280 to 720, 1334 to 750, 1920 to 1080, 2560 to 1440, 3840 to 2160)) {
                 if (video.isSizeSupported(w, h) || video.isSizeSupported(w + w % 16, (h + 15) / 16 * 16)) largest = maxOf(largest, h)
             }
         }
-        return mapOf("maxShortSide" to largest)
+        val hevc = MediaCodecList(MediaCodecList.REGULAR_CODECS).codecInfos.any { i -> i.isEncoder && i.supportedTypes.any { it.equals(MediaFormat.MIMETYPE_VIDEO_HEVC, true) } }
+        // Compiles every shader once now, so the first edit does not stutter.
+        try { val e = Egl(); try { Compositor(activity).release() } finally { e.release() } } catch (x: Exception) { android.util.Log.e("Cutvex", "warm-up", x) }
+        return mapOf("maxShortSide" to largest, "hevc" to hevc)
     }
 
     private companion object {

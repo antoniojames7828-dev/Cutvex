@@ -88,7 +88,18 @@ class Media {
 
   static Future<String?> stopRecording() => _channel.invokeMethod<String>('stopRecording');
 
-  /// Short side of the largest video this phone can encode (720, 750 or 1080).
-  static Future<int> maxShortSide() async =>
-      (await _channel.invokeMapMethod<String, dynamic>('capabilities'))?['maxShortSide'] as int? ?? 0;
+  /// Largest video this phone can encode (short side) and whether it can make HEVC.
+  static Future<({int shortSide, bool hevc})> capabilities() async {
+    final m = await _channel.invokeMapMethod<String, dynamic>('capabilities');
+    return (shortSide: m?['maxShortSide'] as int? ?? 0, hevc: m?['hevc'] as bool? ?? false);
+  }
+
+  /// Moves a finished file into the gallery and returns its address there.
+  static Future<String> publish(String path, String mime) async =>
+      (await _channel.invokeMethod<String>('publish', {'path': path, 'mime': mime}))!;
+
+  static Future<void> share(String uri, String mime) => _channel.invokeMethod('share', {'uri': uri, 'mime': mime});
+
+  static Future<void> still(String json, int posUs, int width, int height, String path) =>
+      _channel.invokeMethod('still', {'json': json, 'posUs': posUs, 'width': width, 'height': height, 'path': path});
 }

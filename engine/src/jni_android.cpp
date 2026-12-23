@@ -20,3 +20,31 @@ JNIEXPORT jstring JNICALL Java_com_example_kineo_1studio_NativeTimeline_frame(JN
   catch (...) { return env->NewStringUTF("{\"layers\":[],\"audio\":[]}"); }
 }
 }
+
+// ---- MP3 export ----
+extern "C" {
+#include "../third_party/shine/shine.h"
+
+JNIEXPORT jlong JNICALL Java_com_example_kineo_1studio_Mp3_open(JNIEnv*, jobject, jint rate, jint kbps) {
+  shine_config_t c{};
+  shine_set_config_mpeg_defaults(&c.mpeg);
+  c.wave.channels = 2; c.wave.samplerate = rate;
+  c.mpeg.mode = SHINE_JOINT_STEREO; c.mpeg.bitrate = kbps;
+  return reinterpret_cast<jlong>(shine_initialise(&c));
+}
+// `pcm` holds one pass of interleaved stereo; null ends the file.
+JNIEXPORT jbyteArray JNICALL Java_com_example_kineo_1studio_Mp3_encode(JNIEnv* env, jobject, jlong h, jshortArray pcm) {
+  auto s = reinterpret_cast<shine_t>(h);
+  int n = 0;
+  unsigned char* out;
+  if (pcm) {
+    jshort* p = env->GetShortArrayElements(pcm, nullptr);
+    out = shine_encode_buffer_interleaved(s, p, &n);
+    env->ReleaseShortArrayElements(pcm, p, JNI_ABORT);
+  } else out = shine_flush(s, &n);
+  jbyteArray r = env->NewByteArray(n);
+  if (n > 0) env->SetByteArrayRegion(r, 0, n, reinterpret_cast<jbyte*>(out));
+  return r;
+}
+JNIEXPORT void JNICALL Java_com_example_kineo_1studio_Mp3_close(JNIEnv*, jobject, jlong h) { shine_close(reinterpret_cast<shine_t>(h)); }
+}

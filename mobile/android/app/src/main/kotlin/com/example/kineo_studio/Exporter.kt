@@ -61,6 +61,7 @@ class Exporter(private val activity: Activity, messenger: BinaryMessenger) {
         private val fps = call.argument<Int>("fps")!!
         private val bitrate = call.argument<Int>("bitrate")!!
         private val hevc = call.argument<String>("codec") == "hevc"
+        private val format = call.argument<String>("format") ?: "mp4"
         private val file = File(call.argument<String>("path")!!)
 
         override fun run() {
@@ -68,9 +69,9 @@ class Exporter(private val activity: Activity, messenger: BinaryMessenger) {
             val raw = File(file.path + ".raw")
             try {
                 file.parentFile?.mkdirs()
-                encode(raw)
+                when (format) { "mp3" -> mp3(raw); "gif" -> gif(raw); else -> encode(raw) }
                 if (!cancelled) {
-                    Mp4.moveIndexToFront(raw, file)
+                    if (format == "mp4") Mp4.moveIndexToFront(raw, file) else { file.delete(); check(raw.renameTo(file)) { "the file could not be written" } }
                     event = mapOf("state" to "done", "path" to file.path, "width" to width, "height" to height, "bytes" to file.length())
                 }
             } catch (e: Throwable) {
@@ -83,6 +84,57 @@ class Exporter(private val activity: Activity, messenger: BinaryMessenger) {
                 activity.window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
                 if (!cancelled) sink?.success(event)
             }
+        }
+
+        private var reported = 0L
+        private fun report(p: Double) {
+            val now = System.currentTimeMillis()
+            if (now - reported < 100) return
+            reported = now
+            main.post { if (!cancelled) sink?.success(mapOf("state" to "progress", "progress" to p)) }
+        }
+
+        private fun mp3(out: File) {
+            val timeline = NativeTimeline(json); val mixer = Mixer(activity, 60000); val encoder = Mp3(bitrate / 1000)
+            try {
+                mixer.prepare(timeline)
+                val samples = timeline.durationUs * RATE / 1000000
+                val block = FloatArray(BLOCK * 2); val pass = ShortArray(1152 * 2); var n = 0; var at = 0L
+                out.outputStream().buffered().use { o ->
+                    while (at < samples && !cancelled) {
+                        mixer.mix(timeline, at, block)
+                        for (v in block) { pass[n++] = (v * 32767f).toInt().coerceIn(-32768, 32767).toShort(); if (n == pass.size) { encoder.write(pass, o); n = 0 } }
+                        at += BLOCK
+                        report(at.toDouble() / samples)
+                    }
+                    if (n > 0) { pass.fill(0, n); encoder.write(pass, o) }
+                    encoder.write(null, o)
+                }
+            } finally { encoder.release(); mixer.release(); timeline.release() }
+        }
+
+        private fun gif(out: File) {
+            val timeline = NativeTimeline(json); val egl = Egl(); val c = Compositor(activity); val canvas = Tex(width, height)
+            var problem: String? = null
+            c.onProblem = { problem = it }
+            val px = ByteBuffer.allocateDirect(width * height * 4)
+            fun read(us: Long): IntArray {
+                c.draw(timeline, us, width, height, canvas)
+                problem?.let { throw IllegalStateException("a clip could not be read: $it") }
+                android.opengl.GLES30.glPixelStorei(android.opengl.GLES30.GL_PACK_ALIGNMENT, 1)
+                android.opengl.GLES30.glReadPixels(0, 0, width, height, android.opengl.GLES30.GL_RGBA, android.opengl.GLES30.GL_UNSIGNED_BYTE, px)
+                return IntArray(width * height) { val i = ((height - 1 - it / width) * width + it % width) * 4
+                    (px.get(i).toInt() and 255 shl 16) or (px.get(i + 1).toInt() and 255 shl 8) or (px.get(i + 2).toInt() and 255) }
+            }
+            try {
+                val frames = maxOf(1L, timeline.durationUs * fps / 1000000)
+                val samples = (0 until 8).map { read(timeline.durationUs * it / 8) }
+                out.outputStream().buffered().use { o ->
+                    val g = Gif(o, width, height, 100 / fps, samples)
+                    for (f in 0 until frames) { if (cancelled) return; g.frame(read(f * 1000000 / fps)); report((f + 1.0) / frames) }
+                    g.finish()
+                }
+            } finally { canvas.release(); c.release(); egl.release(); timeline.release() }
         }
 
         private fun encode(out: File) {
@@ -121,7 +173,6 @@ class Exporter(private val activity: Activity, messenger: BinaryMessenger) {
                 val samples = timeline.durationUs * RATE / 1000000
                 val block = FloatArray(2048)
                 var heard = 0L
-                var reported = 0L
                 for (f in 0 until frames) {
                     if (cancelled) return
                     val us = f * 1000000 / fps
@@ -134,12 +185,7 @@ class Exporter(private val activity: Activity, messenger: BinaryMessenger) {
                         audio.pcm(block, heard * 1000000 / RATE)
                         heard += block.size / 2
                     }
-                    val now = System.currentTimeMillis()
-                    if (now - reported > 100) {
-                        reported = now
-                        val p = (f + 1).toDouble() / frames
-                        main.post { if (!cancelled) sink?.success(mapOf("state" to "progress", "progress" to p)) }
-                    }
+                    report((f + 1).toDouble() / frames)
                 }
                 video.codec.signalEndOfInputStream()
                 audio.end()
