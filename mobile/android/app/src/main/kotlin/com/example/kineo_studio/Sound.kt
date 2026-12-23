@@ -537,6 +537,6 @@ object Clean {
             }
             len = len shl 1
         }
-        if (back) for (i in a.indices) a[i] /= n
+        if (back) for (i in a.indices) a[i] = a[i] / n
     }
 }

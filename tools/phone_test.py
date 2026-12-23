@@ -229,7 +229,7 @@ tool("Motion"); tap("^Zoom in$"); time.sleep(3); shot("motion"); tap("^Done$"); 
 tool("Layer look"); shot("layer-look"); tap("^Done$"); time.sleep(1)
 tool("Crop"); tap("^Mirror$"); time.sleep(2); picture("crop"); tap("^Done$"); time.sleep(1)
 # ---- Phase 5 ----
-tap("^Clip 1"); time.sleep(1)
+to_start()
 tool("Smart"); tap("^Remove background"); time.sleep(8); settle(); shot("cutout"); tap("^Done$"); time.sleep(1)
 tap("^Undo$"); time.sleep(3)
 tool("AI Agent"); shot("agent")
