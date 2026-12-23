@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -7,6 +8,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:kineo_studio/core/app_state.dart';
 import 'package:kineo_studio/core/project.dart';
 import 'package:kineo_studio/main.dart';
+import 'package:kineo_studio/screens/sticker_sheet.dart';
 
 /// Runs the real screens on the real C++ engine (CUTVEX_LIB). Only Android itself is faked.
 void main() {
@@ -31,11 +33,16 @@ void main() {
           final uri = (c.arguments as Map)['uri'] as String;
           if (uri.contains('broken')) throw PlatformException(code: 'MEDIA', message: 'cannot be read');
           final video = uri.endsWith('mp4');
+          if (uri.endsWith('m4a')) {
+            return {'type': 'audio', 'name': uri, 'durationUs': 9000000, 'width': 0, 'height': 0, 'hasAudio': true};
+          }
           return {
             'type': video ? 'video' : 'image', 'name': uri, 'durationUs': video ? 4000000 : 0,
             'width': 1080, 'height': 1920, 'hasAudio': video,
           };
       }
+      if (c.method == 'peaks') return Uint8List(200);
+      if (c.method == 'beats') return <double>[1, 1.5, 2, 2.5, 3];
       return true;
     });
     m.setMockMethodCallHandler(
@@ -203,7 +210,7 @@ void main() {
 
     await tool(t, 'Delete');
     expect(saved().layers, hasLength(2));
-    await t.tapAt(const Offset(30, 745)); // empty timeline: nothing selected
+    await t.tapAt(const Offset(30, 570)); // the ruler: nothing selected
     await settle(t);
     await tool(t, 'Duplicate');
     expect(saved().clips, hasLength(3));
@@ -225,6 +232,59 @@ void main() {
     await g.up();
     await settle(t);
     expect(saved().clips.first.id, before.last);
+    await close(t);
+  });
+
+  testWidgets('text, stickers, drawing and sound', (t) async {
+    await start(t);
+    await tool(t, 'Text');
+    await t.tap(find.text('Lower third'));
+    await settle(t);
+    await t.enterText(find.byType(TextField), 'Ada\nEngineer');
+    await settle(t);
+    await t.tap(find.text('Animation'));
+    await settle(t);
+    await t.tap(find.text('Pop').first);
+    await settle(t);
+    await t.tap(find.bySemanticsLabel('Done'));
+    await settle(t);
+    var c = saved().layers[1].clips.single;
+    expect((c.text, c.style['in'], c.style['align']), ('Ada\nEngineer', 'pop', 'left'));
+    await t.tap(find.byTooltip('Undo')); // the whole drawer is one step
+    await settle(t);
+    expect(saved().layers[1].clips.single.text, contains('Name Surname'));
+
+    await tool(t, 'Stickers');
+    await t.tap(find.text('😂'));
+    await settle(t);
+    expect(saved().all.where((x) => x.source == 'emoji:😂'), hasLength(1));
+
+    await tool(t, 'Draw');
+    await t.timedDrag(find.byType(Texture), const Offset(60, 60), const Duration(milliseconds: 300));
+    await settle(t);
+    await t.scrollUntilVisible(find.text('Add drawing'), 60,
+        scrollable: find.descendant(of: find.byType(PenBar), matching: find.byType(Scrollable)).first);
+    await t.tap(find.text('Add drawing'));
+    await settle(t);
+    expect(saved().all.where((x) => x.isDoodle), hasLength(1));
+
+    await tool(t, 'Audio');
+    await t.tap(find.text('Sunny walk'));
+    await settle(t);
+    c = saved().all.singleWhere((x) => x.isAudio);
+    expect(c.endUs, 7000000); // ends with the video
+    await tool(t, 'Sound');
+    await t.tap(find.text('Quieter while others speak'));
+    await settle(t);
+    await t.scrollUntilVisible(find.text('Find the beat'), 60, scrollable: find.byType(Scrollable).last);
+    await t.tap(find.text('Find the beat'));
+    await settle(t);
+    await t.tap(find.text('Voice'));
+    await settle(t);
+    await t.tap(find.text('Robot'));
+    await settle(t);
+    c = saved().all.singleWhere((x) => x.isAudio);
+    expect((c.markers.length, c.sound['duck'], c.sound['voice']), (5, true, 'robot'));
     await close(t);
   });
 

@@ -153,6 +153,25 @@ print("before reverse:", [n[0] for n in nodes()]); tap("^Clip 1"); time.sleep(1)
 scroll_tools(); tap("^Reverse$"); time.sleep(3); picture("reversed")
 tap("^Play$"); time.sleep(2.5); picture("reversed-playing"); time.sleep(6)
 print("layers:", [n[0] for n in nodes() if re.match("Clip|Layer|Seam", n[0])])
+# ---- Phase 3 ----
+def tool(name, seconds=30):
+    """Scrolls the toolbar to a button and presses it."""
+    for _ in range(3): adb("shell", f"input swipe {size[0]//5} {tools_y} {size[0]*4//5} {tools_y} 200")
+    time.sleep(1)
+    for _ in range(9):
+        hit = [n for n in nodes() if re.match(name + "$", n[0]) and n[1][1] > size[1]*.88 and n[1][2]-n[1][0] > 60]
+        if hit: press(hit[0][1]); time.sleep(2); return
+        adb("shell", f"input swipe {size[0]*3//4} {tools_y} {size[0]//3} {tools_y} 500"); time.sleep(1)
+    raise SystemExit(f"FAILED: no tool {name}")
+wait("^Play$", 60)
+tool("Text"); tap("^Sunset$"); time.sleep(3); picture("text-look"); tap("^Animation$"); time.sleep(1); shot("text-animation"); tap("^Done$"); time.sleep(1)
+tool("Stickers"); tap("🔥|😀"); time.sleep(3); picture("sticker")
+tool("Audio"); tap("^Big energy$"); time.sleep(6); shot("music")
+tool("Sound"); shot("sound"); adb("shell", f"input swipe {size[0]//2} {int(size[1]*.9)} {size[0]//2} {int(size[1]*.66)} 400"); time.sleep(1)
+tap("^Find the beat$"); beats = wait("beats marked|No steady beat", 60)[0][0]; print("gap beats:", beats); shot("beats")
+if not re.search(r"^(6[5-9]|7\d) beats", beats): failures.append("128 bpm music should give about 72 beats: " + beats)
+tap("^Done$"); time.sleep(5)
+print("layers:", [n[0] for n in nodes() if re.match("Clip|Layer|Seam", n[0])]); shot("timeline-3")
 tap("^Export$"); wait("Frame rate"); time.sleep(1); shot("export")
 total = None
 tap("about .*B")
@@ -169,6 +188,8 @@ adb("pull", path[-1], f"{OUT}/export.mp4")
 info = json.loads(sh("ffprobe", "-v", "error", "-show_streams", "-show_format", "-of", "json", f"{OUT}/export.mp4"))
 for s in info["streams"]:
     print("stream:", {k: s.get(k) for k in ("codec_name", "width", "height", "avg_frame_rate", "duration", "bit_rate", "side_data_list")})
+loud = subprocess.run(["ffmpeg", "-i", f"{OUT}/export.mp4", "-af", "astats=metadata=0:measure_perchannel=none", "-f", "null", "-"], capture_output=True, text=True).stderr
+print("gap loudness:", re.findall(r"(?:RMS level|Peak level) dB: \S+", loud))
 ffmpeg("-i", f"{OUT}/export.mp4", "-vf", "fps=2,scale=-2:240,tile=10x2", "-frames:v", "1", f"{OUT}/export-frames.png")
 tap("^Back to editor$"); tap("^Close project$"); wait("Recent projects"); time.sleep(1.5); shot("home-with-project")
 adb("shell", f"am force-stop {APP}"); adb("shell", f"am start -W -n {APP}/.MainActivity")
