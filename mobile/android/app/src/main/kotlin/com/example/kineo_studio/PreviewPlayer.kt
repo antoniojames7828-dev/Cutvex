@@ -19,7 +19,7 @@ import org.json.JSONObject
 class PreviewPlayer(private val context: Context, messenger: BinaryMessenger, private val textures: TextureRegistry) {
     private val channel = MethodChannel(messenger, "cutvex/player")
     private val events = EventChannel(messenger, "cutvex/player/events")
-    private val main = Handler(Looper.getMainLooper())
+    private val main = mainThread()
     private var sink: EventChannel.EventSink? = null
     private var stage: Stage? = null
 

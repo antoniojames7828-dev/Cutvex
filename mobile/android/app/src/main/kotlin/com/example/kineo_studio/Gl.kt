@@ -194,3 +194,8 @@ class Program(context: Context, fragment: String) {
         const val EXTERNAL = GLES11Ext.GL_TEXTURE_EXTERNAL_OES
     }
 }
+
+/** Messages for the main thread that Android does not hold back while the screen is waiting to be drawn. */
+fun mainThread(): android.os.Handler = android.os.Looper.getMainLooper().let {
+    if (android.os.Build.VERSION.SDK_INT >= 28) android.os.Handler.createAsync(it) else android.os.Handler(it)
+}
