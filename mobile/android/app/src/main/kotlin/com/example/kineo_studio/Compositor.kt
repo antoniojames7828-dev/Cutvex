@@ -61,7 +61,11 @@ class Compositor(private val context: Context) {
         glDisable(GL_BLEND)
         pool.give(canvas)
         // Looking ahead opens decoders; four times a second is enough.
-        if (us < tidied || us > tidied + 250000 || pictures.size > used.size + 2) { tidied = us; tidy(timeline, us, used, maxOf(w, h)) }
+        if (us < tidied || us > tidied + 250000 || pictures.size > used.size + 2) {
+            tidied = us; tidy(timeline, us, used, maxOf(w, h))
+            // Opening a decoder draws its first frame elsewhere; whoever reads the result expects this one.
+            if (into != null) into.target(clear = false) else { glBindFramebuffer(GL_FRAMEBUFFER, 0); glViewport(0, 0, w, h) }
+        }
     }
 
     /** The layer program with nothing switched on. */

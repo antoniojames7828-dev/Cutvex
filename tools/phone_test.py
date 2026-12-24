@@ -273,11 +273,27 @@ def export_as(label, pattern):
     tap("^Back to editor$"); time.sleep(2)
 export_as("MP3", "mp3"); export_as("GIF", "gif")
 ffmpeg("-i", f"{OUT}/export.gif", "-vf", "fps=1,tile=10x1", "-frames:v", "1", f"{OUT}/90-gif.png")
+def small(f):
+    raw = sh("ffmpeg", "-v", "error", "-i", f, "-vf", "scale=48:27:flags=area,format=gray", "-fps_mode", "passthrough", "-f", "rawvideo", "-", binary=True)
+    return [raw[i:i + 1296] for i in range(0, len(raw) - 1295, 1296)]
+def far(a, b): return sum(abs(x - y) for x, y in zip(a, b)) / 1296
+film, gif = small(f"{OUT}/export.mp4"), small(f"{OUT}/export.gif")
+wrong = []
+for i, g in enumerate(gif):
+    k = round(i * len(film) / len(gif))
+    d = min(far(g, f) for f in film[max(0, k - 3):k + 4])
+    if d > 14: wrong.append((i, round(d)))
+print("gap GIF frames that differ from the video:", wrong, "of", len(gif))
+if wrong: failures.append(f"GIF shows other pictures than the video: {wrong}")
 tap("^Export$"); wait("^Cover$"); tap("^Cover$"); time.sleep(8); shot("cover"); tap("^Save cover$"); time.sleep(6); shot("cover-saved")
 if not adb("shell", "find /sdcard/ -name 'Cutvex_cover_*.jpg'", check=False).strip(): failures.append("the cover was not saved")
+else:
+    adb("pull", adb("shell", "find /sdcard/ -name 'Cutvex_cover_*.jpg'").split()[-1], f"{OUT}/cover.jpg")
+    d = min(far(small(f"{OUT}/cover.jpg")[0], f) for f in film); print("gap cover against the video:", round(d, 1))
+    if d > 14: failures.append("the cover shows a picture that is not in the video")
 tap("^Back to editor$"); tap("^Close project$"); wait("Recent projects"); time.sleep(1.5); shot("home-with-project")
 adb("shell", f"am force-stop {APP}"); adb("shell", f"am start -W -n {APP}/.MainActivity")
-tap("^Open project"); wait("^Clip "); time.sleep(3); picture("reopened")
+tap("^Open project"); wait("^Clip "); time.sleep(12); picture("reopened")
 crashes = [l for l in adb("logcat", "-d", check=False).splitlines() if "FATAL EXCEPTION" in l or ("flutter" in l and "Exception" in l)]
 print("crashes:", crashes)
 print("\n".join(l[-90:] for l in adb("logcat", "-d", "-s", "Cutvex", check=False).splitlines()[-60:]))
