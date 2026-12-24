@@ -466,6 +466,12 @@ class EditorController extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Brings a clip into the preview before it is edited, unless it is there already.
+  void bringIntoView(Clip c) {
+    if (playhead.value >= c.startUs && playhead.value < c.endUs) return;
+    seek(c.startUs + math.min<int>(700000, c.durationUs ~/ 2));
+  }
+
   /// Shows a layer moving under the finger without creating undo steps.
   void nudge(Map<String, Object?>? change) =>
       unawaited(_player.invokeMethod('nudge', {'json': change == null ? null : jsonEncode(change)}));
