@@ -24,6 +24,19 @@ void main() {
     expect(matchColors([.4, .4, .4, .2, .2], [.4, .4, .4, .2, .2]).values.every((v) => v.abs() < 1e-9), isTrue);
   });
 
+  test('flicker is evened out, cuts are left alone', () {
+    // A pulsing lamp for two seconds, then a much darker scene.
+    final v = [for (var i = 0; i < 120; i++) ...[i * 33333.0, i < 60 ? 120 * (1 + .12 * (i % 3 - 1)) : 30.0]];
+    final g = calmLight(v);
+    final after = [for (var i = 0; i < 120; i++) v[i * 2 + 1] * g[i * 2 + 1]];
+    for (var i = 3; i < 57; i++) {
+      expect(after[i], closeTo(120, 3));
+    }
+    for (var i = 60; i < 120; i++) {
+      expect(after[i], closeTo(30, .1));
+    }
+  });
+
   test('caption lines break at sentences, pauses and length', () {
     final l = captionLines([
       (text: 'Hello', start: 0, end: .4), (text: 'there.', start: .4, end: .8), (text: 'Next', start: 1, end: 1.2), (text: 'one', start: 2.5, end: 2.8),

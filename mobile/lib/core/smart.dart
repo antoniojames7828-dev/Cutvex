@@ -44,6 +44,33 @@ Map<String, double> matchColors(List<double> mine, List<double> goal) {
   };
 }
 
+/// How much brighter each frame must be so that the light stays calm. [v] is a flat list of time and
+/// brightness, and so is the answer. Cuts and real changes of light stay as they are.
+List<double> calmLight(List<double> v) {
+  final n = v.length ~/ 2;
+  final logs = [for (var i = 0; i < n; i++) math.log(math.max(2, v[i * 2 + 1]))];
+  final out = <double>[];
+  for (var i = 0; i < n; i++) {
+    var sum = 0.0, total = 0.0;
+    // Outwards from this frame, and never past a lasting jump.
+    for (final side in const [-1, 1]) {
+      for (var k = side < 0 ? 1 : 0; k <= 15; k++) {
+        final j = i + side * k;
+        if (j < 0 || j >= n) break;
+        if ((logs[j] - logs[i]).abs() > .45 && j + side >= 0 && j + side < n && (logs[j + side] - logs[i]).abs() > .45) break;
+        if ((logs[j] - logs[i]).abs() > .45) continue;
+        final w = math.exp(-k * k / 72);
+        sum += logs[j] * w;
+        total += w;
+      }
+    }
+    out
+      ..add(v[i * 2].roundToDouble())
+      ..add(double.parse(math.exp(sum / total - logs[i]).clamp(.6, 1.6).toStringAsFixed(3)));
+  }
+  return out;
+}
+
 /// Words to caption lines, with the time of every word for the highlight.
 List<({int startUs, int endUs, String text, List<int> wordsUs})> captionLines(
     List<({String text, double start, double end})> words, {int maxLetters = 24}) {
@@ -108,6 +135,13 @@ extension SmartTools on EditorController {
           'clipId': c.id,
           'look': {'steady': {'path': [for (final (i, v) in path.indexed) i % 3 == 0 ? v.round() : double.parse(v.toStringAsFixed(5))]}}
         });
+      });
+
+  Future<String?> removeFlicker(Clip c) => _guard(() async {
+        final gain = calmLight(await Media.brightness(c));
+        if (gain.length < 20) return 'This clip is too short';
+        if ([for (var i = 1; i < gain.length; i += 2) (gain[i] - 1).abs()].every((x) => x < .012)) return 'No flicker was found in this clip';
+        return edit('setLook', {'clipId': c.id, 'look': {'flicker': {'gain': [for (final (i, x) in gain.indexed) i.isEven ? x.round() : x]}}});
       });
 
   Future<String?> matchTo(Clip c, Clip goal) => _guard(() async {

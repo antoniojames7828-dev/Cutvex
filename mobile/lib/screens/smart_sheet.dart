@@ -78,6 +78,15 @@ class _SmartSheetState extends State<SmartSheet> with ClipEditing {
       if (k.isVideo && !k.frozen) ...[
         _button('Steady the camera', 'Zooms in slightly to hide the edges', Icons.videocam_rounded, () => c.stabilise(k),
             on: l['steady'] != null, off: () => look({'steady': null})),
+        _button('Remove flicker', 'For lamps that pulse and time-lapses', Icons.flare_rounded, () => c.removeFlicker(k),
+            on: l['flicker'] != null, off: () => look({'flicker': null})),
+        SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            title: const Text('Smooth slow motion'),
+            subtitle: const Text('Draws the missing frames. The preview may stutter, the export does not'),
+            value: l['smoothSlow'] == true,
+            onChanged: (v) => look({'smoothSlow': v ? true : null})),
+        Setting('Motion blur', (l['motionBlur'] as num?)?.toDouble() ?? 0, 0, 1, (v) => look({'motionBlur': v < .03 ? null : v}), percent: true),
         _button('Fit to canvas', 'Fills ${c.project.ratio} and follows the face', Icons.center_focus_strong_rounded, () => c.reframe(k)),
       ],
       if (!k.onMain) _button('Follow what is under it', 'Pins this layer to a moving thing, from the playhead on', Icons.my_location_rounded, () => c.follow(k), done: 'It now follows'),
@@ -341,6 +350,22 @@ class _AgentSheetState extends State<AgentSheet> {
     return failed.isEmpty ? 'Added at the end of your video' : failed.first;
   }
 
+  /// Drawn on a green background, which the green screen tool then removes.
+  Future<String?> _sticker() async {
+    final text = _prompt.text.trim();
+    if (text.isEmpty) return 'Describe the sticker.';
+    if (c.project.clips.isEmpty) return 'Add a video first.';
+    final url = await _server.image(
+        'Die-cut sticker with a thick white border: $text. One object in the middle, on a completely plain, evenly lit, pure green background', '1:1');
+    final to = File(c.app.projectFile(c.draftId, 'sticker_${DateTime.now().millisecondsSinceEpoch}.jpg'));
+    await StudioServer.download(url, to);
+    final failed = await c.addOverlay([Uri.file(to.path).toString()]);
+    if (failed.isNotEmpty) return failed.first;
+    final made = c.selected;
+    if (made == null) return 'The sticker could not be added';
+    return c.edit('setLook', {'clipId': made.id, 'look': {'key': {'color': '#28C840', 'reach': .2, 'soft': .06, 'spill': 1.0}}}) ?? 'Sticker added';
+  }
+
   Future<String?> _script() async {
     final text = _prompt.text.trim();
     if (text.isEmpty) return 'Write what the video is about.';
@@ -413,6 +438,7 @@ class _AgentSheetState extends State<AgentSheet> {
                       maxLength: 1500,
                       decoration: const InputDecoration(border: OutlineInputBorder(), labelText: 'Describe it')),
                   _tool('Make a picture', 'image', Icons.image_rounded, () => _make(video: false)),
+                  _tool('Make a sticker', 'image', Icons.emoji_emotions_rounded, _sticker),
                   _tool('Make a video', 'video', Icons.movie_creation_rounded, () => _make(video: true)),
                   _tool('Bring the selected photo to life', 'video', Icons.animation_rounded, () => _make(video: true, animate: true)),
                   _tool('Write a voiceover text', 'script', Icons.notes_rounded, _script),

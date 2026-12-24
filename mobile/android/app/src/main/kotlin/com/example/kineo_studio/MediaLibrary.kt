@@ -43,6 +43,7 @@ class MediaLibrary(private val activity: Activity, messenger: BinaryMessenger) {
                 "faces" -> study(call, result) { it.faces(long(call, "fromUs"), long(call, "toUs")) }
                 "track" -> study(call, result) { it.track(long(call, "fromUs"), long(call, "toUs"), call.argument<Double>("x")!!, call.argument<Double>("y")!!, call.argument<Double>("size")!!) }
                 "steady" -> study(call, result) { it.steady(long(call, "fromUs"), long(call, "toUs")) }
+                "brightness" -> study(call, result) { it.brightness(long(call, "fromUs"), long(call, "toUs")) }
                 "colors" -> study(call, result) { a -> a.colors(call.argument<List<Number>>("timesUs")!!.map { it.toLong() }) }
                 "clean" -> background(result) { listen(call) { Clean.run(it, File(call.argument<String>("path")!!), call.argument<String>("mode")!!) } }
                 "speak" -> speak(call, result)

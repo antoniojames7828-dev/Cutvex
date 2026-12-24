@@ -70,7 +70,7 @@ class VideoPicture(context: Context, uri: Uri, private val blit: Program, maxSid
     private val info = MediaCodec.BufferInfo()
     private val matrix = FloatArray(16)
     private val upright: FloatArray
-    private val frameUs: Long
+    val frameUs: Long
     private val width: Int
     private val height: Int
 
@@ -135,8 +135,37 @@ class VideoPicture(context: Context, uri: Uri, private val blit: Program, maxSid
         }
     }
 
+    private var ahead: Tex? = null          // the frame after `current`, when it was asked for
+    private var aheadUs = -1L
+
+    /** The frames before and after a moment, for work that looks at movement. */
+    fun between(us: Long, reversed: Boolean): Between? {
+        if (reversed) {
+            backwards(us) ?: return null
+            val i = run.indexOfLast { it.first <= us + 1000 }.coerceAtLeast(0)
+            val a = run[i]; val b = run.getOrNull(i + 1) ?: a
+            return Between(a.second, b.second, part(us, a.first, b.first))
+        }
+        val a = at(us, false) ?: return null
+        if (aheadUs < 0) {
+            if (!next()) return Between(a, a, 0f)
+            val t = ahead ?: Tex(width, height).also { ahead = it }
+            val from = shown
+            val ok = show(t)
+            aheadUs = shown; shown = from
+            if (!ok) { aheadUs = -1; return Between(a, a, 0f) }
+        }
+        return Between(a, ahead!!, part(us, shown, aheadUs))
+    }
+
+    private fun part(us: Long, a: Long, b: Long) = if (b <= a) 0f else ((us - a).toFloat() / (b - a)).coerceIn(0f, 1f)
+
     override fun at(sourceUs: Long, reversed: Boolean): Tex? {
         if (reversed) return backwards(sourceUs)
+        if (aheadUs >= 0) {
+            if (sourceUs >= aheadUs) { val t = current; current = ahead; ahead = t; shown = aheadUs; aheadUs = -1 }
+            else if (sourceUs >= shown) return current
+        }
         val have = shown >= 0
         if (have && sourceUs >= shown && (sourceUs < shown + frameUs || outputDone && waiting < 0)) return current
         if (!have || sourceUs < shown || sourceUs > shown + 1500000) jump(sourceUs)
@@ -161,7 +190,7 @@ class VideoPicture(context: Context, uri: Uri, private val blit: Program, maxSid
         runFrom = maxOf(0, sourceUs - frameUs * keep)
         jump(runFrom)
         while (next()) {
-            if (waitingUs > sourceUs && run.isNotEmpty()) break
+            if (run.isNotEmpty() && run.last().first > sourceUs) break   // one frame beyond, for movement
             if (waitingUs < runFrom - frameUs / 2) { drop(); continue }
             val t = Tex(width, height)
             if (show(t)) run.add(shown to t) else t.release()
@@ -178,7 +207,7 @@ class VideoPicture(context: Context, uri: Uri, private val blit: Program, maxSid
             // A reset before the first answer also throws away the set-up data: send it again.
             if (!answered) { setupLeft.clear(); setupLeft.addAll(setup) }
         }
-        inputDone = false; outputDone = false; shown = -1
+        inputDone = false; outputDone = false; shown = -1; aheadUs = -1
     }
 
     /** Decodes until a frame is waiting. False at the end of the file. */
@@ -242,7 +271,7 @@ class VideoPicture(context: Context, uri: Uri, private val blit: Program, maxSid
         try { codec.stop() } catch (_: Exception) {}
         codec.release(); surface.release(); input.release(); extractor.release()
         glDeleteTextures(1, intArrayOf(oes), 0)
-        current?.release()
+        current?.release(); ahead?.release()
         run.forEach { it.second.release() }
         run.clear()
     }
