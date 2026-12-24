@@ -40,7 +40,7 @@ jobs:
           cmake -S . -B /tmp/engine && cmake --build /tmp/engine -j
           /tmp/engine/cutvex_tests
       - name: Test the screens on the engine
-        run: CUTVEX_LIB=/tmp/engine/libcutvex.so for n in 1 2 3; do flutter test || exit 1; done
+        run: for n in 1 2 3; do CUTVEX_LIB=/tmp/engine/libcutvex.so flutter test || exit 1; done
 
   build-android:
     runs-on: ubuntu-latest
