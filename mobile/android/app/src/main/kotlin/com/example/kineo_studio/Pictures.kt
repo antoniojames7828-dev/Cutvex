@@ -189,13 +189,24 @@ class VideoPicture(context: Context, uri: Uri, private val blit: Program, maxSid
         val have = shown >= 0
         if (have && sourceUs >= shown && (sourceUs < shown + frameUs || outputDone && waiting < 0)) return current
         if (!have || sourceUs < shown || sourceUs > shown + 1500000) jump(sourceUs)
+        var skipped = -1L
         while (next()) {
             if (waitingUs > sourceUs && shown >= 0) break
             // Far behind: skip without drawing. Near or first: draw.
-            if (waitingUs + frameUs * 9 / 10 <= sourceUs) { drop(); continue }
+            if (waitingUs + frameUs * 9 / 10 <= sourceUs) { skipped = waitingUs; drop(); continue }
             val t = current ?: Tex(width, height)
             if (show(t)) current = t else if (t !== current) t.release()
             if (shown > sourceUs) break
+        }
+        // The sound can be longer than the picture: past the last frame, that frame stays.
+        if (outputDone && waiting < 0 && skipped > shown) {
+            jump(skipped)
+            while (next()) {
+                if (waitingUs < skipped) { drop(); continue }
+                val t = current ?: Tex(width, height)
+                if (show(t)) current = t else if (t !== current) t.release()
+                break
+            }
         }
         return current
     }
