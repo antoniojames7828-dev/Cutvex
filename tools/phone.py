@@ -1,0 +1,181 @@
+"""Helpers for the tests that use the finished APK like a person would, on an emulated phone."""
+import json, os, re, subprocess, sys, time
+import xml.etree.ElementTree as ET
+
+APK, OUT, APP = sys.argv[1], "phone-test", "com.example.kineo_studio"
+os.makedirs(OUT, exist_ok=True)
+
+
+def sh(*a, check=True, binary=False):
+    r = subprocess.run(a, capture_output=True)
+    if check and r.returncode:
+        raise SystemExit(f"FAILED {' '.join(a)}\n{r.stdout.decode(errors='replace')}{r.stderr.decode(errors='replace')}")
+    return r.stdout if binary else r.stdout.decode(errors="replace")
+
+
+def adb(*a, **k): return sh("adb", *a, **k)
+
+
+def diagnose():
+    """Says what every thread of the app is doing, and why it ended if it did."""
+    print("EXIT", adb("shell", f"dumpsys activity exit-info {APP}", check=False)[:2500])
+    print("CRASH", adb("logcat", "-b", "crash", "-d", check=False)[-6000:])
+    print("LOG", "\n".join(l for l in adb("logcat", "-d", check=False).splitlines() if re.search(r"Cutvex |ANR|AudioTrack|am_kill|MediaCodec: |kineo", l))[-6000:])
+    pid = adb("shell", f"pidof {APP}", check=False).strip()
+    if pid:
+        adb("root", check=False); time.sleep(3)
+        adb("shell", f"kill -3 {pid}", check=False); time.sleep(6)
+        t = adb("shell", "cat $(ls -t /data/anr/* | head -1)", check=False)
+        for part in re.split(r"\n\n", t):
+            if re.search(r'^"(main|cutvex|\d+\.ui|\d+\.raster)', part, re.M): print(part[-3500:], "\n")
+
+
+shots = 0
+def shot(name):
+    global shots
+    shots += 1
+    with open(f"{OUT}/{shots:02d}-{name}.png", "wb") as f:
+        f.write(adb("exec-out", "screencap", "-p", binary=True))
+    print("shot", name, flush=True)
+
+
+def shots_now(): return shots
+
+
+def moving(a, b):
+    """The picture must have changed between two screenshots taken while playing."""
+    raw = [sh("ffmpeg", "-v", "error", "-i", f"{OUT}/{n}", "-vf", "crop=iw:ih*0.44:0:ih*0.14,scale=32:32,format=gray", "-f", "rawvideo", "-", binary=True)
+           for n in sorted(x for x in os.listdir(OUT) if re.search(f"-({a}|{b})\\.png", x))]
+    d = max(abs(x - y) for x, y in zip(*raw))
+    print("gap motion", a, b, d)
+    if d < 12: diagnose(); failures.append(f"the preview stands still between {a} and {b}")
+
+
+def settle(limit=40):
+    """The emulator draws in software; wait until its preview stops changing."""
+    last = None
+    for _ in range(limit // 2):
+        raw = adb("exec-out", "screencap", "-p", binary=True)
+        open("/tmp/s.png", "wb").write(raw)
+        now = sh("ffmpeg", "-v", "error", "-y", "-i", "/tmp/s.png", "-vf", "crop=iw:ih*0.44:0:ih*0.14,scale=32:32,format=gray", "-f", "rawvideo", "-", binary=True)
+        if last is not None and max(abs(a - b) for a, b in zip(now, last)) < 6: return
+        last = now; time.sleep(2)
+
+
+def picture(name):
+    """Fails when the preview area is black."""
+    shot(name)
+    f = f"{OUT}/{shots:02d}-{name}.png"
+    px = sh("ffmpeg", "-v", "error", "-i", f, "-vf", "crop=iw:ih*0.44:0:ih*0.14,scale=16:16,format=gray", "-f", "rawvideo", "-", binary=True)
+    print("preview brightness", name, max(px))
+    if max(px) < 60:
+        diagnose()
+        failures.append(f"{name}: preview is black")
+
+
+def yellow_bar(name):
+    """The portrait test clip must show its second bar in yellow: right colours, shape and rotation."""
+    f = f"{OUT}/{shots:02d}-{name}.png"
+    r, g, b = sh("ffmpeg", "-v", "error", "-i", f, "-vf", "crop=8:8:iw*0.41:ih*0.28,scale=1:1,format=rgb24",
+                 "-f", "rawvideo", "-", binary=True)[:3]
+    print("yellow bar", name, (r, g, b))
+    if not (r > 130 and g > 130 and b < 70):
+        failures.append(f"{name}: wrong colours {(r, g, b)}")
+
+
+failures = []
+def nodes():
+    for _ in range(4):
+        adb("shell", "uiautomator dump /sdcard/ui.xml", check=False)
+        try:
+            root = ET.fromstring(adb("shell", "cat /sdcard/ui.xml", check=False))
+        except ET.ParseError:
+            time.sleep(1); continue
+        found = []
+        for n in root.iter("node"):
+            x = [int(v) for v in re.findall(r"\d+", n.get("bounds"))]
+            found.append((n.get("text") or n.get("content-desc") or n.get("hint") or "", x))
+        return found
+    return []
+
+
+def wait(pattern, seconds=30):
+    end = time.time() + seconds
+    while time.time() < end:
+        seen = nodes()
+        if any("Launcher isn't responding" in n[0] for n in seen):
+            press(next(n for n in seen if n[0] == "Wait")[1]); time.sleep(2); continue
+        hit = [n for n in seen if re.search(pattern, n[0], re.S)]
+        if hit: return hit
+        time.sleep(1)
+    shot("missing")
+    print("ON SCREEN:", [n[0] for n in nodes() if n[0]])
+    diagnose()
+    raise SystemExit(f"FAILED: never saw {pattern!r}")
+
+
+def press(box): adb("shell", f"input tap {(box[0]+box[2])//2} {(box[1]+box[3])//2}")
+def tap(pattern, seconds=30): press(wait(pattern, seconds)[0][1])
+
+
+def ffmpeg(*a): sh("ffmpeg", "-y", "-v", "error", *a)
+
+size = [0, 0]
+GENERAL = {"Edit", "Audio", "Text", "Overlay", "Stickers", "Filters", "Adjust all", "Canvas", "Draw", "Add media"}
+
+
+def install(*media):
+    adb("shell", "mkdir -p /sdcard/DCIM/Camera")
+    for f in media: adb("push", f, "/sdcard/DCIM/Camera/")
+    adb("shell", "content call --method scan_volume --uri content://media --arg external_primary")
+    adb("shell", "settings put global hide_error_dialogs 1")  # slow emulator launcher, not our app
+    adb("install", "-r", APK)
+    adb("logcat", "-c")
+    size[:] = [int(v) for v in re.findall(r"\d+", adb("shell", "wm size"))][:2]
+
+
+def choose(*names):
+    """Ticks files in Cutvex's gallery in this order and adds them."""
+    end = time.time() + 40
+    while time.time() < end:
+        seen = nodes()
+        ask = [n for n in seen if re.match("^(Allow all|Allow|ALLOW)$", n[0])]
+        if ask: press(ask[0][1]); time.sleep(2); continue
+        if any(re.match("(Video|Photo) 1,|There are no", n[0]) for n in seen): break
+        time.sleep(1)
+    for i, name in enumerate(names):
+        tap("^Videos" if name.endswith("mp4") else "^Photos"); time.sleep(1.5)
+        tap(f"^(Video|Photo) \\d+, {re.escape(name)}"); time.sleep(1)
+        if not [n for n in nodes() if re.search(f"{re.escape(name)}.*chosen as number {i + 1}$", n[0])]:
+            failures.append(f"gallery: {name} is not number {i + 1}")
+    shot("gallery-chosen")
+    tap(rf"^Add \({len(names)}\)$")
+
+
+def tool(name):
+    """Goes to the right toolbar, scrolls to a button and presses it."""
+    seen = nodes()
+    back = [n for n in seen if n[0] == "Back to all tools"]
+    if name in GENERAL and back: press(back[0][1]); time.sleep(1.5)
+    if name not in GENERAL and not back: tap("^Edit$"); time.sleep(1.5)
+    b = wait("^Split$")[0][1]; line = (b[1] + b[3]) // 2
+    for _ in range(3): adb("shell", f"input swipe {size[0]//4} {line} {size[0]*4//5} {line} 200")
+    time.sleep(1)
+    for _ in range(9):
+        hit = [n for n in nodes() if re.match(name + "$", n[0]) and n[1][1] > size[1] * .86 and n[1][2] - n[1][0] > 60]
+        if hit: press(hit[0][1]); time.sleep(2); return
+        adb("shell", f"input swipe {size[0]*3//4} {line} {size[0]//3} {line} 500"); time.sleep(1)
+    raise SystemExit(f"FAILED: no tool {name}")
+
+
+def small(f, w=48, h=27):
+    raw = sh("ffmpeg", "-v", "error", "-i", f, "-vf", f"scale={w}:{h}:flags=area,format=gray", "-fps_mode", "passthrough", "-f", "rawvideo", "-", binary=True)
+    n = w * h
+    return [raw[i:i + n] for i in range(0, len(raw) - n + 1, n)]
+
+
+def far(a, b): return sum(abs(x - y) for x, y in zip(a, b)) / len(a)
+
+
+def crashes():
+    return [l for l in adb("logcat", "-d", check=False).splitlines() if "FATAL EXCEPTION" in l or ("flutter" in l and "Exception" in l)]

@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 
 import '../core/editor_controller.dart';
@@ -199,6 +200,7 @@ class _PreviewViewState extends State<PreviewView> {
         label: label,
         child: GestureDetector(
           behavior: HitTestBehavior.opaque,
+          dragStartBehavior: DragStartBehavior.down, // follows the finger from the first point
           onTap: onTap,
           onPanStart: onStart,
           onPanUpdate: onMove,

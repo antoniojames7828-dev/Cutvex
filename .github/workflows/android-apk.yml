@@ -79,7 +79,21 @@ jobs:
       - name: Show download link
         run: echo "### [Download cutvex-${{ github.run_number }}.apk](${{ steps.upload.outputs.artifact-url }})" >> "$GITHUB_STEP_SUMMARY"
 
-      # The APK above can already be downloaded while this runs.
+  # The APK can already be downloaded while this runs.
+  try-on-phone:
+    needs: build-android
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        test: [ phone_test, feature_test ]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: cutvex-${{ github.run_number }}.apk
+          skip-decompress: true
       - name: Allow the emulator to use KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
@@ -95,7 +109,7 @@ jobs:
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
           script: |
             command -v ffmpeg || (sudo apt-get update -q && sudo apt-get install -yq ffmpeg)
-            python3 tools/phone_test.py cutvex-${{ github.run_number }}.apk
+            python3 tools/${{ matrix.test }}.py cutvex-${{ github.run_number }}.apk
       - name: Show screenshots in the log
         if: always()
         working-directory: .
@@ -105,5 +119,5 @@ jobs:
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: phone-test
+          name: ${{ matrix.test }}
           path: phone-test
