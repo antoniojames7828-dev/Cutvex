@@ -28,7 +28,7 @@ something is missing, or it has not been checked with real footage. Nothing has 
 3. **Choices only you can make:** a music service (23), an avatar service (25), and a storage bucket for backups (96: Cloudflare R2 or AWS S3).
 4. **A permanent signing key** in the GitHub secrets. Until then every new APK needs the old app uninstalled first, which deletes its projects.
 
-**Totals:** Done: 59, Not done (waiting for you): 8, Partly done: 24, Not done: 9
+**Totals:** Done: 59, Not done (waiting for you): 9, Partly done: 27, Not done: 5
 
 | # | Feature | Phase | Status | Notes |
 |---|---|---|---|---|
@@ -55,7 +55,7 @@ something is missing, or it has not been checked with real footage. Nothing has 
 | 21 | AI Voiceover & Text-to-Speech (TTS) inserter | 5 | Done | Uses the phone's own voices; quality depends on the phone |
 | 22 | AI Voice cloning | 5 | Not done (waiting for you) | Only the server part is built, with a consent check. Needs ELEVENLABS_API_KEY and an app screen |
 | 23 | AI Background music composer | 5 | Not done | Needs a paid music service to be chosen |
-| 24 | AI Auto-B-Roll overlay inserter | 5 | Not done | Needs the AI services working first |
+| 24 | AI Auto-B-Roll overlay inserter | 5 | Not done |  |
 | 25 | AI Digital Avatar presenter | 5 | Not done | Needs a paid avatar service to be chosen |
 | 26 | AI One-Click "Make It Viral" full-timeline polish | 5 | Partly done | Polish cuts silence, matches colours, adds transitions and music. No captions or effects yet |
 | 27 | Tappable `clip|clip` seam trigger | 2 | Done |  |
@@ -68,7 +68,7 @@ something is missing, or it has not been checked with real footage. Nothing has 
 | 34 | Light leak & blur transitions | 2 | Done |  |
 | 35 | Uniform speed controller (`0.1x`–`100x`) | 4 | Done |  |
 | 36 | Custom Bezier speed curves / velocity presets | 4 | Done | Six presets and a curve editor |
-| 37 | Optical flow AI slow-motion frame interpolation | 5 | Not done | Slow motion repeats frames |
+| 37 | Optical flow AI slow-motion frame interpolation | 5 | Partly done | Built on the phone and measured on test pictures; not checked on real footage |
 | 38 | Keyframe transform engine (`X/Y` position, scale, rotation, opacity) | 4 | Done |  |
 | 39 | Keyframe easing curves (ease-in, ease-out, bounce) | 4 | Done |  |
 | 40 | Auto-Zoom / Ken Burns motion for images | 4 | Done | Zoom and drift, chosen per clip |
@@ -79,13 +79,13 @@ something is missing, or it has not been checked with real footage. Nothing has 
 | 45 | On-device AI Auto-background removal (`Core ML` / `TFLite` segmentation) | 5 | Partly done | Built, not checked with real people |
 | 46 | Custom brush & smart lasso cutout | 4 | Partly done | Brush, lasso, pen and eraser. The lasso does not snap to edges |
 | 47 | GPU Chroma key shader (green/blue screen with spill suppression) | 4 | Done |  |
-| 48 | AI Video upscaler & detail enhancer | 5 | Not done |  |
+| 48 | AI Video upscaler & detail enhancer | 5 | Not done | Needs a paid upscaling service or a large AI model; not chosen |
 | 49 | AI Low-light & video denoiser | 5 | Partly done | Noise filter, not an AI model |
 | 50 | On-device AI Face & skin retouching | 5 | Partly done | Built, not checked with real faces |
 | 51 | AI Body & posture reshape | 5 | Not done |  |
 | 52 | AI Relight studio (virtual 3D directional lighting) | 5 | Partly done | One virtual lamp that follows brightness, not true 3D |
-| 53 | AI Motion blur generator | 5 | Not done |  |
-| 54 | AI Flicker remover | 5 | Not done |  |
+| 53 | AI Motion blur generator | 5 | Partly done | Built on the phone and measured on test pictures; not checked on real footage |
+| 54 | AI Flicker remover | 5 | Partly done | Evens out the whole picture; not rolling bands. Not checked on real footage |
 | 55 | Curated GPU shader filter library | 4 | Done | 16 filters |
 | 56 | Basic exposure suite (brightness, contrast, saturation, vibrance, highlights, shadows) | 4 | Done |  |
 | 57 | Temperature & tint white balance | 4 | Done |  |
@@ -111,7 +111,7 @@ something is missing, or it has not been checked with real footage. Nothing has 
 | 77 | Dynamic text animations (In, Out, Loop) | 3 | Done |  |
 | 78 | Text templates & social lower-thirds | 3 | Done | 10 templates |
 | 79 | Animated stickers & emojis | 3 | Done | About 120 emoji stickers |
-| 80 | AI Custom sticker generator | 5 | Not done | Needs the picture service working first |
+| 80 | AI Custom sticker generator | 5 | Not done (waiting for you) | App and server parts are built, never run for real. Needs FAL_KEY |
 | 81 | Doodle & animated freehand brush | 3 | Done |  |
 | 82 | Auto-tracking privacy mosaic & Gaussian face blur | 5 | Partly done | Built, not checked with real faces |
 | 83 | Royalty-free music & SFX library | 3 | Done | 6 songs and 10 effects made for Cutvex |
