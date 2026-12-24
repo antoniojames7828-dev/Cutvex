@@ -127,7 +127,7 @@ for name, second, mode in (("one.mp4", 7, "Screen"), ("two.mp4", 11, "Multiply")
     tool("Crop"); drag(wait("^Crop bottom edge$")[0][1], 0, -size[0] * .07); c = seen(f"{name[:3]}-cropped"); tap("^Done$"); time.sleep(2)
     tool("Blend"); tap(f"^{mode}$"); time.sleep(4); d = seen(f"{name[:3]}-blended")
     bar = wait("^Opacity 100%$|^100%$")[0][1]; line_y = (bar[1] + bar[3]) // 2
-    adb("shell", f"input swipe {int(size[0]*.87)} {line_y} {int(size[0]*.72)} {line_y} 700"); time.sleep(3)
+    adb("shell", f"input swipe {int(size[0]*.785)} {line_y} {int(size[0]*.62)} {line_y} 900"); time.sleep(3)
     opaque = [q for q, _ in nodes() if re.search(r"\d+%$", q)]; seen(f"{name[:3]}-opacity"); tap("^Done$"); time.sleep(2)
     print("gap overlay", name, "changes: resize", round(far(a, b), 1), "blend", round(far(c, d), 1), "opacity", opaque[:2])
     if far(a, b) < .8 or far(c, d) < .8 or any(q.endswith("100%") for q in opaque[:1]): failures.append(f"overlay {name}: an edit has no effect")
