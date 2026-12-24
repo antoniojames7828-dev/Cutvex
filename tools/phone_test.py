@@ -36,7 +36,11 @@ after = [n[0] for n in nodes() if n[0].startswith("Clip")]
 print("before trim:", [n[0] for n in seen], "after:", after)
 # ---- Phase 2 ----
 adb("shell", f"input tap {size[0]//2 + 40} {ry}"); time.sleep(1)
-tap("^Seam"); tap("^Camera"); time.sleep(1); tap("Whip pan"); time.sleep(3); shot("whip-chosen"); tap("Whip pan"); time.sleep(3); picture("transition-a"); picture("transition-b"); picture("transition-c")
+for _ in range(6):   # the first seam, clear of the buttons at both edges
+    hit = [n for n in nodes() if n[0] == "Seam 1" and n[1][0] > size[0] * .18 and n[1][2] < size[0] * .85]
+    if hit: press(hit[0][1]); break
+    adb("shell", f"input swipe {size[0]//4} {ry} {size[0]//2} {ry} 1200"); time.sleep(2.5)
+tap("^Camera"); time.sleep(1); tap("Whip pan"); time.sleep(3); shot("whip-chosen"); tap("Whip pan"); time.sleep(3); picture("transition-a"); picture("transition-b"); picture("transition-c")
 tap("^Done$"); time.sleep(1.5)
 seams = [n[0] for n in nodes() if n[0].startswith("Seam")]; print("layers seams:", seams)
 if not any("whipPan" in x for x in seams): failures.append("the transition was not applied")
