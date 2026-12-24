@@ -15,7 +15,7 @@ import org.json.JSONObject
 class Compositor(private val context: Context) {
     private val video = Program(context, "video.frag")
     private val layer = Program(context, "layer.frag")
-    private val transition = Program(context, "transition.frag")
+    private val transitions = HashMap<Int, Program>()   // one small program for each style, made when first used
     private val blur = Program(context, "blur.frag")
     private val pool = TexPool()
     private val looks = Looks(context, pool)
@@ -47,9 +47,9 @@ class Compositor(private val context: Context) {
             scene(main[0], bg, a, used); scene(main[1], bg, b, used)
             canvas.target()
             glDisable(GL_BLEND)
-            transition.use().bind("a", 0, a.id).bind("b", 1, b.id)
-                .set("p", seam.getDouble("progress").toFloat()).set("aspect", w.toFloat() / h)
-                .set("type", TRANSITIONS.indexOf(seam.getString("type")).coerceAtLeast(0)).draw()
+            val style = TRANSITIONS.indexOf(seam.getString("type")).coerceAtLeast(0)
+            transitions.getOrPut(style) { style(context, style) }.use().bind("a", 0, a.id).bind("b", 1, b.id)
+                .set("p", seam.getDouble("progress").toFloat()).set("aspect", w.toFloat() / h).draw()
             pool.give(a); pool.give(b)
         } else scene(main.lastOrNull(), bg, canvas, used)
         for (l in upper) place(l, canvas, used)
@@ -368,6 +368,7 @@ class Compositor(private val context: Context) {
     private fun color(s: String) = try { Color.parseColor(s) } catch (_: Exception) { Color.BLACK }
 
     companion object {
+        fun style(context: Context, number: Int) = Program(context, "transition.frag", "STYLE $number")
         private val EMPTY = JSONObject()
         private val BLENDS = listOf("normal", "overlay", "screen", "multiply", "lighten", "darken", "softLight")
         private val MASKS = listOf("none", "circle", "rect", "line", "band", "heart", "star", "paint")

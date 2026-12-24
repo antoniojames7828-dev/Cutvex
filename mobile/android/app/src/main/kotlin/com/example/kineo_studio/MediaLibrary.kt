@@ -184,19 +184,18 @@ class MediaLibrary(private val activity: Activity, messenger: BinaryMessenger) {
         }
         val egl = Egl()
         try {
-            val program = Program(activity, "transition.frag")
-            check(!program.broken) { "transition styles do not work on this phone" }
             val a = square(call.argument<String>("a")!!); val b = square(call.argument<String>("b")!!); val strip = Tex(side * n, side)
             val px = java.nio.ByteBuffer.allocateDirect(side * n * side * 4)
             for ((k, type) in types.withIndex()) {
+                val program = Compositor.style(activity, Compositor.TRANSITIONS.indexOf(type).coerceAtLeast(0))
+                if (program.broken) continue   // no preview for a style this phone cannot draw
                 strip.target()
                 android.opengl.GLES30.glDisable(android.opengl.GLES30.GL_BLEND)
                 for (f in 0 until n) {
                     val m = FloatArray(16)
                     android.opengl.Matrix.setIdentityM(m, 0)
                     m[0] = 2f / n; m[5] = 2f; m[12] = -1f + (2f * f + 1f) / n
-                    program.use().bind("a", 0, a.id).bind("b", 1, b.id).set("p", f / (n - 1f)).set("aspect", 1f)
-                        .set("type", Compositor.TRANSITIONS.indexOf(type).coerceAtLeast(0)).draw(m)
+                    program.use().bind("a", 0, a.id).bind("b", 1, b.id).set("p", f / (n - 1f)).set("aspect", 1f).draw(m)
                 }
                 px.position(0)
                 android.opengl.GLES30.glPixelStorei(android.opengl.GLES30.GL_PACK_ALIGNMENT, 1)

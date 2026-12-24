@@ -47,18 +47,28 @@ for p in files:
         if n in RESERVED or "__" in n or n.startswith("gl_"): bad.append(f"{p.name}: '{n}' is a reserved word")
 glslang = os.environ.get("GLSLANG") or shutil.which("glslangValidator")
 if not glslang: sys.exit("glslangValidator is missing")
+def versions(p):
+    """The file as the app compiles it: transitions once for every style."""
+    code = p.read_text()
+    styles = [int(n) for n in re.findall(r"STYLE == (\d+)", code)]
+    if not styles: return [("", code)]
+    return [(f" style {n}", code.replace("\n", f"\n#define STYLE {n}\n", 1)) for n in range(max(styles) + 1)]
+
+
 for p in files:
-    r = subprocess.run([glslang, p], capture_output=True, text=True)
-    if r.returncode: bad.append(f"{p.name}: {r.stdout.strip()}")
+    for name, code in versions(p):
+        r = subprocess.run([glslang, "--stdin", "-S", p.suffix[1:]], input=code, capture_output=True, text=True)
+        if r.returncode: bad.append(f"{p.name}{name}: {r.stdout.strip()}")
 if "--browser" in sys.argv:
     from playwright.sync_api import sync_playwright
     with sync_playwright() as pw:
         page = pw.chromium.launch(args=["--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist"]).new_page()
         for p in files:
             if "samplerExternalOES" in p.read_text(): continue    # only exists on Android
-            log = page.evaluate("""([src, frag]) => { const g = document.createElement('canvas').getContext('webgl2');
+            for name, code in versions(p):
+              log = page.evaluate("""([src, frag]) => { const g = document.createElement('canvas').getContext('webgl2');
                 const s = g.createShader(frag ? g.FRAGMENT_SHADER : g.VERTEX_SHADER); g.shaderSource(s, src); g.compileShader(s);
-                return g.getShaderParameter(s, g.COMPILE_STATUS) ? '' : g.getShaderInfoLog(s) }""", [p.read_text(), p.suffix == ".frag"])
-            if log: bad.append(f"{p.name}: Chrome: {log}")
+                return g.getShaderParameter(s, g.COMPILE_STATUS) ? '' : g.getShaderInfoLog(s) }""", [code, p.suffix == ".frag"])
+              if log: bad.append(f"{p.name}{name}: Chrome: {log}")
 print("\n".join(bad) or f"{len(files)} shaders are clean")
 sys.exit(bool(bad))

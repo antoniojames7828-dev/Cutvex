@@ -121,6 +121,7 @@ def tap(pattern, seconds=30): press(wait(pattern, seconds)[0][1])
 def ffmpeg(*a): sh("ffmpeg", "-y", "-v", "error", *a)
 
 size = [0, 0]
+line = 0   # height of the toolbar on the screen
 GENERAL = {"Edit", "Audio", "Text", "Overlay", "Stickers", "Filters", "Adjust all", "Canvas", "Draw", "Add media"}
 
 
@@ -158,7 +159,8 @@ def tool(name):
     back = [n for n in seen if n[0] == "Back to all tools"]
     if name in GENERAL and back: press(back[0][1]); time.sleep(1.5)
     if name not in GENERAL and not back: tap("^Edit$"); time.sleep(1.5)
-    b = wait("^Split$")[0][1]; line = (b[1] + b[3]) // 2
+    global line
+    if not line: b = wait("^Split$")[0][1]; line = (b[1] + b[3]) // 2
     for _ in range(3): adb("shell", f"input swipe {size[0]//4} {line} {size[0]*4//5} {line} 200")
     time.sleep(1)
     for _ in range(9):
@@ -178,4 +180,6 @@ def far(a, b): return sum(abs(x - y) for x, y in zip(a, b)) / len(a)
 
 
 def crashes():
+    log = adb("logcat", "-d", "-s", "Cutvex", check=False).splitlines()
+    print("gap refused shaders:", [l for l in log if "does not work" in l or "ERROR" in l][:12])
     return [l for l in adb("logcat", "-d", check=False).splitlines() if "FATAL EXCEPTION" in l or ("flutter" in l and "Exception" in l)]

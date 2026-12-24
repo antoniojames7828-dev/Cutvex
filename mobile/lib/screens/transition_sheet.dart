@@ -83,7 +83,8 @@ class _TransitionPanelState extends State<TransitionPanel> with SingleTickerProv
       }
       for (final (k, t) in types.indexed) {
         final f = File(paths[k]);
-        if (!mounted || !f.existsSync()) return;
+        if (!mounted) return;
+        if (!f.existsSync()) continue;
         final codec = await ui.instantiateImageCodec(await f.readAsBytes());
         final image = (await codec.getNextFrame()).image;
         codec.dispose();

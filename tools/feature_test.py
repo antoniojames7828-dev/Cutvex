@@ -159,7 +159,9 @@ print("gap mix: to the first", round(far(mid, film[m - 24]), 1), "to the second"
 if min(far(mid, film[m - 24]), far(mid, film[m + 24])) < 4: failures.append("Mix is not in the export")
 
 # 8 --- a phone that refuses every effect still shows the video
-tap("^Back to editor$"); tap("^Close project$"); wait("Recent projects"); time.sleep(2)
+tap("^Back to editor$"); time.sleep(3)
+if [q for q, _ in nodes() if "This phone cannot draw" in q]: failures.append("an effect does not work"); crashes()
+tap("^Close project$"); wait("Recent projects"); time.sleep(2)
 adb("shell", f"am force-stop {APP}")
 adb("shell", f"am start -W -n {APP}/.MainActivity --es refuseShaders blur.frag,look.frag,smart.frag,motion.frag,transition.frag,layer.frag,video.frag")
 tap("^Open project", 40); wait("^Clip "); time.sleep(14)

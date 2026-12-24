@@ -272,7 +272,7 @@ class _TimelineViewState extends State<TimelineView> with SingleTickerProviderSt
         left: 0,
         top: 0,
         height: 24,
-        child: IgnorePointer(
+        child: Semantics(container: true, child: IgnorePointer(
           child: Container(
             padding: const EdgeInsets.only(left: 12, right: 26),
             alignment: Alignment.centerLeft,
@@ -286,12 +286,13 @@ class _TimelineViewState extends State<TimelineView> with SingleTickerProviderSt
               style: const TextStyle(fontSize: 12.5, fontFeatures: [FontFeature.tabularFigures()]),
             ),
           ),
-        ),
+        )),
       );
 
   /// Silences the clip under the playhead, or the selected one.
   Widget _mute() {
-    final k = _c.target;
+    // A selected layer without sound gives way to the main clip under the playhead.
+    final s = _c.selected, k = s != null && s.hasAudio ? s : _c.mainHere;
     if (k == null) return const SizedBox.shrink();
     final off = k.muted || !k.hasAudio;
     return Positioned(
@@ -409,10 +410,10 @@ class _TimelineViewState extends State<TimelineView> with SingleTickerProviderSt
             seams.addAll(_seam(c, i, origin + _x(c.seamUs), math.min(_x(c.durationUs), _x(next.durationUs))));
           }
         }
-        if (_held == null) over.addAll(_diamonds(c, left, trimming && _trimLeft ? _trimUs : 0, top, h, width));
         if (c.id == _c.selectedId && _held == null) {
           over.addAll(_selection(c, left, w, top, h, c.durationUs + change));
         }
+        if (_held == null) over.addAll(_diamonds(c, left, trimming && _trimLeft ? _trimUs : 0, top, h, width));
       }
     }
     return [...under, ...seams, ...over];
@@ -604,7 +605,7 @@ class _TimelineViewState extends State<TimelineView> with SingleTickerProviderSt
                     margin: const EdgeInsets.all(3),
                     padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
                     color: Colors.black87,
-                    child: Text(p.clock(durationUs, tenths: true), style: const TextStyle(fontSize: 11)),
+                    child: ExcludeSemantics(child: Text(p.clock(durationUs, tenths: true), style: const TextStyle(fontSize: 11))),
                   ),
           ),
         ),

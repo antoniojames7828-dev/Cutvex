@@ -59,7 +59,10 @@ class EditorController extends ChangeNotifier {
   Clip? get selected => clip(selectedId);
 
   /// What a tool acts on: the selected clip, or else the main clip under the playhead.
-  Clip? get target => selected ?? (project.clips.isEmpty ? null : project.clips[project.indexAt(playhead.value)]);
+  Clip? get target => selected ?? mainHere;
+
+  /// The main clip under the playhead.
+  Clip? get mainHere => project.clips.isEmpty ? null : project.clips[project.indexAt(playhead.value)];
 
   int get frameUs => (1000000 / project.fps).round();
 
