@@ -631,7 +631,7 @@ class _TimelineViewState extends State<TimelineView> with SingleTickerProviderSt
       left: left,
       top: top,
       height: _rowH,
-      width: math.max(142, math.min(_x(_c.project.durationUs) + origin, width + 40) - left),
+      width: math.max(150, math.min(_x(_c.project.durationUs) + origin, width + 40) - left),
       child: GestureDetector(
         onTap: _c.project.clips.isEmpty ? null : onTap,
         child: Container(
@@ -640,7 +640,9 @@ class _TimelineViewState extends State<TimelineView> with SingleTickerProviderSt
           child: Row(children: [
             Icon(icon, size: 16, color: Look.black.dim),
             const SizedBox(width: 7),
-            Text(name, style: TextStyle(fontSize: 12.5, color: Look.black.dim)),
+            Flexible(
+                child: Text(name,
+                    maxLines: 1, overflow: TextOverflow.clip, softWrap: false, style: TextStyle(fontSize: 12.5, color: Look.black.dim))),
           ]),
         ),
       ),
