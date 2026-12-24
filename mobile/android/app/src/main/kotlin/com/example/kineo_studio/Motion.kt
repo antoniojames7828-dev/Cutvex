@@ -45,6 +45,7 @@ class Motion(context: Context, private val pool: TexPool) {
         var flow: Tex? = null
         val long = maxOf(p.a.width, p.a.height)
         for (side in intArrayOf(32, 64, 128, 256)) {
+            if (side > 32 && side > long / 4) break   // a small preview needs no finer search
             val w = maxOf(8, p.a.width * side / long); val h = maxOf(8, p.a.height * side / long)
             val a = pool.take(w, h); val b = pool.take(w, h); val out = pool.take(w, h)
             for ((from, to) in listOf(p.a to a, p.b to b)) { to.target(); prepare(0, from, from, from, from).set("texel", 1f / w, 1f / h).draw() }
