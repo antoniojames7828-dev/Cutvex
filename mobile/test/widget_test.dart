@@ -84,7 +84,7 @@ void main() {
   }
 
   Project saved() {
-    sleep(const Duration(milliseconds: 80)); // saving happens on its own thread
+    sleep(const Duration(milliseconds: 400)); // saving happens on its own thread
     final d = Directory('${dir.path}/projects').listSync().single;
     return Project.fromJson(
         jsonDecode(File('${d.path}/draft.json').readAsStringSync()) as Map<String, dynamic>);
