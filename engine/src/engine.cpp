@@ -33,7 +33,8 @@ const std::vector<std::string> kProps{"x", "y", "scale", "rotation", "opacity", 
 const std::vector<std::string> kEases{"linear", "easeIn", "easeOut", "easeInOut", "bounce", "hold"};
 const std::vector<std::string> kTransitions{
     "dissolve", "fadeBlack", "fadeWhite", "slide", "push", "wipe", "whipPan", "zoom", "spin",
-    "shake", "glitch", "rgbSplit", "lightLeak", "blur"};
+    "shake", "glitch", "rgbSplit", "lightLeak", "blur",
+    "wipeUp", "diagonal", "blinds", "iris", "clock", "doors", "drop", "squeeze", "pixelate", "tiles", "ripple", "swirl", "burn", "flash"};
 const std::vector<std::string> kBlends{"normal", "overlay", "screen", "multiply", "lighten", "darken", "softLight"};
 const std::vector<std::string> kAdjust{
     "brightness", "contrast", "saturation", "vibrance", "highlights", "shadows", "temperature",
@@ -540,6 +541,21 @@ const std::vector<Command>& commands() {
       {"ease", "string", "Curve to the next keyframe", false, 0, 0, kEases}}, setKeyframe},
     {"clearKeyframes", "Remove all keyframes of one property.", Kind::Edit, {id, {"property", "string", "Property", true, 0, 0, kProps}}, [](Ctx& c) -> json {
        auto r = clipArg(c); r.clip.keyframes.erase(c.a["property"].get<std::string>()); return json::object(); }},
+    {"removeKeyframe", "Remove the keyframes of position, size, rotation and opacity at one moment.", Kind::Edit,
+     {id, {"clipTimeSec", "number", "Seconds from the clip start", true, 0, kMaxSeconds}}, [](Ctx& c) -> json {
+       auto r = clipArg(c); const Us t = toUs(c.a["clipTimeSec"]), near = 1000000 / c.p.fps / 2 + 1; int gone = 0;
+       for (const char* prop : {"x", "y", "scale", "rotation", "opacity"}) {
+         auto it = r.clip.keyframes.find(prop);
+         if (it == r.clip.keyframes.end()) continue;
+         auto& ks = it->second;
+         auto k = std::find_if(ks.begin(), ks.end(), [&](const Keyframe& f) { return std::llabs(f.t - t) <= near; });
+         if (k == ks.end()) continue;
+         if (ks.size() == 1) r.clip.props[prop] = k->v;   // the last one leaves the picture as it is
+         ks.erase(k); ++gone;
+         if (ks.empty()) r.clip.keyframes.erase(it);
+       }
+       if (!gone) fail("NOT_FOUND", "there is no keyframe here");
+       return {{"removed", gone}}; }},
     {"setTransition", "Put a transition on the seam after a main-track clip. The two clips overlap for its length.", Kind::Edit, {id, trType, trDur}, setTransition},
     {"removeTransition", "Turn the seam after a clip back into a plain cut.", Kind::Edit, {id}, [](Ctx& c) -> json {
        auto r = clipArg(c); r.clip.transition = {}; c.p.relayout(); return json::object(); }},

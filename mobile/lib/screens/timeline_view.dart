@@ -32,7 +32,7 @@ class TimelineView extends StatefulWidget {
 }
 
 class _TimelineViewState extends State<TimelineView> with SingleTickerProviderStateMixin {
-  static const _clipH = 58.0, _clipTop = 30.0, _rowH = 34.0, _rowGap = 7.0, _handleW = 20.0, _tile = 50.0;
+  static const _clipH = 60.0, _clipTop = 34.0, _rowH = 34.0, _rowGap = 7.0, _handleW = 20.0, _tile = 50.0;
 
   double _pps = 60; // pixels per second
   double _startPps = 60, _dragPos = 0, _down = 0;
@@ -231,10 +231,12 @@ class _TimelineViewState extends State<TimelineView> with SingleTickerProviderSt
                       if (!sorting) ..._extra(origin, width),
                     ]),
                   ),
+                  if (!sorting) _time(),
+                  if (!sorting) _mute(),
                   if (!sorting)
                     Positioned(
                       left: centre - 1,
-                      top: 18,
+                      top: 20,
                       bottom: 8,
                       width: 2,
                       child: const IgnorePointer(child: ColoredBox(color: Colors.white)),
@@ -264,6 +266,69 @@ class _TimelineViewState extends State<TimelineView> with SingleTickerProviderSt
           ),
         );
       });
+
+  /// Position and length, fixed at the left while the ruler runs underneath.
+  Widget _time() => Positioned(
+        left: 0,
+        top: 0,
+        height: 24,
+        child: IgnorePointer(
+          child: Container(
+            padding: const EdgeInsets.only(left: 12, right: 26),
+            alignment: Alignment.centerLeft,
+            decoration: const BoxDecoration(gradient: LinearGradient(colors: [Colors.black, Colors.black, Colors.transparent], stops: [0, .8, 1])),
+            child: Text.rich(
+              TextSpan(children: [
+                TextSpan(text: p.clock(_c.playhead.value)),
+                TextSpan(text: ' / ${p.clock(_c.project.durationUs)}', style: TextStyle(color: Look.black.dim)),
+              ]),
+              maxLines: 1,
+              style: const TextStyle(fontSize: 12.5, fontFeatures: [FontFeature.tabularFigures()]),
+            ),
+          ),
+        ),
+      );
+
+  /// Silences the clip under the playhead, or the selected one.
+  Widget _mute() {
+    final k = _c.target;
+    if (k == null) return const SizedBox.shrink();
+    final off = k.muted || !k.hasAudio;
+    return Positioned(
+      left: 8,
+      top: _clipTop + (_clipH - 48) / 2 - _down,
+      child: Semantics(
+        button: true,
+        excludeSemantics: true,
+        label: k.hasAudio && k.muted ? 'Unmute clip' : 'Mute clip',
+        onTap: () => _toggleMute(k),
+        child: Material(
+          color: const Color(0xE615161C),
+          borderRadius: BorderRadius.circular(12),
+          child: InkWell(
+            borderRadius: BorderRadius.circular(12),
+            onTap: () => _toggleMute(k),
+            child: SizedBox(
+              width: 52,
+              height: 48,
+              child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
+                Icon(off ? Icons.volume_off_rounded : Icons.volume_up_rounded,
+                    size: 21, color: !k.hasAudio ? Look.black.dim : k.muted ? const Color(0xFFFF6B7D) : Colors.white),
+                const SizedBox(height: 2),
+                Text(k.hasAudio && k.muted ? 'Unmute' : 'Mute clip',
+                    textScaler: TextScaler.noScaling, style: TextStyle(fontSize: 9.5, height: 1, color: k.hasAudio ? Colors.white : Look.black.dim)),
+              ]),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  void _toggleMute(p.Clip k) {
+    final error = _c.toggleMute(k);
+    if (error != null) widget.onError(error);
+  }
 
   /// While a main clip is held, every clip shrinks to a tile so any place is close.
   List<Widget> _sortTiles(double width) {
@@ -338,8 +403,13 @@ class _TimelineViewState extends State<TimelineView> with SingleTickerProviderSt
           ));
         }
         if (main && i + 1 < layer.clips.length && _trimId == null) {
-          seams.addAll(_seam(c, i, origin + _x(c.seamUs)));
+          final next = layer.clips[i + 1];
+          // The trimming handles of a selected clip need this place.
+          if (c.id != _c.selectedId && next.id != _c.selectedId) {
+            seams.addAll(_seam(c, i, origin + _x(c.seamUs), math.min(_x(c.durationUs), _x(next.durationUs))));
+          }
         }
+        if (_held == null) over.addAll(_diamonds(c, left, trimming && _trimLeft ? _trimUs : 0, top, h, width));
         if (c.id == _c.selectedId && _held == null) {
           over.addAll(_selection(c, left, w, top, h, c.durationUs + change));
         }
@@ -348,14 +418,14 @@ class _TimelineViewState extends State<TimelineView> with SingleTickerProviderSt
     return [...under, ...seams, ...over];
   }
 
-  /// The 2 px line between two clips with its invisible 36 px touch area.
-  List<Widget> _seam(p.Clip c, int i, double x) => [
+  /// The line between two clips and the button for its transition. [room] is the width of the shorter clip.
+  List<Widget> _seam(p.Clip c, int i, double x, double room) => [
         Positioned(
           left: x - 1,
           top: _clipTop,
           width: 2,
           height: _clipH,
-          child: const IgnorePointer(child: ColoredBox(color: Colors.white)),
+          child: const IgnorePointer(child: ColoredBox(color: Colors.black)),
         ),
         Positioned(
           left: x - 18,
@@ -372,20 +442,21 @@ class _TimelineViewState extends State<TimelineView> with SingleTickerProviderSt
                 _fling.stop();
                 widget.onSeam(c);
               },
-              child: c.transition == null
-                  ? null
-                  : Center(
-                      child: Container(
-                        width: 24,
-                        height: 24,
-                        decoration: BoxDecoration(
-                          gradient: kBrand,
-                          borderRadius: BorderRadius.circular(7),
-                          border: Border.all(color: Colors.white, width: 1.5),
-                        ),
-                        child: const Icon(Icons.compare_rounded, size: 14, color: Colors.white),
-                      ),
-                    ),
+              child: Center(
+                child: Container(
+                  width: room < 34 ? 16 : 27,
+                  height: room < 34 ? 16 : 27,
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    gradient: c.transition == null ? null : kBrand,
+                    borderRadius: BorderRadius.circular(8),
+                    border: c.transition == null ? null : Border.all(color: Colors.white, width: 1.5),
+                    boxShadow: const [BoxShadow(blurRadius: 4, color: Colors.black45)],
+                  ),
+                  child: Icon(c.transition == null ? Icons.add_link_rounded : Icons.compare_rounded,
+                      size: room < 34 ? 10 : 17, color: c.transition == null ? Colors.black : Colors.white),
+                ),
+              ),
             ),
           ),
         ),
@@ -410,13 +481,6 @@ class _TimelineViewState extends State<TimelineView> with SingleTickerProviderSt
                 height: h,
                 child: _tileOf(c, c.sourceSecond(skippedUs + (i * h / _pps * 1e6).round()) ~/ step * step),
               ),
-            for (final k in {for (final n in const ['x', 'scale', 'opacity', 'maskX']) for (final f in c.keyframes(n)) (f as Map)['tUs'] as int})
-              if (k >= 0 && k <= c.durationUs)
-                Positioned(
-                  left: _x(k - skippedUs) - 6,
-                  bottom: 1,
-                  child: const Icon(Icons.diamond_rounded, size: 12, color: Color(0xFFFFD60A)),
-                ),
             if (c.reversed)
               const Positioned(left: 4, bottom: 3, child: Icon(Icons.fast_rewind_rounded, size: 15)),
             if (c.frozen) const Positioned(left: 4, bottom: 3, child: Icon(Icons.ac_unit_rounded, size: 14)),
@@ -445,6 +509,36 @@ class _TimelineViewState extends State<TimelineView> with SingleTickerProviderSt
               ),
       ),
     );
+  }
+
+  /// Keyframes. On the selected clip a tap moves the playhead to one.
+  List<Widget> _diamonds(p.Clip c, double left, int skippedUs, double top, double h, double view) {
+    final here = _c.keyframeHere(c), mine = c.id == _c.selectedId;
+    return [
+      for (final t in {...c.keyframeTimes, for (final f in c.keyframes('maskX')) (f as Map)['tUs'] as int})
+        if (t >= skippedUs && t <= c.durationUs && left + _x(t) > -20 && left + _x(t) < view + 20)
+          Positioned(
+            left: left + _x(t - skippedUs) - 14,
+            top: top + h / 2 - 14,
+            width: 28,
+            height: 28,
+            child: IgnorePointer(
+              ignoring: !mine,
+              child: Semantics(
+                button: mine,
+                label: 'Keyframe at ${p.clock(t, tenths: true)}',
+                child: GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTap: () => _c.seek(c.startUs + t),
+                  child: Icon(Icons.diamond_rounded,
+                      size: t == here ? 21 : 16,
+                      color: t == here ? kBlue : const Color(0xFFFFD60A),
+                      shadows: const [Shadow(blurRadius: 3), Shadow(blurRadius: 2)]),
+                ),
+              ),
+            ),
+          ),
+    ];
   }
 
   Widget _tileOf(p.Clip c, int second) {

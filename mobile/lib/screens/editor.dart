@@ -5,11 +5,11 @@ import '../core/app_state.dart';
 import '../core/editor_controller.dart';
 import '../core/engine.dart';
 import '../core/look.dart';
-import '../core/media.dart';
 import '../core/project.dart' as p;
 import '../core/thumbs.dart';
 import 'audio_sheet.dart';
 import 'export.dart';
+import 'gallery.dart';
 import 'preview_view.dart';
 import 'smart_sheet.dart';
 import 'sticker_sheet.dart';
@@ -93,7 +93,7 @@ class _EditorScreenState extends State<EditorScreen>
 
   Future<void> _pickMore() async {
     try {
-      final uris = await Media.pick();
+      final uris = await GalleryScreen.open(context);
       if (uris.isNotEmpty && mounted) await _add(uris);
     } on PlatformException catch (e) {
       if (mounted) toast(context, e.message ?? 'The gallery could not be opened', above: kEditorPanel);
@@ -111,7 +111,7 @@ class _EditorScreenState extends State<EditorScreen>
 
   Future<void> _overlay() async {
     try {
-      final uris = await Media.pick();
+      final uris = await GalleryScreen.open(context);
       if (uris.isEmpty || !mounted) return;
       _glide.stop();
       final failed = await _c!.addOverlay(uris);
@@ -124,6 +124,59 @@ class _EditorScreenState extends State<EditorScreen>
   }
 
   Pen? _pen;
+
+  /// A panel that takes the place of the timeline, so the video above stays free: its name and clip.
+  (String, String)? _panel;
+  bool _full = false;
+
+  void _closePanel() {
+    if (_panel == null) return;
+    final c = _c!;
+    if (_panel!.$1 == 'transition') c.pause();
+    setState(() => _panel = null);
+  }
+
+  Widget? _panelBody(EditorController c) {
+    final (kind, id) = _panel ?? ('', '');
+    if (kind.isEmpty || c.clip(id) == null) return null;
+    return switch (kind) {
+      'transition' => TransitionPanel(key: ValueKey(id), controller: c, clipId: id, onDone: _closePanel),
+      'crop' => Material(color: Look.black.card, child: CropSheet(controller: c, clipId: id, onDone: _closePanel)),
+      _ => Material(color: Look.black.card, child: FrameSheet(controller: c, clipId: id, onDone: _closePanel)),
+    };
+  }
+
+  /// Opens a panel for the selected clip, or the main clip under the playhead.
+  void _open(String kind, {bool Function(p.Clip)? fits}) {
+    final c = _c!, t = c.target;
+    if (t == null) return;
+    if (!(fits ?? _picture)(t)) {
+      _say('Select a picture or video');
+      return;
+    }
+    _glide.stop();
+    if (c.playing) c.pause();
+    if (c.selectedId != t.id) c.select(t.id);
+    c.bringIntoView(t);
+    setState(() => _panel = (kind, t.id));
+  }
+
+  void _keyframe() {
+    final c = _c!, t = c.target;
+    if (t == null || !_picture(t)) {
+      _say('Select a picture, video or text first');
+      return;
+    }
+    if (c.playing) c.pause();
+    if (c.playhead.value < t.startUs || c.playhead.value > t.endUs) {
+      _say('Move the timeline into this clip first');
+      return;
+    }
+    final adding = c.keyframeHere(t) == null, first = t.keyframeTimes.isEmpty;
+    c.select(t.id);
+    _run(() => c.toggleKeyframe(t));
+    if (adding && first) _say('Keyframe added. Move the timeline, then move, resize or turn the picture: Cutvex animates between the two.');
+  }
 
   void _say(String m) {
     if (mounted) toast(context, m, above: kEditorPanel);
@@ -199,18 +252,10 @@ class _EditorScreenState extends State<EditorScreen>
     if (e != null && mounted) _run(() => _c!.addSticker(e));
   }
 
-  Future<void> _seam(p.Clip before) async {
+  void _seam(p.Clip before) {
     _glide.stop();
-    final c = _c!;
-    c.select(null);
-    await showModalBottomSheet<void>(
-      context: context,
-      backgroundColor: Look.black.card,
-      barrierColor: Colors.transparent,
-      builder: (_) => ListenableBuilder(
-          listenable: c, builder: (_, __) => TransitionSheet(controller: c, clipId: before.id)),
-    );
-    if (mounted) c.pause();
+    _c!.select(null);
+    setState(() => _panel = ('transition', before.id));
   }
 
   Future<void> _export() async {
@@ -248,18 +293,41 @@ class _EditorScreenState extends State<EditorScreen>
         ),
       );
     }
+    return ListenableBuilder(listenable: c, builder: (context, _) {
+    final panel = _panelBody(c);
+    if (panel == null) _panel = null; // its clip is gone
     return PopScope(
+      canPop: panel == null && !_full,
       // Saved before the home screen reads the project list.
-      onPopInvokedWithResult: (popped, _) => c.saveNow(),
+      onPopInvokedWithResult: (popped, _) {
+        c.saveNow();
+        if (popped) return;
+        if (_full) {
+          setState(() => _full = false);
+        } else {
+          _closePanel();
+        }
+      },
       child: Scaffold(
       backgroundColor: Colors.black,
       body: SafeArea(
-        child: ListenableBuilder(
-          listenable: c,
-          builder: (context, _) => Column(children: [
-            _top(c),
-            Expanded(child: ClipRect(child: PreviewView(controller: c, pen: _pen, onPen: () => setState(() {})))),
-            if (_pen != null)
+        child: LayoutBuilder(builder: (context, box) => Column(children: [
+            if (!_full) _top(c),
+            Expanded(
+              child: ClipRect(
+                child: PreviewView(
+                    controller: c,
+                    pen: _pen,
+                    onPen: () => setState(() {}),
+                    onError: _say,
+                    cropping: _panel?.$1 == 'crop' && panel != null ? _panel!.$2 : null),
+              ),
+            ),
+            if (panel != null)
+              SizedBox(height: (box.maxHeight * (_panel!.$1 == 'transition' ? .54 : .42)).clamp(280.0, 440.0), child: panel)
+            else if (_full)
+              _controls(c)
+            else if (_pen != null)
               SizedBox(
                 height: 330,
                 child: _pen!.maskFor != null
@@ -287,8 +355,9 @@ class _EditorScreenState extends State<EditorScreen>
             else ...[
             _controls(c),
             SizedBox(
-              height: 214,
-              child: TimelineView(
+              height: 236,
+              child: Stack(fit: StackFit.expand, children: [
+                TimelineView(
                 controller: c,
                 thumbs: _thumbs,
                 onAdd: _pickMore,
@@ -298,14 +367,16 @@ class _EditorScreenState extends State<EditorScreen>
                 onAudio: _addAudio,
                 onError: (m) => toast(context, m, above: kEditorPanel),
               ),
+                Positioned(left: 12, bottom: 6, child: _agentButton()),
+              ]),
             ),
             _toolbar(c),
             ],
-          ]),
-        ),
+          ])),
       ),
       ),
     );
+    });
   }
 
   Widget _top(EditorController c) => Padding(
@@ -327,25 +398,44 @@ class _EditorScreenState extends State<EditorScreen>
         ]),
       );
 
-  Widget _controls(EditorController c) => Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+  /// The way to the AI Agent, always in the same place on the left.
+  Widget _agentButton() => Semantics(
+        button: true,
+        label: 'AI Agent',
+        excludeSemantics: true,
+        onTap: _agent,
+        child: Material(
+          elevation: 6,
+          shape: const CircleBorder(),
+          clipBehavior: Clip.antiAlias,
+          child: Ink(
+            width: 52,
+            height: 52,
+            decoration: const BoxDecoration(gradient: kBrand),
+            child: InkWell(
+              onTap: _agent,
+              child: const Column(mainAxisAlignment: MainAxisAlignment.center, children: [
+                Icon(Icons.auto_awesome_rounded, size: 21, color: Colors.white),
+                Text('AI', textScaler: TextScaler.noScaling, style: TextStyle(fontSize: 11, height: 1.1, fontWeight: FontWeight.w800, color: Colors.white)),
+              ]),
+            ),
+          ),
+        ),
+      );
+
+  Widget _controls(EditorController c) => SizedBox(
+        height: 48,
         child: Row(children: [
           SizedBox(
-            width: 112,
-            child: Padding(
-              padding: const EdgeInsets.only(left: 8),
-              child: ValueListenableBuilder<int>(
-                valueListenable: c.playhead,
-                builder: (_, us, __) => Text.rich(
-                  TextSpan(children: [
-                    TextSpan(text: p.clock(us)),
-                    TextSpan(
-                        text: ' / ${p.clock(c.project.durationUs)}',
-                        style: TextStyle(color: Look.black.dim)),
-                  ]),
-                  maxLines: 1,
-                  style: const TextStyle(fontSize: 13, fontFeatures: [FontFeature.tabularFigures()]),
-                ),
+            width: 144,
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: Padding(
+                padding: const EdgeInsets.only(left: 4),
+                child: IconButton(
+                    onPressed: () => setState(() => _full = !_full),
+                    icon: Icon(_full ? Icons.close_fullscreen_rounded : Icons.open_in_full_rounded,
+                        size: 21, semanticLabel: _full ? 'Leave full screen' : 'Full screen')),
               ),
             ),
           ),
@@ -354,6 +444,7 @@ class _EditorScreenState extends State<EditorScreen>
               child: IconButton(
                 tooltip: c.playing ? 'Pause' : 'Play',
                 iconSize: 34,
+                padding: EdgeInsets.zero,
                 onPressed: c.project.clips.isEmpty
                     ? null
                     : () {
@@ -366,8 +457,23 @@ class _EditorScreenState extends State<EditorScreen>
             ),
           ),
           SizedBox(
-            width: 112,
+            width: 144,
             child: Row(mainAxisAlignment: MainAxisAlignment.end, children: [
+              if (!_full)
+                ValueListenableBuilder<int>(
+                  valueListenable: c.playhead,
+                  builder: (_, __, ___) {
+                    final t = c.target, here = t != null && _picture(t) && c.keyframeHere(t) != null;
+                    return IconButton(
+                      onPressed: c.project.clips.isEmpty ? null : _keyframe,
+                      icon: Stack(alignment: Alignment.center, children: [
+                        Icon(here ? Icons.diamond_rounded : Icons.diamond_outlined,
+                            size: 25, color: here ? kBlue : null, semanticLabel: here ? 'Remove keyframe' : 'Add keyframe'),
+                        Icon(here ? Icons.remove_rounded : Icons.add_rounded, size: 12, color: here ? Colors.black : null),
+                      ]),
+                    );
+                  },
+                ),
               IconButton(
                   tooltip: 'Undo',
                   onPressed: c.canUndo ? c.undo : null,
@@ -381,54 +487,85 @@ class _EditorScreenState extends State<EditorScreen>
         ]),
       );
 
+  /// With nothing selected: what can be added to the video. With a clip selected: what can be done to it.
   Widget _toolbar(EditorController c) {
-    final has = c.project.clips.isNotEmpty;
+    final has = c.project.clips.isNotEmpty, k = c.selected;
+    bool isPicture(p.Clip k) => k.isVideo || k.isImage;
+    final tools = k == null
+        ? [
+            _button('Edit', Icons.content_cut_rounded, has ? () => c.select(c.target!.id) : null),
+            _button('Split', Icons.vertical_split_rounded, has ? _split : null),
+            _button('Audio', Icons.music_note_rounded, has ? _addAudio : null),
+            _button('Text', Icons.title_rounded, has ? _addText : null),
+            _button('Overlay', Icons.picture_in_picture_alt_rounded, has ? _overlay : null),
+            _button('Stickers', Icons.emoji_emotions_outlined, has ? _sticker : null),
+            _button('Filters', Icons.filter_vintage_outlined,
+                has ? () => _tool((id) => LookSheet(controller: c, clipId: id), fits: (k) => !k.isAudio, why: 'Sound has no colour') : null),
+            _button('Adjust all', Icons.layers_rounded, has ? _adjustLayer : null),
+            _button('Canvas', Icons.aspect_ratio_rounded, has ? () => _sheet<void>(() => CanvasSheet(controller: c)) : null),
+            _button('Draw', Icons.draw_rounded,
+                has
+                    ? () {
+                        if (c.playing) c.pause();
+                        setState(() => _pen = Pen());
+                      }
+                    : null),
+            _button('Add media', Icons.add_photo_alternate_outlined, _pickMore),
+          ]
+        : [
+            _button('Split', Icons.vertical_split_rounded, _split),
+            _button('Delete', Icons.delete_outline_rounded, () => _run(c.delete)),
+            if (k.isText || k.isSticker) _button(k.isText ? 'Edit text' : 'Animate', Icons.edit_rounded, _style),
+            if ((k.isVideo || k.isAudio) && !k.frozen)
+              _button('Speed', Icons.speed_rounded, () => _tool((id) => SpeedSheet(controller: c, clipId: id))),
+            if (k.hasAudio) _button('Sound', Icons.volume_up_rounded, _sound),
+            if (_picture(k)) _button('Blend', Icons.opacity_rounded, () => _open('blend')),
+            if (isPicture(k)) _button('Crop', Icons.crop_rotate_rounded, () => _open('crop', fits: isPicture)),
+            if (_picture(k))
+              _button('Motion', Icons.animation_rounded, () => _tool((id) => MotionSheet(controller: c, clipId: id))),
+            if (!k.isAudio) _button('Colour', Icons.tune_rounded, () => _tool((id) => LookSheet(controller: c, clipId: id))),
+            if (isPicture(k))
+              _button('Cutout', Icons.person_remove_alt_1_outlined,
+                  () => _tool((id) => CutoutSheet(controller: c, clipId: id, onDraw: (tool) => setState(() => _pen = Pen()
+                        ..maskFor = id
+                        ..tool = tool
+                        ..width = .1)))),
+            if (!k.isAdjust)
+              _button('Smart', Icons.auto_fix_high_rounded, () => _tool((id) => SmartSheet(controller: c, clipId: id))),
+            _button('Duplicate', Icons.copy_rounded, () => _run(c.duplicate)),
+            if (k.isVideo) _button('Reverse', Icons.fast_rewind_rounded, () => _run(c.reverse)),
+            if (k.onMain) _button('Freeze', Icons.ac_unit_rounded, () => _run(c.freeze)),
+            if (k.isVideo && k.hasAudio)
+              _button('Extract audio', Icons.multitrack_audio_rounded, () => _run(() => c.edit('extractAudio', {'clipId': k.id}))),
+            if (!k.onMain && c.project.layers[k.trackIndex].clips.length > 1)
+              _button('Close gaps', Icons.compress_rounded, () => _run(() => c.edit('closeGaps', {'trackIndex': k.trackIndex}))),
+          ];
     return Container(
+      key: const ValueKey('toolbar'),
       height: 74,
       decoration: BoxDecoration(border: Border(top: BorderSide(color: Look.black.line))),
-      child: ListView(key: const ValueKey('toolbar'), scrollDirection: Axis.horizontal, padding: const EdgeInsets.symmetric(horizontal: 6), children: [
-        if (c.selected != null && (c.selected!.isText || c.selected!.isSticker))
-          _button(c.selected!.isText ? 'Edit text' : 'Animate', Icons.edit_rounded, _style),
-        _button('Add media', Icons.add_photo_alternate_outlined, _pickMore),
-        _button('Split', Icons.vertical_split_rounded, has ? _split : null),
-        _button('Delete', Icons.delete_outline_rounded, has ? () => _run(c.delete) : null),
-        _button('Duplicate', Icons.copy_rounded, has ? () => _run(c.duplicate) : null),
-        _button('Overlay', Icons.picture_in_picture_alt_rounded, has ? _overlay : null),
-        _button('Freeze', Icons.ac_unit_rounded, has ? () => _run(c.freeze) : null),
-        _button('Reverse', Icons.fast_rewind_rounded, has ? () => _run(c.reverse) : null),
-        if (c.selected != null && !c.selected!.onMain && c.project.layers[c.selected!.trackIndex].clips.length > 1)
-          _button('Close gaps', Icons.compress_rounded,
-              () => _run(() => c.edit('closeGaps', {'trackIndex': c.selected!.trackIndex}))),
-        _button('Text', Icons.title_rounded, has ? _addText : null),
-        _button('Audio', Icons.music_note_rounded, has ? _addAudio : null),
-        _button('Stickers', Icons.emoji_emotions_outlined, has ? _sticker : null),
-        _button('Draw', Icons.draw_rounded, has ? () { if (c.playing) c.pause(); setState(() => _pen = Pen()); } : null),
-        _button('Sound', Icons.volume_up_rounded, has ? _sound : null),
-        _button('Extract audio', Icons.multitrack_audio_rounded,
-            has ? () => _run(() => c.edit('extractAudio', {'clipId': c.target!.id})) : null),
-        _button('Speed', Icons.speed_rounded,
-            has ? () => _tool((id) => SpeedSheet(controller: c, clipId: id),
-                fits: (k) => (k.isVideo || k.isAudio) && !k.frozen, why: 'Only video and sound have a speed') : null),
-        _button('Colour', Icons.tune_rounded,
-            has ? () => _tool((id) => LookSheet(controller: c, clipId: id), fits: (k) => !k.isAudio, why: 'Sound has no colour') : null),
-        _button('Adjust all', Icons.layers_rounded, has ? _adjustLayer : null),
-        _button('Motion', Icons.animation_rounded,
-            has ? () => _tool((id) => MotionSheet(controller: c, clipId: id), fits: _picture, why: 'Select a picture or video') : null),
-        _button('Cutout', Icons.content_cut_rounded,
-            has ? () => _tool(
-                (id) => CutoutSheet(controller: c, clipId: id, onDraw: (tool) => setState(() => _pen = Pen()
-                      ..maskFor = id
-                      ..tool = tool
-                      ..width = .1)),
-                fits: (k) => k.isVideo || k.isImage, why: 'Select a picture or video') : null),
-        _button('Layer look', Icons.filter_frames_rounded,
-            has ? () => _tool((id) => FrameSheet(controller: c, clipId: id), fits: _picture, why: 'Select a picture or video') : null),
-        _button('Crop', Icons.crop_rotate_rounded,
-            has ? () => _tool((id) => CropSheet(controller: c, clipId: id), fits: (k) => k.isVideo || k.isImage, why: 'Select a picture or video') : null),
-        _button('Canvas', Icons.aspect_ratio_rounded, has ? () => _sheet<void>(() => CanvasSheet(controller: c)) : null),
-        _button('Smart', Icons.auto_fix_high_rounded,
-            has ? () => _tool((id) => SmartSheet(controller: c, clipId: id), fits: (k) => !k.isAdjust, why: 'Select a clip') : null),
-        _button('AI Agent', Icons.auto_awesome_rounded, _agent),
+      child: Row(children: [
+        if (k != null)
+          Semantics(
+            button: true,
+            label: 'Back to all tools',
+            child: InkWell(
+              onTap: () => c.select(null),
+              child: Container(
+                width: 36,
+                margin: const EdgeInsets.fromLTRB(6, 11, 2, 11),
+                decoration: BoxDecoration(color: Look.black.line, borderRadius: BorderRadius.circular(10)),
+                child: const Center(child: Icon(Icons.chevron_left_rounded)),
+              ),
+            ),
+          ),
+        Expanded(
+          child: ListView(
+              key: ValueKey(k == null ? 'all tools' : 'clip tools ${k.type}'),
+              scrollDirection: Axis.horizontal,
+              padding: const EdgeInsets.symmetric(horizontal: 4),
+              children: tools),
+        ),
       ]),
     );
   }
@@ -439,10 +576,10 @@ class _EditorScreenState extends State<EditorScreen>
       borderRadius: BorderRadius.circular(12),
       onTap: onTap,
       child: SizedBox(
-        width: 76,
+        width: 70,
         child: FittedBox(fit: BoxFit.scaleDown, child: Column(mainAxisSize: MainAxisSize.min, children: [
-          Icon(icon, size: 23, color: color),
-          const SizedBox(height: 4),
+          Icon(icon, size: 24, color: color),
+          const SizedBox(height: 5),
           Text(name, maxLines: 1, style: TextStyle(fontSize: 12, color: color)),
         ])),
       ),

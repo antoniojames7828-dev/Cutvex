@@ -8,7 +8,10 @@ class SheetFrame extends StatelessWidget {
   final Widget? tabs;
   final Widget child;
   final double height;
-  const SheetFrame({super.key, this.title, this.tabs, required this.child, this.height = 324});
+
+  /// Set when the drawer is part of the editor instead of lying on top of it.
+  final VoidCallback? onDone;
+  const SheetFrame({super.key, this.title, this.tabs, required this.child, this.height = 324, this.onDone});
 
   @override
   Widget build(BuildContext context) => Padding(
@@ -25,7 +28,7 @@ class SheetFrame extends StatelessWidget {
                     ),
               ),
               IconButton(
-                  onPressed: () => Navigator.pop(context),
+                  onPressed: onDone ?? () => Navigator.pop(context),
                   icon: const Icon(Icons.check_rounded, semanticLabel: 'Done')),
             ]),
             Expanded(child: child),

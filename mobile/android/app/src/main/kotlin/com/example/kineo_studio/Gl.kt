@@ -12,6 +12,7 @@ import android.opengl.GLES30.*
 import android.opengl.GLUtils
 import android.opengl.Matrix
 import android.graphics.Bitmap
+import android.util.Log
 import android.view.Surface
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -131,29 +132,55 @@ class TexPool {
     fun release() { free.forEach { it.release() }; free.clear() }
 }
 
+/** One effect on the graphics chip. If this phone refuses it, a plain version keeps the picture visible. */
 class Program(context: Context, fragment: String) {
+    /** True when the plain version is used instead. */
+    val broken: Boolean
     private val id: Int
     private val places = HashMap<String, Int>()
 
     init {
-        fun compile(type: Int, name: String): Int {
+        fun file(name: String) = context.assets.open("shaders/$name").bufferedReader().use { it.readText() }
+        var failed = false
+        id = try {
+            check(fragment !in refuse) { "switched off for a test" }
+            build(file("quad.vert"), file(fragment))
+        } catch (e: Exception) {
+            Log.e("Cutvex", "shader $fragment does not work on ${glGetString(GL_RENDERER)}: ${e.message}")
+            failed = true
+            if (fragment == "video.frag") build(PLAIN_VERTEX, PLAIN_VIDEO)
+            else build(file("quad.vert"), "#version 300 es\nprecision highp float;\nin vec2 uv;\nout vec4 color;\n" + when (fragment) {
+                "transition.frag" -> "uniform sampler2D a, b;\nuniform float p;\nvoid main() { color = mix(texture(a, uv), texture(b, uv), p); }"
+                "motion.frag" -> "uniform sampler2D a;\nvoid main() { color = texture(a, uv); }"
+                "layer.frag" -> "uniform sampler2D image;\nuniform float opacity, shadow;\nvoid main() { color = shadow > 0.0 ? vec4(0.0) : texture(image, uv) * opacity; }"
+                else -> "uniform sampler2D image;\nvoid main() { color = texture(image, uv); }"
+            })
+        }
+        broken = failed
+        if (failed) missing.add(NAMES[fragment] ?: fragment)
+    }
+
+    private fun build(vertex: String, fragment: String): Int {
+        fun compile(type: Int, code: String): Int {
             val s = glCreateShader(type)
-            glShaderSource(s, context.assets.open("shaders/$name").bufferedReader().readText())
+            glShaderSource(s, code)
             glCompileShader(s)
             val ok = IntArray(1)
             glGetShaderiv(s, GL_COMPILE_STATUS, ok, 0)
-            check(ok[0] != 0) { "shader $name: ${glGetShaderInfoLog(s)}" }
+            if (ok[0] == 0) { val why = glGetShaderInfoLog(s); glDeleteShader(s); throw IllegalStateException(why) }
             return s
         }
-        id = glCreateProgram()
-        val v = compile(GL_VERTEX_SHADER, "quad.vert")
-        val f = compile(GL_FRAGMENT_SHADER, fragment)
-        glAttachShader(id, v); glAttachShader(id, f)
-        glLinkProgram(id)
-        val ok = IntArray(1)
-        glGetProgramiv(id, GL_LINK_STATUS, ok, 0)
-        check(ok[0] != 0) { "shader $fragment: ${glGetProgramInfoLog(id)}" }
+        val v = compile(GL_VERTEX_SHADER, vertex)
+        val f = try { compile(GL_FRAGMENT_SHADER, fragment) } catch (e: Exception) { glDeleteShader(v); throw e }
+        val p = glCreateProgram()
+        glAttachShader(p, v); glAttachShader(p, f)
+        glBindAttribLocation(p, 0, "corner")
+        glLinkProgram(p)
         glDeleteShader(v); glDeleteShader(f)
+        val ok = IntArray(1)
+        glGetProgramiv(p, GL_LINK_STATUS, ok, 0)
+        if (ok[0] == 0) { val why = glGetProgramInfoLog(p); glDeleteProgram(p); throw IllegalStateException(why) }
+        return p
     }
 
     private fun at(name: String) = places.getOrPut(name) { glGetUniformLocation(id, name) }
@@ -187,6 +214,17 @@ class Program(context: Context, fragment: String) {
     }
 
     companion object {
+        /** Effects this phone refused, in words for the user. */
+        val missing: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
+        /** Only for the automatic test: shaders that must count as refused. */
+        @Volatile var refuse: Set<String> = emptySet()
+        private val NAMES = mapOf("blur.frag" to "Blurred background", "look.frag" to "Colour, crop and green screen", "smart.frag" to "Smart tools",
+            "motion.frag" to "Smooth slow motion and motion blur", "transition.frag" to "Transition styles", "layer.frag" to "Masks and blend modes", "video.frag" to "Fast video")
+        // For chips without the newer way to read video frames.
+        private const val PLAIN_VERTEX = "attribute vec2 corner;\nuniform mat4 place;\nuniform mat4 texMatrix;\nvarying vec2 uv;\n" +
+            "void main() { uv = (texMatrix * vec4(corner, 0.0, 1.0)).xy; gl_Position = place * vec4(corner - 0.5, 0.0, 1.0); }"
+        private const val PLAIN_VIDEO = "#extension GL_OES_EGL_image_external : require\nprecision mediump float;\nuniform samplerExternalOES image;\nvarying vec2 uv;\n" +
+            "void main() { gl_FragColor = vec4(texture2D(image, uv).rgb, 1.0); }"
         val SAME = FloatArray(16).also { Matrix.setIdentityM(it, 0) }
         val FULL = FloatArray(16).also { Matrix.setIdentityM(it, 0); it[0] = 2f; it[5] = 2f }
         private val CORNERS = ByteBuffer.allocateDirect(32).order(ByteOrder.nativeOrder()).asFloatBuffer()

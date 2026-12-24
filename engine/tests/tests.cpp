@@ -91,6 +91,19 @@ static void transitions() {
   CHECK(clip(e, a).transition.type.empty());               // seam changed, transition removed
   CHECK(err(e, "setTransition", {{"clipId", c}, {"type", "blur"}}) == "NO_SEAM");
 }
+static void removingKeyframes() {
+  CutvexEngine e;
+  auto a = video(e, 4);
+  for (double t : {0., 2.}) for (const char* prop : {"x", "y", "scale", "rotation", "opacity"})
+    ok(e, "setKeyframe", {{"clipId", a}, {"property", prop}, {"value", .5 + t / 10}, {"clipTimeSec", t}});
+  CHECK(err(e, "removeKeyframe", {{"clipId", a}, {"clipTimeSec", 1}}) == "NOT_FOUND");
+  CHECK(ok(e, "removeKeyframe", {{"clipId", a}, {"clipTimeSec", 2.01}})["removed"] == 5);
+  CHECK(clip(e, a).keyframes.at("x").size() == 1);
+  ok(e, "removeKeyframe", {{"clipId", a}, {"clipTimeSec", 0}});
+  CHECK(clip(e, a).keyframes.empty() && near(clip(e, a).props.at("scale"), .5));   // the picture stays where it was
+  ok(e, "undo");
+  CHECK(clip(e, a).keyframes.at("x").size() == 1);
+}
 static void overlaysAndCuts() {
   CutvexEngine e;
   auto a = video(e, 20);
@@ -258,7 +271,7 @@ static void timing(const fs::path& dir) {
 }
 int main(int argc, char** argv) {
   char t[] = "/tmp/cutvexXXXXXX"; fs::path dir = mkdtemp(t);
-  timeline(); speedReverseKeyframes(); transitions(); overlaysAndCuts(); sound(); looks(); agent(); persistence(dir);
+  timeline(); speedReverseKeyframes(); transitions(); removingKeyframes(); overlaysAndCuts(); sound(); looks(); agent(); persistence(dir);
   random(argc > 1 ? unsigned(std::atoi(argv[1])) : 200); timing(dir);
   fs::remove_all(dir);
   std::printf("%d checks, %d failures\n", checks, failures);

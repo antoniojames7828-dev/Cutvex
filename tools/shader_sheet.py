@@ -15,8 +15,8 @@ prog["place"].write(place.tobytes()); prog["texMatrix"].write(np.eye(4, dtype="f
 prog["a"].value, prog["b"].value, prog["aspect"].value = 0, 1, W / H
 vao = c.vertex_array(prog, [(c.buffer(np.array([0, 0, 1, 0, 0, 1, 1, 1], "f4").tobytes()), "2f", "corner")])
 f = c.simple_framebuffer((W, H), 3); f.use()
-sheet = Image.new("RGB", (14 * (W // 2 + 4), 5 * (H // 2 + 4)))
-for t in range(14):
+sheet = Image.new("RGB", (28 * (W // 2 + 4), 5 * (H // 2 + 4)))
+for t in range(28):
     prog["type"].value = t
     for k, p in enumerate((0, .25, .5, .75, 1)):
         prog["p"].value = p; A.use(0); B.use(1); vao.render(moderngl.TRIANGLE_STRIP)

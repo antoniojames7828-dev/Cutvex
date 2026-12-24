@@ -65,6 +65,13 @@ class Clip {
   bool get curved => (json['curve'] as List?)?.isNotEmpty ?? false;
   bool get animated => const ['x', 'y', 'scale', 'rotation', 'opacity'].any((k) => keyframes(k).isNotEmpty);
 
+  /// Every moment with a keyframe of position, size, rotation or opacity.
+  List<int> get keyframeTimes => {
+        for (final n in const ['x', 'y', 'scale', 'rotation', 'opacity'])
+          for (final f in keyframes(n)) (f as Map)['tUs'] as int
+      }.toList()
+        ..sort();
+
   /// Where a moment of the source appears, counted from the clip's start.
   int localUs(int sourceUs) {
     var lo = 0, hi = durationUs;

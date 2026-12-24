@@ -1,46 +1,47 @@
+import 'dart:async';
+import 'dart:io';
+import 'dart:ui' as ui;
+
 import 'package:flutter/material.dart';
 
 import '../core/editor_controller.dart';
 import '../core/look.dart';
+import '../core/media.dart';
 import '../core/project.dart' as p;
+import '../core/thumbs.dart';
 
-const _groups = <String, List<(String, String, IconData)>>{
+/// Styles in the order they are shown. The names in quotes on the left are the engine's.
+const kTransitions = <String, List<(String, String)>>{
   'Basic': [
-    ('dissolve', 'Dissolve', Icons.opacity_rounded),
-    ('fadeBlack', 'Fade black', Icons.brightness_2_rounded),
-    ('fadeWhite', 'Fade white', Icons.brightness_7_rounded),
-    ('slide', 'Slide', Icons.arrow_back_rounded),
-    ('push', 'Push', Icons.keyboard_double_arrow_left_rounded),
-    ('wipe', 'Wipe', Icons.border_vertical_rounded),
+    ('dissolve', 'Mix'), ('fadeBlack', 'Fade black'), ('fadeWhite', 'Fade white'), ('slide', 'Slide'), ('push', 'Push'),
+    ('squeeze', 'Squeeze'), ('wipe', 'Wipe'), ('wipeUp', 'Rise'), ('diagonal', 'Diagonal'), ('blinds', 'Blinds'),
+    ('iris', 'Iris'), ('clock', 'Clock'), ('doors', 'Doors'), ('tiles', 'Tiles'),
   ],
   'Camera': [
-    ('whipPan', 'Whip pan', Icons.swipe_left_rounded),
-    ('zoom', 'Zoom', Icons.zoom_in_map_rounded),
-    ('spin', 'Spin', Icons.rotate_right_rounded),
-    ('shake', 'Shake', Icons.vibration_rounded),
+    ('whipPan', 'Whip pan'), ('zoom', 'Zoom'), ('spin', 'Spin'), ('shake', 'Shake'), ('drop', 'Drop'), ('swirl', 'Swirl'),
   ],
-  'Glitch': [
-    ('glitch', 'Glitch', Icons.broken_image_rounded),
-    ('rgbSplit', 'RGB split', Icons.filter_b_and_w_rounded),
-  ],
+  'Glitch': [('glitch', 'Glitch'), ('rgbSplit', 'RGB split'), ('pixelate', 'Pixels')],
   'Light': [
-    ('lightLeak', 'Light leak', Icons.wb_sunny_rounded),
-    ('blur', 'Blur', Icons.blur_on_rounded),
+    ('lightLeak', 'Light leak'), ('flash', 'Flash'), ('blur', 'Blur'), ('ripple', 'Ripple'), ('burn', 'Burn'),
   ],
 };
 
-/// Drawer for one seam. The preview above keeps repeating the two seconds around it.
-class TransitionSheet extends StatefulWidget {
+/// Panel for one seam. The video above it keeps repeating the two seconds around the seam.
+class TransitionPanel extends StatefulWidget {
   final EditorController controller;
   final String clipId;
-  const TransitionSheet({super.key, required this.controller, required this.clipId});
+  final VoidCallback onDone;
+  const TransitionPanel({super.key, required this.controller, required this.clipId, required this.onDone});
   @override
-  State<TransitionSheet> createState() => _TransitionSheetState();
+  State<TransitionPanel> createState() => _TransitionPanelState();
 }
 
-class _TransitionSheetState extends State<TransitionSheet> {
+class _TransitionPanelState extends State<TransitionPanel> with SingleTickerProviderStateMixin {
+  static const _frames = 14, _side = 112;
   late double _seconds;
-  bool _changedHere = false;
+  bool _changedHere = false, _all = false;
+  late final AnimationController _clock;
+  final _strips = <String, ui.Image>{};
 
   EditorController get _c => widget.controller;
   p.Clip? get _clip => _c.clip(widget.clipId);
@@ -50,7 +51,51 @@ class _TransitionSheetState extends State<TransitionSheet> {
     super.initState();
     final us = _clip?.transitionUs ?? 0;
     _seconds = us == 0 ? .5 : us / 1e6;
+    _clock = AnimationController(vsync: this, duration: const Duration(milliseconds: 1900))..repeat();
     WidgetsBinding.instance.addPostFrameCallback((_) => _loop());
+    unawaited(_draw());
+  }
+
+  @override
+  void dispose() {
+    _clock.dispose();
+    for (final i in _strips.values) {
+      i.dispose();
+    }
+    super.dispose();
+  }
+
+  /// Makes the moving previews from the two clips at this seam.
+  Future<void> _draw() async {
+    final clips = _c.project.clips, i = clips.indexWhere((c) => c.id == widget.clipId);
+    if (i < 0 || i + 1 >= clips.length) return;
+    final from = clips[i], to = clips[i + 1];
+    final ta = (from.sourceSecond((from.durationUs - 200000).clamp(0, from.durationUs)) * 1e6).round();
+    final tb = (to.sourceSecond(200000.clamp(0, to.durationUs)) * 1e6).round();
+    final folder = '${_c.app.cache.path}/transitions/${ThumbCache.hash('${from.source} $ta ${to.source} $tb')}';
+    final types = [for (final g in kTransitions.values) for (final (t, _) in g) t];
+    final paths = [for (final t in types) '$folder/$t.jpg'];
+    try {
+      if (!paths.every((f) => File(f).existsSync())) {
+        await Media.thumbnails(from.source, [from.isImage ? 0 : ta], ['$folder/a.jpg'], 240);
+        await Media.thumbnails(to.source, [to.isImage ? 0 : tb], ['$folder/b.jpg'], 240);
+        await Media.transitionPreviews(types, '$folder/a.jpg', '$folder/b.jpg', paths, _frames, _side);
+      }
+      for (final (k, t) in types.indexed) {
+        final f = File(paths[k]);
+        if (!mounted || !f.existsSync()) return;
+        final codec = await ui.instantiateImageCodec(await f.readAsBytes());
+        final image = (await codec.getNextFrame()).image;
+        codec.dispose();
+        if (!mounted) {
+          image.dispose();
+          return;
+        }
+        setState(() => _strips[t] = image);
+      }
+    } catch (_) {
+      // Without previews every style can still be chosen and seen in the video above.
+    }
   }
 
   void _loop() {
@@ -58,126 +103,179 @@ class _TransitionSheetState extends State<TransitionSheet> {
     if (mounted && c != null) _c.loopSeam(c);
   }
 
-  /// All choices made while the drawer is open become one undo step.
+  /// All choices made while the panel is open become one undo step.
   void _set(String command, Map<String, Object?> params) {
     if (_changedHere) _c.undo();
     final error = _c.edit(command, params);
     _changedHere = error == null;
-    if (error != null) toast(context, error, above: 330);
+    if (error != null) toast(context, error, above: 430);
     final c = _clip;
     if (c != null && c.transitionUs > 0) _seconds = c.transitionUs / 1e6;
     setState(() {});
     _loop();
   }
 
-  void _choose(String? type) => type == null
-      ? _set('removeTransition', {'clipId': widget.clipId})
-      : _set('setTransition', {'clipId': widget.clipId, 'type': type, 'durationSec': _seconds});
+  void _choose(String? type) {
+    if (_all) {
+      if (type == null) {
+        _set('batch', {
+          'commands': [
+            for (final c in _c.project.clips)
+              if (c.transition != null || c.id == widget.clipId) {'command': 'removeTransition', 'params': {'clipId': c.id}}
+          ]
+        });
+        return;
+      }
+      _set('setTransitionAll', {'type': type, 'durationSec': _seconds});
+      final skipped = _c.result['skipped'] as int? ?? 0;
+      if (skipped > 0) toast(context, 'Used on every seam except $skipped with very short clips', above: 430);
+      return;
+    }
+    if (type == null) {
+      _set('removeTransition', {'clipId': widget.clipId});
+    } else {
+      _set('setTransition', {'clipId': widget.clipId, 'type': type, 'durationSec': _seconds});
+    }
+  }
+
+  void _toggleAll() {
+    final now = _clip?.transition;
+    setState(() => _all = !_all);
+    _choose(now);
+  }
 
   @override
   Widget build(BuildContext context) {
     final now = _clip?.transition;
-    return DefaultTabController(
-      length: _groups.length,
-      initialIndex: _groups.values.toList().indexWhere((g) => g.any((t) => t.$1 == now)).clamp(0, 3),
-      child: SizedBox(
-        height: 312,
+    final groups = <String, List<(String, String)>>{'All': [for (final g in kTransitions.values) ...g], ...kTransitions};
+    return Material(
+      color: Look.black.card,
+      borderRadius: const BorderRadius.vertical(top: Radius.circular(18)),
+      child: DefaultTabController(
+        length: groups.length,
         child: Column(children: [
           Row(children: [
-            const Expanded(
+            Expanded(
               child: TabBar(
                 isScrollable: true,
                 tabAlignment: TabAlignment.start,
                 dividerColor: Colors.transparent,
-                tabs: [Tab(text: 'Basic'), Tab(text: 'Camera'), Tab(text: 'Glitch'), Tab(text: 'Light')],
+                tabs: [for (final g in groups.keys) Tab(text: g)],
               ),
             ),
             IconButton(
-                onPressed: () => Navigator.pop(context),
-                icon: const Icon(Icons.check_rounded, semanticLabel: 'Done')),
+                onPressed: widget.onDone, icon: const Icon(Icons.check_rounded, semanticLabel: 'Done')),
           ]),
-          Expanded(
-            child: TabBarView(children: [
-              for (final g in _groups.values)
-                ListView(
-                  scrollDirection: Axis.horizontal,
-                  padding: const EdgeInsets.fromLTRB(12, 14, 12, 6),
-                  children: [
-                    _option(null, 'None', Icons.block_rounded, now),
-                    for (final (type, name, icon) in g) _option(type, name, icon, now),
-                  ],
-                ),
-            ]),
-          ),
           Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 18),
+            padding: const EdgeInsets.only(left: 6, right: 14),
             child: Row(children: [
-              const Text('Length'),
+              Semantics(
+                button: true,
+                selected: _all,
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(20),
+                  onTap: _toggleAll,
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(10, 10, 8, 10),
+                    child: Row(children: [
+                      Icon(_all ? Icons.check_circle_rounded : Icons.radio_button_unchecked_rounded,
+                          size: 22, color: _all ? kBlue : Look.black.dim),
+                      const SizedBox(width: 7),
+                      const Text('Apply to all', style: TextStyle(fontWeight: FontWeight.w600)),
+                    ]),
+                  ),
+                ),
+              ),
               Expanded(
                 child: Slider(
                   value: _seconds.clamp(.1, 3),
                   min: .1,
                   max: 3,
                   divisions: 29,
+                  semanticFormatterCallback: (v) => 'Length ${v.toStringAsFixed(1)} seconds',
                   onChanged: now == null ? null : (v) => setState(() => _seconds = v),
                   onChangeEnd: (_) => _choose(now),
                 ),
               ),
-              SizedBox(width: 40, child: Text('${_seconds.toStringAsFixed(1)} s', textAlign: TextAlign.end)),
+              Text('${_seconds.toStringAsFixed(1)} s', style: TextStyle(color: now == null ? Look.black.dim : Colors.white)),
             ]),
           ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(18, 0, 18, 14),
-            child: SizedBox(
-              width: double.infinity,
-              child: OutlinedButton(
-                onPressed: now == null
-                    ? null
-                    : () {
-                        _set('setTransitionAll', {'type': now, 'durationSec': _seconds});
-                        final skipped = _c.result['skipped'] as int? ?? 0;
-                        toast(context,
-                            skipped == 0 ? 'Used on every seam' : 'Used on every seam except $skipped with very short clips',
-                            above: 330);
-                      },
-                child: const Text('Apply to all'),
-              ),
-            ),
+          Expanded(
+            child: TabBarView(children: [
+              for (final g in groups.entries)
+                GridView.count(
+                  key: PageStorageKey(g.key),
+                  crossAxisCount: 4,
+                  childAspectRatio: .8,
+                  mainAxisSpacing: 8,
+                  crossAxisSpacing: 10,
+                  padding: const EdgeInsets.fromLTRB(14, 6, 14, 14),
+                  children: [_tile(null, 'None', now), for (final (t, name) in g.value) _tile(t, name, now)],
+                ),
+            ]),
           ),
         ]),
       ),
     );
   }
 
-  Widget _option(String? type, String name, IconData icon, String? now) {
+  Widget _tile(String? type, String name, String? now) {
     final on = type == now;
-    return Padding(
-      padding: const EdgeInsets.only(right: 10),
-      child: Semantics(
-        button: true,
-        selected: on,
-        child: GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onTap: () => _choose(type),
-          child: SizedBox(
-            width: 72,
-            child: Column(children: [
-              Container(
-                width: 64,
-                height: 64,
-                decoration: BoxDecoration(
-                  color: Look.black.line,
-                  borderRadius: BorderRadius.circular(14),
-                  border: Border.all(color: on ? Colors.white : Colors.transparent, width: 2.5),
-                ),
-                child: Icon(icon, color: on ? Colors.white : Look.black.dim),
+    final strip = _strips[type];
+    return Semantics(
+      button: true,
+      selected: on,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: () => _choose(type),
+        child: Column(children: [
+          Expanded(
+            child: Container(
+              foregroundDecoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: on ? Colors.white : Colors.transparent, width: 2.5),
               ),
-              const SizedBox(height: 6),
-              Text(name, maxLines: 1, style: TextStyle(fontSize: 11.5, color: on ? Colors.white : Look.black.dim)),
-            ]),
+              clipBehavior: Clip.antiAlias,
+              decoration: BoxDecoration(color: Look.black.line, borderRadius: BorderRadius.circular(12)),
+              child: SizedBox.expand(
+                child: type == null
+                    ? Icon(Icons.block_rounded, color: Look.black.dim, size: 28)
+                    : strip == null
+                        ? Icon(Icons.compare_rounded, color: Look.black.dim, size: 24)
+                        : CustomPaint(painter: _Strip(strip, _frames, _clock)),
+              ),
+            ),
           ),
-        ),
+          const SizedBox(height: 4),
+          Text(name,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(fontSize: 11.5, color: on ? Colors.white : Look.black.dim)),
+        ]),
       ),
     );
   }
+}
+
+/// Plays the steps of one style, resting a moment on each clip.
+class _Strip extends CustomPainter {
+  final ui.Image image;
+  final int frames;
+  final Animation<double> clock;
+  _Strip(this.image, this.frames, this.clock) : super(repaint: clock);
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final t = ((clock.value - .22) / .56).clamp(0.0, 1.0);
+    final i = (t * (frames - 1)).round();
+    final w = image.width / frames, h = image.height.toDouble();
+    // The middle of the square picture fills the tile without being squashed.
+    final a = size.width / size.height;
+    final sw = a >= 1 ? w : w * a, sh = a >= 1 ? h / a : h;
+    canvas.drawImageRect(image, Rect.fromCenter(center: Offset((i + .5) * w, h / 2), width: sw - 1, height: sh), Offset.zero & size,
+        Paint()..filterQuality = FilterQuality.medium);
+  }
+
+  @override
+  bool shouldRepaint(_Strip o) => o.image != image;
 }

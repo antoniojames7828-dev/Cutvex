@@ -95,9 +95,9 @@ void main() {
   c = sat(c, 1.0 + adj[3] * (1.0 - clamp(most - least, 0.0, 1.0)));
   c = clamp(c, 0.0, 1.0);
 
-  float any = 0.0;
-  for (int i = 0; i < 24; i++) any += abs(hsl[i]);
-  if (any > 0.0) {
+  float used = 0.0;
+  for (int i = 0; i < 24; i++) used += abs(hsl[i]);
+  if (used > 0.0) {
     float centre[8] = float[8](0.0, 30.0, 60.0, 120.0, 180.0, 230.0, 275.0, 320.0);
     vec3 h = rgb2hsv(c);
     float deg = h.x * 360.0;

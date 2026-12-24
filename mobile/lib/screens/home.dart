@@ -8,6 +8,7 @@ import '../core/look.dart';
 import '../core/media.dart';
 import '../core/project.dart' as p;
 import 'editor.dart';
+import 'gallery.dart';
 
 class HomeScreen extends StatefulWidget {
   final AppState state;
@@ -25,7 +26,7 @@ class _HomeScreenState extends State<HomeScreen> {
     if (_picking) return;
     _picking = true;
     try {
-      final uris = await Media.pick();
+      final uris = await GalleryScreen.open(context);
       if (uris.isEmpty || !mounted) return;
       await _open(_s.newDraftId(), uris: uris, hint: hint, agent: agent);
     } on PlatformException catch (e) {

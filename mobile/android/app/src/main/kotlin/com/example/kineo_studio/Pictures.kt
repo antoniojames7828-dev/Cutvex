@@ -56,6 +56,26 @@ class StillPicture(context: Context, uri: Uri, maxSide: Int) : Picture {
     }
 }
 
+/** Reads a video frame by frame through Android's thumbnail reader: slow, but it works when a decoder does not. */
+class SlowPicture(context: Context, uri: Uri, private val maxSide: Int) : Picture {
+    private val reader = android.media.MediaMetadataRetriever().apply { setDataSource(context, uri) }
+    private var tex: Tex? = null
+    private var time = -1L
+
+    override fun at(sourceUs: Long, reversed: Boolean): Tex? {
+        val want = sourceUs / 33000 * 33000
+        if (want == time && tex != null) return tex
+        val b = reader.getFrameAtTime(want, android.media.MediaMetadataRetriever.OPTION_CLOSEST) ?: return tex
+        val scale = minOf(1f, maxSide.toFloat() / maxOf(b.width, b.height))
+        val small = if (scale == 1f) b else Bitmap.createScaledBitmap(b, maxOf(2, (b.width * scale).toInt()), maxOf(2, (b.height * scale).toInt()), true)
+        tex?.release()
+        tex = Tex.of(small); time = want
+        return tex
+    }
+
+    override fun release() { tex?.release(); tex = null; try { reader.release() } catch (_: Exception) {} }
+}
+
 /**
  * Hardware video decoder that can show any frame. Going forward it just decodes on; going back it
  * jumps to the previous key frame. For reversed clips it keeps a short run of decoded frames.

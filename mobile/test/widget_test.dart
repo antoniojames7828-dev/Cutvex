@@ -9,24 +9,38 @@ import 'package:kineo_studio/core/project.dart';
 import 'package:kineo_studio/main.dart';
 import 'package:kineo_studio/screens/look_sheet.dart';
 import 'package:kineo_studio/screens/sticker_sheet.dart';
+import 'package:kineo_studio/screens/transition_sheet.dart';
 
 /// Runs the real screens on the real C++ engine (CUTVEX_LIB). Only Android itself is faked.
 void main() {
   late Directory dir;
   late List<String> gallery;
+  var access = 'full';
   final exports = <Map<dynamic, dynamic>>[];
 
   setUp(() {
     dir = Directory.systemTemp.createTempSync('cutvex_test');
     gallery = ['content://a.mp4', 'content://b.jpg'];
     exports.clear();
+    access = 'full';
     final m = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
     m.setMockMethodCallHandler(
         const MethodChannel('plugins.flutter.io/path_provider'), (_) async => dir.path);
     m.setMockMethodCallHandler(const MethodChannel('cutvex/media'), (c) async {
       switch (c.method) {
-        case 'pick':
-          return gallery;
+        case 'galleryAccess':
+          return access;
+        case 'gallery':
+          final a = c.arguments as Map, video = a['kind'] == 'video';
+          return [
+            for (final u in gallery.where((u) => u.endsWith('mp4') == video).skip(a['offset'] as int))
+              {'uri': u, 'name': u, 'durationMs': video ? 4000 : 0}
+          ];
+        case 'galleryThumb':
+          return null;
+        case 'thumbnails':
+        case 'transitionPreviews':
+          return true;
         case 'capabilities':
           return {'maxShortSide': 1440, 'hevc': true};
         case 'publish':
@@ -90,10 +104,23 @@ void main() {
         jsonDecode(File('${d.path}/draft.json').readAsStringSync()) as Map<String, dynamic>);
   }
 
+  /// Ticks every file of [gallery] in its order and adds them.
+  Future<void> choose(WidgetTester t) async {
+    for (final u in gallery) {
+      await t.tap(find.text(u.endsWith('mp4') ? 'Videos' : 'Photos'));
+      await settle(t);
+      await t.tap(find.bySemanticsLabel(RegExp('^(Video|Photo) .*${RegExp.escape(u)}')));
+      await settle(t);
+    }
+    await t.tap(find.text('Add (${gallery.length})'));
+    await settle(t);
+  }
+
   testWidgets('import, split, undo, trim, resume and export', (t) async {
     await launch(t);
     await t.tap(find.text('New Video'));
     await settle(t);
+    await choose(t);
     expect(find.text('00:07'), findsNothing);
     expect(find.textContaining('00:07 / 00:07', findRichText: true), findsOneWidget); // auto-tail
     expect(find.byIcon(Icons.play_arrow_rounded), findsOneWidget);
@@ -103,7 +130,7 @@ void main() {
     expect(find.textContaining('Move the timeline into a clip'), findsOneWidget);
 
     // Drag five seconds back (60 px per second), into the video.
-    await t.timedDragFrom(const Offset(60, 760), const Offset(300, 0), const Duration(seconds: 2));
+    await t.timedDragFrom(const Offset(80, 760), const Offset(300, 0), const Duration(seconds: 2));
     await settle(t);
     await t.tap(find.text('Split'));
     await settle(t);
@@ -182,9 +209,16 @@ void main() {
     await launch(t);
     await t.tap(find.text('New Video'));
     await settle(t);
+    await choose(t);
   }
 
+  const general = {'Edit', 'Audio', 'Text', 'Overlay', 'Stickers', 'Filters', 'Adjust all', 'Canvas', 'Draw', 'Add media'};
+
   Future<void> tool(WidgetTester t, String name) async {
+    final back = find.bySemanticsLabel('Back to all tools');
+    if (general.contains(name) && back.evaluate().isNotEmpty) await t.tap(back);
+    if (!general.contains(name) && back.evaluate().isEmpty) await t.tap(find.text('Edit'));
+    await settle(t);
     await t.drag(find.byKey(const ValueKey('toolbar')), const Offset(2000, 0));
     await settle(t);
     await t.scrollUntilVisible(find.text(name), 60,
@@ -197,12 +231,17 @@ void main() {
   testWidgets('transition drawer: choose, change, apply to all, one undo step', (t) async {
     gallery = ['content://a.mp4', 'content://b.jpg', 'content://c.mp4'];
     await start(t);
-    await t.timedDragFrom(const Offset(60, 760), const Offset(200, 0), const Duration(seconds: 2));
+    await t.timedDragFrom(const Offset(80, 760), const Offset(200, 0), const Duration(seconds: 2));
     await settle(t);
     await t.tap(find.bySemanticsLabel('Seam 2'));
     await settle(t);
-    await t.tap(find.text('Fade black'));
+    // The video stays visible above the panel.
+    final screen = t.getRect(find.byType(Texture)), panel = t.getRect(find.byType(TransitionPanel));
+    expect(screen.bottom, lessThanOrEqualTo(panel.top));
+    expect(screen.height, greaterThan(200));
+    await t.tap(find.text('Mix'));
     await settle(t);
+    expect(saved().clips[1].transition, 'dissolve');
     await t.tap(find.text('Glitch').first);
     await settle(t);
     await t.tap(find.text('RGB split'));
@@ -212,6 +251,12 @@ void main() {
     await t.tap(find.text('Apply to all'));
     await settle(t);
     expect(saved().clips[0].transition, 'rgbSplit');
+    await t.tap(find.text('None'));
+    await settle(t);
+    expect(saved().clips.every((c) => c.transition == null), isTrue);
+    await t.tap(find.text('Pixels'));
+    await settle(t);
+    expect(saved().clips[0].transition, 'pixelate');
     await t.tap(find.bySemanticsLabel('Done'));
     await settle(t);
     await t.tap(find.byTooltip('Undo'));
@@ -224,7 +269,9 @@ void main() {
     await start(t);
     gallery = ['content://o.jpg'];
     await tool(t, 'Overlay');
-    await tool(t, 'Overlay'); // no room at the same time: a second layer
+    await choose(t);
+    await tool(t, 'Overlay');
+    await choose(t); // no room at the same time: a second layer
     expect(saved().layers, hasLength(3));
     final o = saved().layers[1].clips.single;
     expect(o.prop('scale'), .5);
@@ -244,6 +291,8 @@ void main() {
     await tool(t, 'Freeze');
     expect(saved().clips.where((c) => c.frozen), hasLength(1));
 
+    await t.tapAt(const Offset(30, 570));
+    await settle(t);
     // Hold the last clip and drop it at the front.
     final before = saved().clips.map((c) => c.id).toList();
     final last = find.bySemanticsLabel(RegExp('^Clip ${before.length},'));
@@ -322,7 +371,7 @@ void main() {
 
   testWidgets('speed, colour, motion, mask, crop and canvas', (t) async {
     await start(t);
-    await t.timedDragFrom(const Offset(60, 760), const Offset(320, 0), const Duration(seconds: 2));
+    await t.timedDragFrom(const Offset(80, 760), const Offset(320, 0), const Duration(seconds: 2));
     await settle(t);
     await tool(t, 'Speed');
     await t.tap(find.text('2x'));
@@ -397,10 +446,14 @@ void main() {
     gallery = [];
     await t.tap(find.text('New Video'));
     await settle(t);
+    expect(find.text('There are no videos on this phone'), findsOneWidget);
+    await t.tap(find.bySemanticsLabel('Close gallery'));
+    await settle(t);
     expect(find.text('Quick tools'), findsOneWidget);
     gallery = ['content://broken'];
     await t.tap(find.text('New Video'));
     await settle(t);
+    await choose(t);
     await settle(t);
     expect(find.text('Quick tools'), findsOneWidget);
     expect(find.textContaining('Projects you start'), findsOneWidget);
@@ -411,6 +464,7 @@ void main() {
     await launch(t);
     await t.tap(find.text('AI Agent'));
     await settle(t);
+    await choose(t);
     await settle(t);
     await t.scrollUntilVisible(find.text('Ask the AI Agent'), 60,
         scrollable: find.ancestor(of: find.text('Ask for a change'), matching: find.byType(Scrollable)).first);
@@ -432,6 +486,136 @@ void main() {
     await t.tap(find.text('Projects').last);
     await settle(t);
     expect(jsonDecode(File('${dir.path}/settings.json').readAsStringSync()), {'white': true});
+    await close(t);
+  });
+
+  testWidgets('gallery: starts on videos, numbers the choice in order, asks for access', (t) async {
+    gallery = ['content://a.mp4', 'content://b.jpg', 'content://c.mp4', 'content://d.mp4'];
+    await launch(t);
+    await t.tap(find.text('New Video'));
+    await settle(t);
+    Finder item(String name) => find.bySemanticsLabel(RegExp('^(Video|Photo) .*$name'));
+    expect(item('a.mp4'), findsOneWidget);
+    expect(item('b.jpg'), findsNothing); // photos have their own tab
+    await t.tap(item('d.mp4'));
+    await t.tap(item('a.mp4'));
+    await t.tap(item('c.mp4'));
+    await settle(t);
+    expect(find.bySemanticsLabel(RegExp('a.mp4.*chosen as number 2')), findsOneWidget);
+    await t.tap(item('a.mp4')); // taken out: the rest moves up
+    await settle(t);
+    expect(find.bySemanticsLabel(RegExp('c.mp4.*chosen as number 2')), findsOneWidget);
+    await t.tap(find.text('Photos'));
+    await settle(t);
+    await t.tap(item('b.jpg'));
+    await settle(t);
+    await t.tap(find.text('Add (3)'));
+    await settle(t);
+    expect([for (final c in saved().clips) c.source], ['content://d.mp4', 'content://c.mp4', 'content://b.jpg']);
+    await close(t);
+
+    access = 'none';
+    await launch(t);
+    await t.tap(find.text('New Video'));
+    await settle(t);
+    expect(find.text("Use Android's picker instead"), findsOneWidget);
+    access = 'full';
+    await t.tap(find.text('Allow access'));
+    await settle(t);
+    expect(item('a.mp4'), findsOneWidget);
+    await close(t);
+  });
+
+  testWidgets('mute, seam buttons, AI button and full screen', (t) async {
+    gallery = ['content://a.mp4', 'content://b.mp4', 'content://c.mp4'];
+    await start(t);
+    expect(find.bySemanticsLabel('Seam 2'), findsOneWidget);
+    await t.tap(find.bySemanticsLabel('Mute clip'));
+    await settle(t);
+    expect([for (final c in saved().clips) c.muted], [false, false, true]); // the one under the playhead
+    await t.tap(find.bySemanticsLabel('Unmute clip'));
+    await settle(t);
+    expect(saved().clips.any((c) => c.muted), isFalse);
+    final ai = t.getRect(find.bySemanticsLabel('AI Agent'));
+    expect((ai.left < 40, ai.width >= 48), (true, true));
+    await t.tap(find.bySemanticsLabel('AI Agent'));
+    await settle(t);
+    expect(find.text('Polish the whole video'), findsOneWidget);
+    await t.tap(find.bySemanticsLabel('Done'));
+    await settle(t);
+    await t.tap(find.bySemanticsLabel('Full screen'));
+    await settle(t);
+    expect(find.text('Export'), findsNothing);
+    await t.tap(find.bySemanticsLabel('Leave full screen'));
+    await settle(t);
+    expect(find.text('Export'), findsOneWidget);
+    await close(t);
+  });
+
+  testWidgets('overlay on the screen: resize, turn, crop, blend and keyframes', (t) async {
+    await start(t);
+    await t.timedDragFrom(const Offset(80, 760), const Offset(300, 0), const Duration(seconds: 2));
+    await settle(t);
+    gallery = ['content://o.mp4'];
+    await tool(t, 'Overlay');
+    await choose(t);
+    Clip o() => saved().layers[1].clips.single;
+    final screen = t.getRect(find.byType(Texture));
+    final knob = find.bySemanticsLabel('Resize and rotate');
+    // Twice as far from the middle, in the same direction: twice the size.
+    var from = t.getCenter(knob);
+    await t.timedDragFrom(from, (from - screen.center) * .5, const Duration(milliseconds: 600));
+    await settle(t);
+    expect(o().prop('scale'), inInclusiveRange(.6, .76));
+    expect(o().prop('rotation').abs(), lessThan(3));
+    from = t.getCenter(knob);
+    final v = from - screen.center;
+    await t.timedDragFrom(from, Offset(-v.dy, v.dx) - v, const Duration(milliseconds: 600)); // a quarter turn
+    await settle(t);
+    expect(o().prop('rotation'), closeTo(90, 12));
+    await t.tap(find.byTooltip('Undo'));
+    await settle(t);
+
+    // Cropping keeps the rest of the picture in its place and size.
+    await tool(t, 'Crop');
+    final before = o();
+    final view = t.getRect(find.byType(Texture));
+    final height = before.prop('scale') * view.height, bottom = view.center.dy + height / 2;
+    await t.timedDragFrom(t.getCenter(find.bySemanticsLabel('Crop top edge')), Offset(0, height * .4), const Duration(milliseconds: 600));
+    await settle(t);
+    final cut = ((o().look['crop'] as List)[1] as num).toDouble();
+    expect(cut, inInclusiveRange(.2, .42));
+    final k = o().prop('scale'), a = o().shownAspect, canvas = saved().aspect;
+    final h = (a >= canvas ? canvas / a : 1) * k * view.height;
+    expect(h, closeTo(height * (1 - cut), 1));
+    expect(view.center.dy + o().prop('y') * view.height + h / 2, closeTo(bottom, 1));
+    await t.tap(find.bySemanticsLabel('Done'));
+    await settle(t);
+
+    await tool(t, 'Blend');
+    await t.tap(find.text('Screen'));
+    await settle(t);
+    expect(o().json['blendMode'], 'screen');
+    await t.tap(find.bySemanticsLabel('Done'));
+    await settle(t);
+
+    await t.tap(find.bySemanticsLabel('Add keyframe'));
+    await settle(t);
+    expect(o().keyframeTimes, hasLength(1));
+    ScaffoldMessenger.of(t.element(find.byType(Texture))).clearSnackBars();
+    await settle(t);
+    await t.timedDragFrom(const Offset(380, 760), const Offset(-80, 0), const Duration(seconds: 1));
+    await settle(t);
+    await t.timedDragFrom(t.getRect(find.byType(Texture)).center, const Offset(50, 0), const Duration(milliseconds: 500));
+    await settle(t);
+    expect(o().keyframeTimes, hasLength(2)); // moving the picture made the second one
+    expect(o().valueAt('x', o().keyframeTimes.last), greaterThan(o().valueAt('x', o().keyframeTimes.first) + .02));
+    for (final p in const ['x', 'y', 'scale', 'rotation', 'opacity']) {
+      expect(o().keyframes(p), hasLength(2));
+    }
+    await t.tap(find.bySemanticsLabel('Remove keyframe'));
+    await settle(t);
+    expect(o().keyframeTimes, hasLength(1));
     await close(t);
   });
 }

@@ -4,8 +4,8 @@ import 'package:flutter/material.dart';
 
 import '../core/editor_controller.dart';
 import '../core/look.dart';
-import '../core/media.dart';
 import '../core/project.dart' as p;
+import 'gallery.dart';
 import 'look_sheet.dart';
 import 'parts.dart';
 
@@ -197,7 +197,8 @@ class _MotionSheetState extends State<MotionSheet> with ClipEditing {
 class FrameSheet extends StatefulWidget {
   final EditorController controller;
   final String clipId;
-  const FrameSheet({super.key, required this.controller, required this.clipId});
+  final VoidCallback? onDone;
+  const FrameSheet({super.key, required this.controller, required this.clipId, this.onDone});
   @override
   State<FrameSheet> createState() => _FrameSheetState();
 }
@@ -220,7 +221,8 @@ class _FrameSheetState extends State<FrameSheet> with ClipEditing {
     double n(String x) => (f[x] as num?)?.toDouble() ?? 0;
     final at = (c.playhead.value - k.startUs).clamp(0, k.durationUs).toInt();
     return SheetFrame(
-      title: 'Layer look',
+      title: 'Opacity and blend',
+      onDone: widget.onDone,
       child: ListView(padding: const EdgeInsets.fromLTRB(16, 0, 16, 16), children: [
         Setting('Opacity', k.valueAt('opacity', at), 0, 1, (v) {
           final error = c.pose(k, {'opacity': v});
@@ -271,7 +273,8 @@ class _FrameSheetState extends State<FrameSheet> with ClipEditing {
 class CropSheet extends StatefulWidget {
   final EditorController controller;
   final String clipId;
-  const CropSheet({super.key, required this.controller, required this.clipId});
+  final VoidCallback? onDone;
+  const CropSheet({super.key, required this.controller, required this.clipId, this.onDone});
   @override
   State<CropSheet> createState() => _CropSheetState();
 }
@@ -303,7 +306,12 @@ class _CropSheetState extends State<CropSheet> with ClipEditing {
 
     return SheetFrame(
       title: 'Crop and turn',
+      onDone: widget.onDone,
       child: ListView(padding: const EdgeInsets.fromLTRB(16, 0, 16, 16), children: [
+        Padding(
+          padding: const EdgeInsets.only(bottom: 6),
+          child: Text('Drag the edges of the picture above, or use the tools here.', style: TextStyle(color: Look.black.dim, fontSize: 12.5)),
+        ),
         Wrap(spacing: 8, children: [
           ActionChip(avatar: const Icon(Icons.rotate_right_rounded), label: const Text('Turn 90°'), onPressed: () => look({'turn': (turn + 1) % 4})),
           FilterChip(label: const Text('Mirror'), selected: h, onSelected: (x) => look({'flipH': x})),
@@ -466,7 +474,7 @@ class CanvasSheet extends StatelessWidget {
           ActionChip(
               label: const Text('Your photo'),
               onPressed: () async {
-                final uris = await Media.pick();
+                final uris = await GalleryScreen.open(context, single: true, photos: true);
                 if (uris.isNotEmpty) set({'background': {'type': 'image', 'source': uris.first}});
               }),
         ]),

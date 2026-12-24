@@ -217,7 +217,8 @@ class PreviewPlayer(private val context: Context, messenger: BinaryMessenger, pr
         }
 
         private fun send(ended: Boolean = false, error: String? = null) {
-            val m = mapOf("posUs" to position, "playing" to (speaker != null), "ended" to ended, "error" to error)
+            val m = mapOf("posUs" to position, "playing" to (speaker != null), "ended" to ended, "error" to error,
+                "missing" to Program.missing.toList())
             main.post { if (!closed) sink?.success(m) }
         }
 

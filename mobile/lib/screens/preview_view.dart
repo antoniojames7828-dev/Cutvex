@@ -13,7 +13,11 @@ class PreviewView extends StatefulWidget {
   /// Set while the user draws on the picture.
   final Pen? pen;
   final VoidCallback onPen;
-  const PreviewView({super.key, required this.controller, this.pen, required this.onPen});
+
+  /// The clip whose edges are being cropped, or null.
+  final String? cropping;
+  final ValueChanged<String>? onError;
+  const PreviewView({super.key, required this.controller, this.pen, required this.onPen, this.cropping, this.onError});
   @override
   State<PreviewView> createState() => _PreviewViewState();
 }
@@ -92,6 +96,159 @@ class _PreviewViewState extends State<PreviewView> {
     _c.pose(c, {'x': x, 'y': y, 'scale': scale, 'rotation': turn});
   }
 
+  // ----------------------------------------------------- corner handle
+
+  Offset _from = Offset.zero, _middle = Offset.zero;
+
+  void _grab(p.Clip c, Offset global, Rect r, RenderBox box) {
+    if (_c.playing) _c.pause();
+    _busy = true;
+    _middle = box.localToGlobal(r.center);
+    _from = global - _middle;
+  }
+
+  void _pull(p.Clip c, Offset global, Size s) {
+    final v = global - _middle;
+    if (_from.distance < 1) return;
+    final now = c.valueAt('scale', _at(c));
+    setState(() {
+      _scale = (v.distance / _from.distance).clamp(.02 / now, 20 / now);
+      var turn = (v.direction - _from.direction) * 180 / math.pi;
+      if (turn > 180) turn -= 360;
+      if (turn < -180) turn += 360;
+      // Holds on to straight angles.
+      final whole = c.valueAt('rotation', _at(c)) + turn, straight = (whole / 90).round() * 90.0;
+      _turn = (whole - straight).abs() < 4 ? turn + straight - whole : turn;
+    });
+    _c.nudge({'id': c.id, 'x': 0, 'y': 0, 'scale': _scale, 'rotation': _turn});
+  }
+
+  // ------------------------------------------------------------ cropping
+
+  List<double>? _edges;
+
+  static List<double> _cropOf(p.Clip c) =>
+      [for (final v in (c.look['crop'] as List?) ?? const [0, 0, 0, 0]) (v as num).toDouble()];
+
+  /// The edge of the file behind an edge of the picture: left, top, right, bottom are 0 to 3.
+  static int _source(p.Clip c, int edge) {
+    var e = edge;
+    if (e.isEven && c.look['flipH'] == true) e = (e + 2) % 4;
+    if (e.isOdd && c.look['flipV'] == true) e = (e + 2) % 4;
+    return (e + 3 * (c.look['turn'] as int? ?? 0)) % 4;
+  }
+
+  /// The picture that stays, as it lies on the canvas before turning: its box, and how far its middle moved.
+  (Rect, Offset) _left(p.Clip c, Size s) {
+    final r = _box(c, s), was = _cropOf(c), now = _edges ?? was;
+    final fullW = r.width / (1 - was[_source(c, 0)] - was[_source(c, 2)]);
+    final fullH = r.height / (1 - was[_source(c, 1)] - was[_source(c, 3)]);
+    double by(int e) => now[_source(c, e)] - was[_source(c, e)];
+    final cut = Rect.fromLTRB(r.left + by(0) * fullW, r.top + by(1) * fullH, r.right - by(2) * fullW, r.bottom - by(3) * fullH);
+    final d = cut.center - r.center, a = c.valueAt('rotation', _at(c)) * math.pi / 180;
+    final moved = Offset(d.dx * math.cos(a) - d.dy * math.sin(a), d.dx * math.sin(a) + d.dy * math.cos(a));
+    return (Rect.fromCenter(center: r.center + moved, width: cut.width, height: cut.height), moved);
+  }
+
+  void _cut(p.Clip c, List<int> edges, Offset delta, Size s) {
+    final r = _box(c, s), was = _cropOf(c), a = -c.valueAt('rotation', _at(c)) * math.pi / 180;
+    final d = Offset(delta.dx * math.cos(a) - delta.dy * math.sin(a), delta.dx * math.sin(a) + delta.dy * math.cos(a));
+    final now = [...(_edges ?? was)];
+    for (final e in edges) {
+      final i = _source(c, e), other = _source(c, (e + 2) % 4);
+      final full = e.isEven ? r.width / (1 - was[i] - was[other]) : r.height / (1 - was[i] - was[other]);
+      final by = switch (e) { 0 => d.dx, 1 => d.dy, 2 => -d.dx, _ => -d.dy } / full;
+      now[i] = (now[i] + by).clamp(0.0, .92 - now[other]);
+    }
+    setState(() => _edges = now);
+    final (box, moved) = _left(c, s);
+    _c.nudge({
+      'id': c.id, 'x': moved.dx / s.width, 'y': moved.dy / s.height, 'scale': 1, 'rotation': 0,
+      'crop': now, 'w': box.width / s.width, 'h': box.height / s.height,
+    });
+  }
+
+  void _cutDone(p.Clip c, Size s) {
+    final now = _edges;
+    if (now == null) return;
+    final (box, moved) = _left(c, s);
+    final canvas = _c.project.aspect, a = box.width / box.height;
+    final scale = box.width / ((a >= canvas ? 1.0 : a / canvas) * s.width);
+    final grow = scale / c.valueAt('scale', _at(c));
+    setState(() => _edges = null);
+    final error = _c.crop(c, now, moved.dx / s.width, moved.dy / s.height, grow);
+    if (error != null) widget.onError?.call(error);
+  }
+
+  static Offset _turned(Offset v, double degrees) {
+    final a = degrees * math.pi / 180;
+    return Offset(v.dx * math.cos(a) - v.dy * math.sin(a), v.dx * math.sin(a) + v.dy * math.cos(a));
+  }
+
+  /// A round button on the picture, kept inside it so it can always be reached.
+  Widget _knob(Offset at, Size s, String label, IconData icon, {VoidCallback? onTap, GestureDragStartCallback? onStart, GestureDragUpdateCallback? onMove, VoidCallback? onEnd, double size = 30}) {
+    final x = at.dx.clamp(size / 2, math.max(size / 2, s.width - size / 2)), y = at.dy.clamp(size / 2, math.max(size / 2, s.height - size / 2));
+    return Positioned(
+      key: ValueKey(label),
+      left: x - 22,
+      top: y - 22,
+      width: 44,
+      height: 44,
+      child: Semantics(
+        button: true,
+        label: label,
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: onTap,
+          onPanStart: onStart,
+          onPanUpdate: onMove,
+          onPanEnd: onEnd == null ? null : (_) => onEnd(),
+          onPanCancel: onEnd,
+          child: Center(
+            child: Container(
+              width: size,
+              height: size,
+              decoration: const BoxDecoration(color: Colors.white, shape: BoxShape.circle, boxShadow: [BoxShadow(blurRadius: 5, color: Colors.black54)]),
+              child: Icon(icon, size: size * .62, color: Colors.black),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  List<Widget> _cropFrame(p.Clip c, Size s) {
+    final (box, _) = _left(c, s);
+    final turn = c.valueAt('rotation', _at(c));
+    Widget edge(List<int> edges, Offset corner, String label) {
+      final at = box.center + _turned(Offset(corner.dx * box.width / 2, corner.dy * box.height / 2), turn);
+      return _knob(at, s, label, edges.length == 2 ? Icons.crop_free_rounded : edges.first.isEven ? Icons.swap_horiz_rounded : Icons.swap_vert_rounded,
+          onStart: (_) {
+            if (_c.playing) _c.pause();
+          },
+          onMove: (d) => _cut(c, edges, d.delta, s),
+          onEnd: () => _cutDone(c, s),
+          size: 26);
+    }
+
+    return [
+      Positioned.fromRect(
+        rect: box,
+        child: IgnorePointer(
+          child: Transform.rotate(angle: turn * math.pi / 180, child: CustomPaint(painter: _Thirds())),
+        ),
+      ),
+      edge(const [0, 1], const Offset(-1, -1), 'Crop top left'),
+      edge(const [2, 1], const Offset(1, -1), 'Crop top right'),
+      edge(const [0, 3], const Offset(-1, 1), 'Crop bottom left'),
+      edge(const [2, 3], const Offset(1, 1), 'Crop bottom right'),
+      edge(const [0], const Offset(-1, 0), 'Crop left edge'),
+      edge(const [2], const Offset(1, 0), 'Crop right edge'),
+      edge(const [1], const Offset(0, -1), 'Crop top edge'),
+      edge(const [3], const Offset(0, 1), 'Crop bottom edge'),
+    ];
+  }
+
   @override
   Widget build(BuildContext context) => Center(
         child: AspectRatio(
@@ -142,15 +299,15 @@ class _PreviewViewState extends State<PreviewView> {
             }
             return GestureDetector(
               behavior: HitTestBehavior.opaque,
-              onTapUp: (d) => _c.select(_topmost(d.localPosition, size)),
-              onScaleStart: edits
+              onTapUp: widget.cropping == null ? (d) => _c.select(_topmost(d.localPosition, size)) : null,
+              onScaleStart: edits && widget.cropping == null
                   ? (_) {
                       if (_c.playing) _c.pause();
                       _busy = true;
                     }
                   : null,
-              onScaleUpdate: edits ? (d) => _update(c, d, size) : null,
-              onScaleEnd: edits ? (_) => _end(c, size) : null,
+              onScaleUpdate: edits && widget.cropping == null ? (d) => _update(c, d, size) : null,
+              onScaleEnd: edits && widget.cropping == null ? (_) => _end(c, size) : null,
               child: Stack(fit: StackFit.expand, clipBehavior: Clip.none, children: [
                 const ColoredBox(color: Colors.black),
                 if (_c.project.clips.isNotEmpty && _c.textureId != null) Texture(textureId: _c.textureId!),
@@ -162,7 +319,9 @@ class _PreviewViewState extends State<PreviewView> {
                     valueListenable: _c.playhead,
                     builder: (_, us, __) {
                       if (us < c.startUs || us > c.endUs) return const SizedBox.shrink();
+                      if (widget.cropping == c.id && (c.isVideo || c.isImage)) return Stack(clipBehavior: Clip.none, children: _cropFrame(c, size));
                       final r = _box(c, size).shift(_snap);
+                      final angle = c.valueAt('rotation', _at(c)) + _turn;
                       return Stack(clipBehavior: Clip.none, children: [
                         Positioned.fromRect(
                           rect: r,
@@ -173,16 +332,31 @@ class _PreviewViewState extends State<PreviewView> {
                             ),
                           ),
                         ),
+                        if (!c.onMain)
+                          _knob(r.center + _turned(r.topLeft - r.center, angle), size, 'Delete layer', Icons.close_rounded,
+                              onTap: () => _c.edit('deleteClip', {'clipId': c.id})),
+                        _knob(r.center + _turned(r.bottomRight - r.center, angle), size, 'Resize and rotate', Icons.sync_rounded,
+                            onStart: (d) => _grab(c, d.globalPosition, r, context.findRenderObject()! as RenderBox),
+                            onMove: (d) => _pull(c, d.globalPosition, size),
+                            onEnd: () => _end(c, size)),
                       ]);
                     },
                   ),
-                if (_c.playerError != null)
-                  ColoredBox(
-                    color: Colors.black87,
-                    child: Center(
-                      child: Padding(
-                        padding: const EdgeInsets.all(16),
-                        child: Text(_c.playerError!, textAlign: TextAlign.center),
+                // A problem is told in one line; the picture itself always stays visible.
+                if (_c.playerError != null || _c.missing.isNotEmpty)
+                  Align(
+                    alignment: Alignment.bottomCenter,
+                    child: IgnorePointer(
+                      child: Container(
+                        width: double.infinity,
+                        color: Colors.black54,
+                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                        child: Text(
+                            _c.playerError ?? 'This phone cannot draw: ${_c.missing.join(', ')}. Shown without it.',
+                            maxLines: 3,
+                            overflow: TextOverflow.ellipsis,
+                            textAlign: TextAlign.center,
+                            style: const TextStyle(fontSize: 11.5)),
                       ),
                     ),
                   ),
@@ -203,4 +377,23 @@ class _PreviewViewState extends State<PreviewView> {
     }
     return null;
   }
+}
+
+/// Frame with thirds, shown while cropping.
+class _Thirds extends CustomPainter {
+  @override
+  void paint(Canvas canvas, Size s) {
+    final thin = Paint()..color = Colors.white60;
+    for (final k in const [1 / 3, 2 / 3]) {
+      canvas.drawLine(Offset(s.width * k, 0), Offset(s.width * k, s.height), thin);
+      canvas.drawLine(Offset(0, s.height * k), Offset(s.width, s.height * k), thin);
+    }
+    canvas.drawRect(Offset.zero & s, Paint()
+      ..color = Colors.white
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 2);
+  }
+
+  @override
+  bool shouldRepaint(_Thirds o) => false;
 }

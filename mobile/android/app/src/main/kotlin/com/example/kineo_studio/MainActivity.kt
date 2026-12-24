@@ -11,6 +11,8 @@ class MainActivity : FlutterActivity() {
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        // The automatic test uses this to check that a refused effect never hides the video.
+        intent?.getStringExtra("refuseShaders")?.let { Program.refuse = it.split(',').toSet() }
         val messenger = flutterEngine.dartExecutor.binaryMessenger
         library = MediaLibrary(this, messenger)
         preview = PreviewPlayer(this, messenger, flutterEngine.renderer)

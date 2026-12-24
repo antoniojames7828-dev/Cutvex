@@ -44,4 +44,4 @@ void toast(BuildContext context, String text, {double above = 12}) {
 }
 
 /// Height of the editor's controls, timeline and toolbar; messages appear above them.
-const kEditorPanel = 350.0;
+const kEditorPanel = 370.0;

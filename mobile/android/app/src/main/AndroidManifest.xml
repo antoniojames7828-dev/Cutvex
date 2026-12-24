@@ -2,7 +2,12 @@
     <uses-permission android:name="android.permission.INTERNET"/>
     <!-- Asked for only when the voiceover recorder is used. -->
     <uses-permission android:name="android.permission.RECORD_AUDIO"/>
-    <!-- Saving exports on Android 10 and older. Import uses the system picker and needs no permission. -->
+    <!-- Cutvex's own gallery with all videos and photos. Without it, Android's picker is used. -->
+    <uses-permission android:name="android.permission.READ_MEDIA_VIDEO"/>
+    <uses-permission android:name="android.permission.READ_MEDIA_IMAGES"/>
+    <uses-permission android:name="android.permission.READ_MEDIA_VISUAL_USER_SELECTED"/>
+    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32"/>
+    <!-- Saving exports on Android 10 and older. -->
     <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="29"/>
     <application
         android:label="Cutvex Editor"

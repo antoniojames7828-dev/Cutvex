@@ -36,6 +36,14 @@ class MediaLibrary(private val activity: Activity, messenger: BinaryMessenger) {
         channel.setMethodCallHandler { call, result ->
             when (call.method) {
                 "pick" -> pick(result)
+                "galleryAccess" -> access(call.argument<Boolean>("ask") == true, result)
+                "gallery" -> background(result) { gallery(call) }
+                "galleryThumb" -> looks.execute {
+                    val b = try { galleryThumb(call) } catch (e: Exception) { null }
+                    main.post { result.success(b) }
+                }
+                "appSettings" -> { activity.startActivity(Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", activity.packageName, null))); result.success(null) }
+                "transitionPreviews" -> background(result) { transitionPreviews(call) }
                 "probe" -> background(result) { probe(Uri.parse(call.argument<String>("uri")!!)) }
                 "thumbnails" -> background(result) { thumbnails(call) }
                 "peaks" -> background(result) { listen(call) { Listen.peaks(it, call.argument<Int>("perSecond")!!) } }
@@ -63,7 +71,7 @@ class MediaLibrary(private val activity: Activity, messenger: BinaryMessenger) {
 
     fun dispose() {
         channel.setMethodCallHandler(null)
-        workers.shutdown()
+        workers.shutdown(); looks.shutdown()
     }
 
     private fun background(result: MethodChannel.Result, work: () -> Any?) {
@@ -107,6 +115,98 @@ class MediaLibrary(private val activity: Activity, messenger: BinaryMessenger) {
         }
         pending = null
         result.error("NO_PICKER", "this phone has no gallery picker", null)
+    }
+
+    // ---- Cutvex's own gallery: every video and photo on the phone, newest first ----
+
+    private val looks = Executors.newFixedThreadPool(3)
+
+    private fun allowed(p: String) = activity.checkSelfPermission(p) == android.content.pm.PackageManager.PERMISSION_GRANTED
+
+    private fun accessNow(): String = when {
+        Build.VERSION.SDK_INT >= 33 && allowed(android.Manifest.permission.READ_MEDIA_VIDEO) && allowed(android.Manifest.permission.READ_MEDIA_IMAGES) -> "full"
+        Build.VERSION.SDK_INT < 33 && allowed(android.Manifest.permission.READ_EXTERNAL_STORAGE) -> "full"
+        // Access to single files ends when the user changes the choice, so projects could lose their clips.
+        Build.VERSION.SDK_INT >= 34 && allowed("android.permission.READ_MEDIA_VISUAL_USER_SELECTED") -> "partial"
+        else -> "none"
+    }
+
+    private fun access(ask: Boolean, result: MethodChannel.Result) {
+        val now = accessNow()
+        if (now == "full" || !ask) { result.success(now); return }
+        asking?.invoke()
+        asking = { result.success(accessNow()) }
+        activity.requestPermissions(when {
+            Build.VERSION.SDK_INT >= 34 -> arrayOf(android.Manifest.permission.READ_MEDIA_VIDEO, android.Manifest.permission.READ_MEDIA_IMAGES, "android.permission.READ_MEDIA_VISUAL_USER_SELECTED")
+            Build.VERSION.SDK_INT >= 33 -> arrayOf(android.Manifest.permission.READ_MEDIA_VIDEO, android.Manifest.permission.READ_MEDIA_IMAGES)
+            Build.VERSION.SDK_INT >= 29 -> arrayOf(android.Manifest.permission.READ_EXTERNAL_STORAGE)
+            else -> arrayOf(android.Manifest.permission.READ_EXTERNAL_STORAGE, android.Manifest.permission.WRITE_EXTERNAL_STORAGE)
+        }, REQUEST)
+    }
+
+    private fun gallery(call: MethodCall): List<Map<String, Any>> {
+        val video = call.argument<String>("kind") == "video"
+        val table = if (video) MediaStore.Video.Media.EXTERNAL_CONTENT_URI else MediaStore.Images.Media.EXTERNAL_CONTENT_URI
+        val columns = arrayOf(MediaStore.MediaColumns._ID, MediaStore.MediaColumns.DISPLAY_NAME) + if (video) arrayOf(MediaStore.Video.VideoColumns.DURATION) else emptyArray<String>()
+        val from = call.argument<Int>("offset")!!; val limit = call.argument<Int>("limit")!!
+        val out = ArrayList<Map<String, Any>>()
+        activity.contentResolver.query(table, columns, null, null, "${MediaStore.MediaColumns.DATE_ADDED} DESC, ${MediaStore.MediaColumns._ID} DESC")?.use { c ->
+            if (!c.moveToPosition(from)) return out
+            do {
+                out.add(mapOf("uri" to android.content.ContentUris.withAppendedId(table, c.getLong(0)).toString(),
+                    "name" to (c.getString(1) ?: ""), "durationMs" to if (video) c.getLong(2) else 0L))
+            } while (out.size < limit && c.moveToNext())
+        }
+        return out
+    }
+
+    private fun galleryThumb(call: MethodCall): ByteArray? {
+        val uri = Uri.parse(call.argument<String>("uri")!!); val side = call.argument<Int>("side")!!
+        val b = if (Build.VERSION.SDK_INT >= 29) activity.contentResolver.loadThumbnail(uri, android.util.Size(side, side), null) else {
+            val id = android.content.ContentUris.parseId(uri)
+            @Suppress("DEPRECATION")
+            if ("/video/" in uri.toString()) MediaStore.Video.Thumbnails.getThumbnail(activity.contentResolver, id, MediaStore.Video.Thumbnails.MINI_KIND, null)
+            else image(uri, side)
+        } ?: return null
+        return java.io.ByteArrayOutputStream().also { b.compress(Bitmap.CompressFormat.JPEG, 82, it) }.toByteArray()
+    }
+
+    // ---- moving pictures of every transition, made from the two clips themselves ----
+
+    /** One wide picture for every style: [frames] steps from the first clip to the second, side by side. */
+    private fun transitionPreviews(call: MethodCall): Boolean {
+        val types = call.argument<List<String>>("types")!!; val paths = call.argument<List<String>>("paths")!!
+        val n = call.argument<Int>("frames")!!; val side = call.argument<Int>("side")!!
+        fun square(path: String): Tex {
+            val b = BitmapFactory.decodeFile(path) ?: throw IllegalArgumentException("no picture")
+            val s = minOf(b.width, b.height)
+            return Tex.of(Bitmap.createScaledBitmap(Bitmap.createBitmap(b, (b.width - s) / 2, (b.height - s) / 2, s, s), side, side, true))
+        }
+        val egl = Egl()
+        try {
+            val program = Program(activity, "transition.frag")
+            check(!program.broken) { "transition styles do not work on this phone" }
+            val a = square(call.argument<String>("a")!!); val b = square(call.argument<String>("b")!!); val strip = Tex(side * n, side)
+            val px = java.nio.ByteBuffer.allocateDirect(side * n * side * 4)
+            for ((k, type) in types.withIndex()) {
+                strip.target()
+                android.opengl.GLES30.glDisable(android.opengl.GLES30.GL_BLEND)
+                for (f in 0 until n) {
+                    val m = FloatArray(16)
+                    android.opengl.Matrix.setIdentityM(m, 0)
+                    m[0] = 2f / n; m[5] = 2f; m[12] = -1f + (2f * f + 1f) / n
+                    program.use().bind("a", 0, a.id).bind("b", 1, b.id).set("p", f / (n - 1f)).set("aspect", 1f)
+                        .set("type", Compositor.TRANSITIONS.indexOf(type).coerceAtLeast(0)).draw(m)
+                }
+                px.position(0)
+                android.opengl.GLES30.glPixelStorei(android.opengl.GLES30.GL_PACK_ALIGNMENT, 1)
+                android.opengl.GLES30.glReadPixels(0, 0, side * n, side, android.opengl.GLES30.GL_RGBA, android.opengl.GLES30.GL_UNSIGNED_BYTE, px)
+                val image = Bitmap.createBitmap(side * n, side, Bitmap.Config.ARGB_8888).also { it.copyPixelsFromBuffer(px) }
+                write(Bitmap.createBitmap(image, 0, 0, side * n, side, Matrix().apply { postScale(1f, -1f) }, false), paths[k])
+            }
+            a.release(); b.release(); strip.release()
+        } finally { egl.release() }
+        return true
     }
 
     private fun long(call: MethodCall, name: String) = call.argument<Number>(name)!!.toLong()

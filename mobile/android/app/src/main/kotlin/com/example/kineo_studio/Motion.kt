@@ -14,7 +14,7 @@ class Motion(context: Context, private val pool: TexPool) {
     /** The result belongs to this class and stays valid until the same clip is drawn at another moment. */
     fun apply(key: String, us: Long, p: Between, smooth: Boolean, blur: Float): Tex {
         val between = smooth && p.a !== p.b && p.f > .02f
-        if (p.a === p.b || !between && blur <= 0f) return p.a
+        if (program.broken || p.a === p.b || !between && blur <= 0f) return p.a
         val stamp = "$us $smooth $blur"
         done[key]?.let { (s, t) -> if (s == stamp && t.width == p.a.width && t.height == p.a.height) return t }
         var picture = p.a

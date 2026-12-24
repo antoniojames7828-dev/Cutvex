@@ -444,7 +444,12 @@ class _AgentSheetState extends State<AgentSheet> {
                   _tool('Write a voiceover text', 'script', Icons.notes_rounded, _script),
                 ]),
                 ListView(padding: const EdgeInsets.fromLTRB(16, 10, 16, 16), children: [
-                  Text('Tools with an AI service run through your own server, so your keys never leave it. The setup is described in PROGRESS.md.',
+                  Text(
+                      'The AI tools need a small server of your own, which keeps your keys safe. Set it up once:\n'
+                      '1. Put the "backend" folder of Cutvex on a server with an https address.\n'
+                      '2. Give it a password of your choice as APP_TOKEN.\n'
+                      '3. Add OPENAI_API_KEY for the agent, captions and scripts. Add FAL_KEY for pictures, videos and stickers.\n'
+                      '4. Enter the address and the password here. Never type an API key into the app.',
                       style: TextStyle(color: Look.black.dim)),
                   const SizedBox(height: 10),
                   TextField(

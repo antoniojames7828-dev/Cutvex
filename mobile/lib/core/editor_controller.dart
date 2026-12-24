@@ -39,6 +39,9 @@ class EditorController extends ChangeNotifier {
   bool playing = false, importing = false;
   String? playerError;
 
+  /// Effects this phone cannot draw. The video is shown without them.
+  List<String> missing = const [];
+
   late final Ticker _ticker;
   late final StreamSubscription<dynamic> _events;
   int _basePos = 0;
@@ -233,7 +236,7 @@ class EditorController extends ChangeNotifier {
   }
 
   String? addKeyframe(Clip c, {Map<String, double> values = const {}, String ease = 'easeInOut'}) {
-    final at = (playhead.value - c.startUs).clamp(0, c.durationUs).toInt();
+    final at = keyframeHere(c) ?? (playhead.value - c.startUs).clamp(0, c.durationUs).toInt();
     return edit('batch', {
       'commands': [
         for (final name in const ['x', 'y', 'scale', 'rotation', 'opacity'])
@@ -246,6 +249,55 @@ class EditorController extends ChangeNotifier {
           }
       ]
     });
+  }
+
+  /// Time of the keyframe under the playhead, counted from the clip's start, or null.
+  int? keyframeHere(Clip c) {
+    final at = playhead.value - c.startUs;
+    for (final t in c.keyframeTimes) {
+      if ((t - at).abs() <= frameUs ~/ 2) return t;
+    }
+    return null;
+  }
+
+  /// The keyframe button: adds one at the playhead, or removes the one that is there.
+  String? toggleKeyframe(Clip c) {
+    final here = keyframeHere(c);
+    return here == null ? addKeyframe(c) : edit('removeKeyframe', {'clipId': c.id, 'clipTimeSec': here / 1e6});
+  }
+
+  /// Cuts edges off a clip while the rest of its picture stays where it is on the canvas.
+  /// [dx] and [dy] move the middle; [grow] is the new size divided by the old one.
+  String? crop(Clip c, List<double> edges, double dx, double dy, double grow) {
+    final at = (playhead.value - c.startUs).clamp(0, c.durationUs).toInt();
+    return edit('batch', {
+      'commands': [
+        {
+          'command': 'setLook',
+          'params': {'clipId': c.id, 'look': {'crop': edges.every((v) => v < .002) ? null : edges}}
+        },
+        for (final (name, by) in [('x', dx), ('y', dy), ('scale', grow)])
+          if (c.keyframes(name).isEmpty)
+            {
+              'command': 'setClipProperties',
+              'params': {'clipId': c.id, name: name == 'scale' ? c.valueAt(name, at) * by : c.valueAt(name, at) + by}
+            }
+          else
+            for (final k in c.keyframes(name).cast<Map<dynamic, dynamic>>())
+              {
+                'command': 'setKeyframe',
+                'params': {
+                  'clipId': c.id, 'property': name, 'clipTimeSec': (k['tUs'] as int) / 1e6, 'ease': k['ease'],
+                  'value': name == 'scale' ? (k['v'] as num) * by : (k['v'] as num) + by,
+                }
+              },
+      ]
+    });
+  }
+
+  String? toggleMute(Clip c) {
+    if (!c.hasAudio) return 'This clip has no sound';
+    return edit('setClipProperties', {'clipId': c.id, 'muted': !c.muted});
   }
 
   String? clearAnimation(Clip c) {
@@ -561,8 +613,11 @@ class EditorController extends ChangeNotifier {
     if (_closed) return;
     final e = raw as Map<dynamic, dynamic>;
     final wasPlaying = playing;
+    final lost = ((e['missing'] as List?) ?? const []).cast<String>();
+    final news = lost.length != missing.length;
+    missing = lost;
     playing = e['playing'] as bool;
-    if (e['error'] != null) playerError = 'A clip cannot be shown: ${e['error']}';
+    if (e['error'] != null) playerError = 'A clip cannot be read: ${e['error']}';
     if (playing) {
       _basePos = e['posUs'] as int;
       _sinceBase
@@ -574,7 +629,7 @@ class EditorController extends ChangeNotifier {
       if (e['ended'] == true) playhead.value = project.durationUs;
       if (wasPlaying) savePlayhead();
     }
-    if (wasPlaying != playing || e['error'] != null) notifyListeners();
+    if (wasPlaying != playing || e['error'] != null || news) notifyListeners();
   }
 
   void _onTick(Duration _) {

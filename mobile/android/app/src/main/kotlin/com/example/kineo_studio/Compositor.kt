@@ -28,6 +28,7 @@ class Compositor(private val context: Context) {
 
     /** Live values while a finger moves a layer: clip id to x, y, scale and rotation changes. */
     @Volatile var nudge: JSONObject? = null
+    /** A clip cannot be read at all. */
     var onProblem: (String) -> Unit = {}
 
     /** Draws into the current window (or [into]) at [w] x [h]. */
@@ -121,7 +122,7 @@ class Compositor(private val context: Context) {
         for ((from, to, dx, dy) in listOf(Pass(small, other, 1f, 0f), Pass(other, small, 0f, 1f))) {
             to.target()
             blur.use().bind("image", 0, from.id).set("radius", minOf(small.width, small.height) * .16f)
-                .set("step", dx / small.width, dy / small.height).draw()
+                .set("along", dx / small.width, dy / small.height).draw()
         }
         target.target()
         plain(small.id, .75f).draw()
@@ -169,13 +170,28 @@ class Compositor(private val context: Context) {
         return w
     }
 
-    private fun place(l: JSONObject, canvas: Tex, used: MutableSet<String>) {
+    /** While the user crops with a finger, the layer is drawn with the crop chosen so far. */
+    private fun cropped(l: JSONObject): JSONObject {
+        val n = nudge ?: return l
+        if (!n.has("crop") || n.optString("id") != l.getString("clipId")) return l
+        val c = JSONObject(l.toString())
+        c.put("look", (c.optJSONObject("look") ?: JSONObject()).put("crop", n.getJSONArray("crop")))
+        return c.put("w", n.getDouble("w")).put("h", n.getDouble("h"))
+    }
+
+    private fun place(given: JSONObject, canvas: Tex, used: MutableSet<String>) {
+        val l = cropped(given)
         if (l.getString("type") == "adjust") { adjust(l, canvas); return }
         val style = l.optJSONObject("style") ?: EMPTY
         val pose = Drawn.pose(style, l.optLong("localUs"), l.optLong("durationUs", 1))
         val raw = drawn(l, style, pose, canvas) ?: picture(l, maxOf(canvas.width, canvas.height), used) ?: return
-        val seen = if (smart.needed(l) && l.getString("type") != "text") smart.apply(raw, l) else raw
-        val t = if (looks.needed(l)) looks.apply(seen, l, l.optLong("localUs")) else seen
+        // An effect that fails is left out; the picture itself always stays visible.
+        fun safely(name: String, before: Tex, effect: () -> Tex): Tex = try { effect() } catch (e: Exception) {
+            if (Program.missing.add(name)) Log.e("Cutvex", "effect $name", e)
+            before
+        }
+        val seen = if (smart.needed(l) && l.getString("type") != "text") safely("Smart tools", raw) { smart.apply(raw, l) } else raw
+        val t = if (looks.needed(l)) safely("Colour, crop and green screen", seen) { looks.apply(seen, l, l.optLong("localUs")) } else seen
         if (t !== seen && seen !== raw) pool.give(seen)
         val text = l.getString("type") == "text"
         val width = if (text) t.width * l.getDouble("scale").toFloat() else (l.getDouble("w") * canvas.width).toFloat()
@@ -275,9 +291,30 @@ class Compositor(private val context: Context) {
     private fun picture(l: JSONObject, maxSide: Int, used: MutableSet<String>): Tex? {
         val key = key(l) ?: return null
         used.add(key)
-        return open(l, key, maxSide)?.let {
-            try { shown(it, key, l) } catch (e: Exception) { fail(key, l, e); null }
+        // A decoder can fail or be taken away by Android: try once more, then read the video in a simpler way.
+        for (attempt in 0..1) {
+            val p = open(l, key, maxSide) ?: break
+            try { shown(p, key, l)?.let { return it } } catch (e: Exception) { Log.e("Cutvex", "reading ${l.getString("source")}", e) }
+            pictures.remove(key)?.release()
+            if (p is SlowPicture) break
         }
+        if (key in broken) return card
+        if (l.getString("type") == "video") try {
+            val p = SlowPicture(context, Uri.parse(l.getString("source")), maxSide)
+            pictures[key] = p
+            p.at(l.getLong("sourceTimeUs"), false)?.let { return it }
+        } catch (e: Exception) { fail(key, l, e); return card }
+        fail(key, l, IllegalStateException("the file cannot be read"))
+        return card
+    }
+
+    /** Stands in for a file that cannot be read at all, so that the preview is never black. */
+    private val card by lazy {
+        val b = android.graphics.Bitmap.createBitmap(640, 640, android.graphics.Bitmap.Config.ARGB_8888)
+        val c = android.graphics.Canvas(b); c.drawColor(Color.rgb(58, 62, 78))
+        val p = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE; textSize = 40f; textAlign = android.graphics.Paint.Align.CENTER }
+        c.drawText("This file cannot be read", 320f, 334f, p)
+        Tex.of(b)
     }
 
     private fun shown(p: Picture, key: String, l: JSONObject): Tex? {
@@ -301,7 +338,7 @@ class Compositor(private val context: Context) {
         return try {
             (if (l.getString("type") == "image") StillPicture(context, uri, maxSide) else VideoPicture(context, uri, video, maxSide))
                 .also { pictures[key] = it }
-        } catch (e: Exception) { fail(key, l, e); null }
+        } catch (e: Exception) { Log.e("Cutvex", "opening ${l.getString("source")}", e); null }
     }
 
     private fun fail(key: String, l: JSONObject, e: Exception) {
@@ -318,7 +355,7 @@ class Compositor(private val context: Context) {
             val l = soon.getJSONObject(i)
             val k = key(l) ?: continue
             used.add(k)
-            if (k !in pictures) { open(l, k, maxSide)?.let { try { it.at(l.getLong("sourceTimeUs"), l.optBoolean("reversed")) } catch (e: Exception) { fail(k, l, e) } }; break }
+            if (k !in pictures) { open(l, k, maxSide)?.let { try { it.at(l.getLong("sourceTimeUs"), l.optBoolean("reversed")) } catch (e: Exception) { pictures.remove(k)?.release() } }; break }
         }
         pictures.keys.filter { it !in used }.forEach { pictures.remove(it)!!.release() }
     }
@@ -330,11 +367,12 @@ class Compositor(private val context: Context) {
 
     private fun color(s: String) = try { Color.parseColor(s) } catch (_: Exception) { Color.BLACK }
 
-    private companion object {
-        val EMPTY = JSONObject()
-        val BLENDS = listOf("normal", "overlay", "screen", "multiply", "lighten", "darken", "softLight")
-        val MASKS = listOf("none", "circle", "rect", "line", "band", "heart", "star", "paint")
+    companion object {
+        private val EMPTY = JSONObject()
+        private val BLENDS = listOf("normal", "overlay", "screen", "multiply", "lighten", "darken", "softLight")
+        private val MASKS = listOf("none", "circle", "rect", "line", "band", "heart", "star", "paint")
         val TRANSITIONS = listOf("dissolve", "fadeBlack", "fadeWhite", "slide", "push", "wipe", "whipPan", "zoom",
-            "spin", "shake", "glitch", "rgbSplit", "lightLeak", "blur")
+            "spin", "shake", "glitch", "rgbSplit", "lightLeak", "blur",
+            "wipeUp", "diagonal", "blinds", "iris", "clock", "doors", "drop", "squeeze", "pixelate", "tiles", "ripple", "swirl", "burn", "flash")
     }
 }

@@ -18,6 +18,13 @@ class MediaInfo {
         hasAudio = m['hasAudio'] as bool;
 }
 
+class GalleryItem {
+  final String uri, name;
+  final int durationMs;
+  final bool video;
+  const GalleryItem(this.uri, this.name, this.durationMs, this.video);
+}
+
 /// Android gallery picker, media information and thumbnails.
 class Media {
   static const _channel = MethodChannel('cutvex/media');
@@ -25,6 +32,27 @@ class Media {
   /// Opens the phone's gallery. Empty when nothing was chosen.
   static Future<List<String>> pick() async =>
       (await _channel.invokeListMethod<String>('pick')) ?? const [];
+
+  /// "full", "partial" (only files the user ticked) or "none". With [ask] Android shows its question.
+  static Future<String> galleryAccess({bool ask = false}) async =>
+      (await _channel.invokeMethod<String>('galleryAccess', {'ask': ask})) ?? 'none';
+
+  static Future<void> appSettings() => _channel.invokeMethod('appSettings');
+
+  /// Newest first. Kind is video or image.
+  static Future<List<GalleryItem>> gallery(String kind, int offset, int limit) async => [
+        for (final m in (await _channel.invokeListMethod<Map<dynamic, dynamic>>(
+                'gallery', {'kind': kind, 'offset': offset, 'limit': limit})) ??
+            const <Map<dynamic, dynamic>>[])
+          GalleryItem(m['uri'] as String, m['name'] as String, m['durationMs'] as int, kind == 'video')
+      ];
+
+  static Future<Uint8List?> galleryThumb(String uri, int side) =>
+      _channel.invokeMethod<Uint8List>('galleryThumb', {'uri': uri, 'side': side});
+
+  /// Draws every style between two pictures: [frames] steps side by side in one file each.
+  static Future<void> transitionPreviews(List<String> types, String a, String b, List<String> paths, int frames, int side) =>
+      _channel.invokeMethod('transitionPreviews', {'types': types, 'a': a, 'b': b, 'paths': paths, 'frames': frames, 'side': side});
 
   static Future<MediaInfo> probe(String uri) async =>
       MediaInfo(uri, (await _channel.invokeMapMethod<dynamic, dynamic>('probe', {'uri': uri}))!);

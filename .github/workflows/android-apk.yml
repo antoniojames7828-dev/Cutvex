@@ -34,6 +34,9 @@ jobs:
         run: flutter pub get
       - name: Analyze
         run: flutter analyze --no-fatal-infos
+      - name: Check every shader strictly
+        working-directory: .
+        run: sudo apt-get update -q && sudo apt-get install -yq glslang-tools >/dev/null && python3 tools/check_shaders.py
       - name: Test the C++ engine
         working-directory: engine
         run: |
