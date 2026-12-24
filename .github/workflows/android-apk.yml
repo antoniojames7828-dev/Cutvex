@@ -67,7 +67,8 @@ jobs:
       - name: Build APK
         # The run number makes every build count as newer than the last one.
         run: |
-          flutter build apk --release --build-number=${{ github.run_number }}
+          build() { flutter build apk --release --build-number=${{ github.run_number }}; }
+          build || (sleep 60 && build)   # a library server is sometimes unreachable for a moment
           cp build/app/outputs/flutter-apk/app-release.apk ../cutvex-${{ github.run_number }}.apk
       - name: Upload APK
         id: upload
