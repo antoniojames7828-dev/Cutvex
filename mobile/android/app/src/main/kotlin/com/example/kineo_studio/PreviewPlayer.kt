@@ -161,12 +161,9 @@ class PreviewPlayer(private val context: Context, messenger: BinaryMessenger, pr
             gl.post { main.post(done) }
         }
 
-<<<<<<< HEAD
         /** Shows the picture again after the app comes back to the front. */
         fun refresh() = run { if (speaker == null) draw() }
 
-        fun nudge(json: String?) = run { compositor?.nudge = json?.let { JSONObject(it) }; if (speaker == null) draw() }
-=======
         private val moved = java.util.concurrent.atomic.AtomicBoolean(false)
         @Volatile private var newest: String? = null
 
@@ -176,7 +173,6 @@ class PreviewPlayer(private val context: Context, messenger: BinaryMessenger, pr
             if (moved.getAndSet(true)) return
             run { moved.set(false); compositor?.nudge = newest?.let { JSONObject(it) }; if (speaker == null) draw() }
         }
->>>>>>> phase-2
 
         fun play(us: Long, range: Pair<Long, Long>?) = run { loop = range; restart(us); gl.post(step) }
 
