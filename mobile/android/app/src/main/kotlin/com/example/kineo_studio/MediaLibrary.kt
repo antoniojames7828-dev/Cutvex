@@ -22,7 +22,7 @@ import java.io.File
 import java.util.concurrent.Executors
 
 /** Gallery picker, media information, thumbnails and device capabilities. */
-class MediaLibrary(private val activity: Activity, messenger: BinaryMessenger) {
+class MediaLibrary(var activity: Activity, messenger: BinaryMessenger) {
     private val channel = MethodChannel(messenger, "cutvex/media")
     private val main = mainThread()
     private val workers = Executors.newFixedThreadPool(2)

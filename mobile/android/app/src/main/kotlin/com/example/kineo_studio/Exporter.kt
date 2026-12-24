@@ -22,7 +22,10 @@ import java.nio.ByteOrder
  * Hardware export: decoders fill GPU textures, the compositor draws every frame, and the encoder
  * reads that picture straight from the GPU. Raw frames never pass through the CPU.
  */
-class Exporter(private val activity: Activity, messenger: BinaryMessenger) {
+class Exporter(activity: Activity, messenger: BinaryMessenger) {
+    /** The screen shown now. An export goes on when Android replaces it. */
+    @Volatile var activity: Activity = activity
+        set(value) { field = value; if (job != null) value.window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) }
     private val channel = MethodChannel(messenger, "cutvex/export")
     private val events = EventChannel(messenger, "cutvex/export/events")
     private val main = mainThread()

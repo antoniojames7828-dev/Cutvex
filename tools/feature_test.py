@@ -136,6 +136,15 @@ for name, second, mode in (("one.mp4", 7, "Screen"), ("two.mp4", 11, "Multiply")
     if len([q for q, _ in nodes() if q.startswith("Keyframe at")]) < 2: failures.append(f"overlay {name}: the second keyframe was not made")
 ruler(); shot("timeline-done")
 
+# Android rebuilds the screen when the phone's colours change: the open project must stay as it is
+kept = [q for q, _ in nodes() if re.match(r"\d\d:|Layer|Clip", q)]
+adb("logcat", "-c")
+adb("shell", """settings put secure theme_customization_overlay_packages '{"android.theme.customization.system_palette":"B00020","android.theme.customization.accent_color":"B00020"}'"""); time.sleep(15)
+print("gap screen rebuilt:", len([l for l in adb("logcat", "-d", check=False).splitlines() if "relaunch" in l and "kineo" in l]), "times")
+settle(16); seen("after-rebuild")
+now = [q for q, _ in nodes() if re.match(r"\d\d:|Layer|Clip", q)]
+if now != kept: failures.append(f"the project changed when Android rebuilt the screen: {kept} -> {now}")
+
 # 6 --- AI agent without a server says what is missing
 tap("^AI Agent$"); time.sleep(3); shot("agent")
 if not [q for q, _ in nodes() if "Connect your server first" in q]: failures.append("the agent does not say what it needs")

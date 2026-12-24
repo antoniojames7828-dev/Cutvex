@@ -1,5 +1,6 @@
 package com.example.kineo_studio
 
+import android.app.Activity
 import android.content.Context
 import android.media.AudioAttributes
 import android.media.AudioFormat
@@ -16,7 +17,11 @@ import io.flutter.view.TextureRegistry
 import org.json.JSONObject
 
 /** Live preview: the compositor draws into a Flutter texture, and the sound card keeps the time. */
-class PreviewPlayer(private val context: Context, messenger: BinaryMessenger, private val textures: TextureRegistry) {
+class PreviewPlayer(activity: Activity, messenger: BinaryMessenger, private val textures: TextureRegistry) {
+    private val context: Context = activity.applicationContext
+    /** The screen shown now; Android may replace it while a project is open. */
+    var activity: Activity = activity
+        set(value) { field = value; if (stage != null) main.post { keepBackGesture(false) } }
     private val channel = MethodChannel(messenger, "cutvex/player")
     private val events = EventChannel(messenger, "cutvex/player/events")
     private val main = mainThread()
@@ -57,7 +62,7 @@ class PreviewPlayer(private val context: Context, messenger: BinaryMessenger, pr
 
     /** Dragging a clip near the edge of the timeline must not count as Android's "back" swipe. */
     private fun keepBackGesture(keep: Boolean) {
-        val view = (context as? android.app.Activity)?.window?.decorView ?: return
+        val view = activity.window?.decorView ?: return
         if (android.os.Build.VERSION.SDK_INT < 29) return
         val d = view.resources.displayMetrics.density
         // Android allows at most 200 dp: the height of the timeline, above the toolbar.
