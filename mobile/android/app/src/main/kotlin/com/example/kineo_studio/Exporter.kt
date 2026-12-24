@@ -25,7 +25,7 @@ import java.nio.ByteOrder
 class Exporter(private val activity: Activity, messenger: BinaryMessenger) {
     private val channel = MethodChannel(messenger, "cutvex/export")
     private val events = EventChannel(messenger, "cutvex/export/events")
-    private val main = Handler(Looper.getMainLooper())
+    private val main = mainThread()
     private var sink: EventChannel.EventSink? = null
     private var job: Job? = null
 

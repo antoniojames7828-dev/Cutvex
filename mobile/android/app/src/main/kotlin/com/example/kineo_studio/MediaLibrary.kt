@@ -24,7 +24,7 @@ import java.util.concurrent.Executors
 /** Gallery picker, media information, thumbnails and device capabilities. */
 class MediaLibrary(private val activity: Activity, messenger: BinaryMessenger) {
     private val channel = MethodChannel(messenger, "cutvex/media")
-    private val main = Handler(Looper.getMainLooper())
+    private val main = mainThread()
     private val workers = Executors.newFixedThreadPool(2)
     private var pending: MethodChannel.Result? = null
     private var saving: Pair<File, MethodChannel.Result>? = null

@@ -31,7 +31,7 @@ def diagnose():
         adb("shell", f"kill -3 {pid}", check=False); time.sleep(6)
         t = adb("shell", "cat $(ls -t /data/anr/* | head -1)", check=False)
         for part in re.split(r"\n\n", t):
-            if re.match(r'\s*"(main|cutvex|1\.ui|1\.raster)', part): print(part[:2500], "\n")
+            if re.search(r'^"(main|cutvex|\d+\.ui|\d+\.raster)', part, re.M): print(part[-3500:], "\n")
 
 
 shots = 0
