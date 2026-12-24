@@ -66,6 +66,10 @@ class EditorController extends ChangeNotifier {
 
   int get frameUs => (1000000 / project.fps).round();
 
+  /// The start of the frame at this moment. The engine rounds to whole frames; rounding down here first
+  /// keeps a new layer from ending after the video.
+  int _wholeFrame(int us) => ((us * project.fps + 500) ~/ 1000000 * 1000000 / project.fps).round();
+
   void _read() {
     project = Project.fromJson(engine.run('getProject'));
     if (selected == null) selectedId = null;
@@ -165,7 +169,7 @@ class EditorController extends ChangeNotifier {
     for (final p in good) {
       final total = project.durationUs;
       var length = p['type'] == 'video' ? ((p['sourceDurationSec'] as double) * 1e6).round() : 3000000;
-      final from = math.max<int>(0, math.min<int>(playhead.value, total - math.min<int>(length, 1000000)));
+      final from = _wholeFrame(math.max<int>(0, math.min<int>(playhead.value, total - math.min<int>(length, 1000000))));
       length = math.min<int>(length, math.max<int>(500000, total - from));
       final error = edit('batch', {
         'commands': [
@@ -199,7 +203,7 @@ class EditorController extends ChangeNotifier {
   /// Adds something that floats above the video at the playhead and selects it.
   String? _float(Map<String, Object?> clip, String kind, {Map<String, Object?> props = const {}, double seconds = 3}) {
     final total = project.durationUs;
-    final from = math.max<int>(0, math.min<int>(playhead.value, total - 1000000));
+    final from = _wholeFrame(math.max<int>(0, math.min<int>(playhead.value, total - 1000000)));
     // Never longer than the video, which would add black at the end.
     final length = math.min<int>((seconds * 1e6).round(), math.max<int>(500000, total - from));
     final error = edit('batch', {

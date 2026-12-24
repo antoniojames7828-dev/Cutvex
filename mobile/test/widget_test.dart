@@ -278,6 +278,7 @@ void main() {
     final o = saved().layers[1].clips.single;
     expect(o.prop('scale'), .5);
     expect(o.aspect, closeTo(1080 / 1920, .001)); // its own shape
+    expect(saved().all.every((c) => c.endUs <= saved().clips.last.endUs), isTrue); // never longer than the video
     expect(saved().durationUs, 7000000);
 
     await t.timedDrag(find.byType(Texture), const Offset(40, 0), const Duration(milliseconds: 400));
@@ -564,6 +565,8 @@ void main() {
     await tool(t, 'Overlay');
     await choose(t);
     Clip o() => saved().layers[1].clips.single;
+    expect(o().endUs, lessThanOrEqualTo(saved().clips.last.endUs));
+    expect(saved().durationUs, saved().clips.last.endUs);
     final screen = t.getRect(find.byType(Texture));
     final knob = find.bySemanticsLabel('Resize and rotate');
     // Twice as far from the middle, in the same direction: twice the size.
