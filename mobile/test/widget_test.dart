@@ -242,7 +242,9 @@ void main() {
     await t.tap(find.text('Mix'));
     await settle(t);
     expect(saved().clips[1].transition, 'dissolve');
-    await t.tap(find.text('Glitch').first);
+    await t.ensureVisible(find.widgetWithText(Tab, 'Glitch'));
+    await settle(t);
+    await t.tap(find.widgetWithText(Tab, 'Glitch'));
     await settle(t);
     await t.tap(find.text('RGB split'));
     await settle(t);
@@ -529,6 +531,8 @@ void main() {
   testWidgets('mute, seam buttons, AI button and full screen', (t) async {
     gallery = ['content://a.mp4', 'content://b.mp4', 'content://c.mp4'];
     await start(t);
+    await t.timedDragFrom(const Offset(80, 760), const Offset(180, 0), const Duration(seconds: 2));
+    await settle(t);
     expect(find.bySemanticsLabel('Seam 2'), findsOneWidget);
     await t.tap(find.bySemanticsLabel('Mute clip'));
     await settle(t);

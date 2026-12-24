@@ -186,6 +186,8 @@ class EditorController extends ChangeNotifier {
         failed.add(error);
       } else {
         select(((result['results'] as List).first as Map)['clipId'] as String);
+        // Start times snap to whole frames, which can be just past the playhead.
+        if (selected != null && playhead.value < selected!.startUs) seek(selected!.startUs);
       }
     }
     return failed;
