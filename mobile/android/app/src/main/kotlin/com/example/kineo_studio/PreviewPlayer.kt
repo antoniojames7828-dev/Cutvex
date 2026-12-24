@@ -142,7 +142,15 @@ class PreviewPlayer(private val context: Context, messenger: BinaryMessenger, pr
             gl.post { main.post(done) }
         }
 
-        fun nudge(json: String?) = run { compositor?.nudge = json?.let { JSONObject(it) }; if (speaker == null) draw() }
+        private val moved = java.util.concurrent.atomic.AtomicBoolean(false)
+        @Volatile private var newest: String? = null
+
+        /** A finger reports far more positions than can be drawn: only the newest one counts. */
+        fun nudge(json: String?) {
+            newest = json
+            if (moved.getAndSet(true)) return
+            run { moved.set(false); compositor?.nudge = newest?.let { JSONObject(it) }; if (speaker == null) draw() }
+        }
 
         fun play(us: Long, range: Pair<Long, Long>?) = run { loop = range; restart(us); gl.post(step) }
 
