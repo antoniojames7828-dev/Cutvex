@@ -6,7 +6,7 @@ uniform vec2 texel;
 uniform float cutout, soften;        // background removal and its edge
 uniform vec4 faces[6];               // centre x, y (up), half width, half height
 uniform int faceCount, privacy;      // privacy: 0 off, 1 mosaic, 2 blur
-uniform float smoothSkin, brighten, denoise;
+uniform float smoothSkin, brighten, denoise, gain;
 uniform vec4 light;                  // x, y (up), strength, size
 uniform vec3 lightColor;
 in vec2 uv;
@@ -54,6 +54,7 @@ void main() {
       c.rgb += c.rgb * (1.0 - c.rgb) * brighten * 0.6 * skin;
     }
   }
+  c.rgb *= gain;                       // evens out flicker
   if (light.z != 0.0) {
     vec2 d = (uv - light.xy) * vec2(texel.y / texel.x, 1.0) / max(light.w, 0.05);
     float glow = exp(-dot(d, d) * 1.4);

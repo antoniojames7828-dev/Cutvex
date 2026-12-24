@@ -48,6 +48,10 @@ class Media {
   static Future<List<double>> steady(p.Clip c) async =>
       (await _channel.invokeListMethod<double>('steady', {'uri': c.source, 'fromUs': c.inUs, 'toUs': c.outUs}))!;
 
+  /// Time and brightness of every frame.
+  static Future<List<double>> brightness(p.Clip c) async =>
+      (await _channel.invokeListMethod<double>('brightness', {'uri': c.source, 'fromUs': c.inUs, 'toUs': c.outUs}))!;
+
   /// Average red, green, blue, contrast and colourfulness.
   static Future<List<double>> colors(p.Clip c) async => (await _channel.invokeListMethod<double>('colors', {
         'uri': c.source, 'image': c.isImage,

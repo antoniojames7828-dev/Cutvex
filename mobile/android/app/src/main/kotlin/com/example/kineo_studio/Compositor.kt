@@ -20,6 +20,7 @@ class Compositor(private val context: Context) {
     private val pool = TexPool()
     private val looks = Looks(context, pool)
     private val smart = Smart(context, pool, layer)
+    private val motion by lazy { Motion(context, pool) }
     private val pictures = HashMap<String, Picture>()
     private val broken = HashSet<String>()
     private var tidied = Long.MIN_VALUE / 2
@@ -271,8 +272,16 @@ class Compositor(private val context: Context) {
         val key = key(l) ?: return null
         used.add(key)
         return open(l, key, maxSide)?.let {
-            try { it.at(l.getLong("sourceTimeUs"), l.optBoolean("reversed")) } catch (e: Exception) { fail(key, l, e); null }
+            try { shown(it, key, l) } catch (e: Exception) { fail(key, l, e); null }
         }
+    }
+
+    private fun shown(p: Picture, key: String, l: JSONObject): Tex? {
+        val us = l.getLong("sourceTimeUs"); val back = l.optBoolean("reversed")
+        val look = l.optJSONObject("look")
+        val smooth = look?.optBoolean("smoothSlow") ?: false; val blur = (look?.optDouble("motionBlur", 0.0) ?: 0.0).toFloat()
+        if (p !is VideoPicture || !smooth && blur <= 0f) return p.at(us, back)
+        return p.between(us, back)?.let { motion.apply(key, us, it, smooth, blur * 1.5f) }
     }
 
     private fun key(l: JSONObject): String? = when (l.getString("type")) {
@@ -312,7 +321,7 @@ class Compositor(private val context: Context) {
 
     fun release() {
         pictures.values.forEach { it.release() }
-        pictures.clear(); drawn.values.forEach { it.release() }; drawn.clear(); looks.release(); smart.release(); pool.release(); background?.second?.release(); background = null
+        pictures.clear(); drawn.values.forEach { it.release() }; drawn.clear(); looks.release(); smart.release(); motion.release(); pool.release(); background?.second?.release(); background = null
     }
 
     private fun color(s: String) = try { Color.parseColor(s) } catch (_: Exception) { Color.BLACK }

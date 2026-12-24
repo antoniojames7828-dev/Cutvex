@@ -59,6 +59,7 @@ class Smart(context: Context, private val pool: TexPool, private val copy: Progr
             .set("faceCount", boxes.size)
             .set("privacy", when (look.optString("privacy")) { "mosaic" -> 1; "blur" -> 2; else -> 0 })
             .set("smoothSkin", (skin?.optDouble("smooth", 0.0) ?: 0.0).toFloat()).set("brighten", (skin?.optDouble("brighten", 0.0) ?: 0.0).toFloat())
+            .set("gain", look.optJSONObject("flicker")?.let { gain(it.getJSONArray("gain"), l.getLong("sourceTimeUs")) } ?: 1f)
             .set("denoise", look.optDouble("denoise", 0.0).toFloat())
             .set("light", (lamp?.optDouble("x", .3) ?: .5).toFloat(), 1 - (lamp?.optDouble("y", .2) ?: .5).toFloat(),
                 (lamp?.optDouble("strength", 0.0) ?: 0.0).toFloat(), (lamp?.optDouble("size", .5) ?: .5).toFloat())
@@ -90,6 +91,14 @@ class Smart(context: Context, private val pool: TexPool, private val copy: Progr
         } catch (e: Exception) { Log.e("Cutvex", "segmentation", e); null }
     }
 
+    /** Flat list of time and strength. */
+    private fun gain(a: JSONArray, us: Long): Float {
+        var lo = 0; var hi = a.length() / 2 - 1
+        if (hi < 0) return 1f
+        while (lo < hi) { val m = (lo + hi + 1) / 2; if (a.getDouble(m * 2) <= us + 1000) lo = m else hi = m - 1 }
+        return a.getDouble(lo * 2 + 1).toFloat()
+    }
+
     /** Boxes between two looks at the video are blended, so they follow smoothly. */
     private fun faces(track: JSONArray?, us: Long): List<FloatArray> {
         if (track == null || track.length() == 0) return emptyList()
@@ -109,7 +118,7 @@ class Smart(context: Context, private val pool: TexPool, private val copy: Progr
     }
 
     fun release() { masks.values.forEach { it.release() }; masks.clear(); segmenter?.close(); segmenter = null }
-    private companion object { val KEYS = listOf("cutout", "privacy", "retouch", "denoise", "light") }
+    private companion object { val KEYS = listOf("cutout", "privacy", "retouch", "denoise", "light", "flicker") }
 }
 
 /** Looks through a video once and reports what it found. Runs on a worker thread. */
@@ -237,6 +246,15 @@ class Analysis(private val context: Context, private val source: String, private
             out.add(times[i].toDouble())
             out.add(((sx / n - xs[i]) / w).toDouble().coerceIn(-.07, .07)); out.add(((sy / n - ys[i]) / h).toDouble().coerceIn(-.07, .07))
         }
+        return out.toDoubleArray()
+    }
+
+    /** How bright every frame is. Flat list of time and brightness, 0 to 255. */
+    fun brightness(from: Long, to: Long): DoubleArray {
+        val out = ArrayList<Double>()
+        val step = (picture as? VideoPicture)?.frameUs ?: 33333L
+        var t = from
+        while (t <= to) { val g = gray(t, 32, 32) ?: break; out.add(t.toDouble()); out.add(g.average()); t += step }
         return out.toDoubleArray()
     }
 
