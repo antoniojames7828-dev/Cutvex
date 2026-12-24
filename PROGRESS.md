@@ -4,8 +4,8 @@ To continue in a new session: read this file, PLAN.md and `engine/README.md`, th
 After changing a status, edit `tools/status.txt` and run `python3 tools/progress.py`.
 
 - **Branches:** one per phase, `phase-1` to `phase-6`; each contains the ones before it. Nothing is merged into `main`.
-- **Next step:** get the phone tests of phases 4, 5 and 6 green, then build what is still marked *Not done*
-- **APKs:** Phase 1 [cutvex-11](https://github.com/antoniojames7828-dev/Cutvex/actions/runs/51427840106/artifacts/17703705837), Phase 2 [cutvex-18](https://github.com/antoniojames7828-dev/Cutvex/actions/runs/51449162190/artifacts/17711991869), Phase 3 [cutvex-41](https://github.com/antoniojames7828-dev/Cutvex/actions/runs/51465752661/artifacts/17717074862), Phases 4 to 6: being tested
+- **Next step:** all six phases are built and pass the automatic phone test. Next: fix what the user finds on a real phone, then what is still marked *Not done* and *Partly done*, then iOS
+- **APKs** (need a GitHub sign-in, kept until March 2027): Phase 1 [cutvex-11](https://github.com/antoniojames7828-dev/Cutvex/actions/runs/51427840106/artifacts/17703705837), Phase 2 [cutvex-68](https://github.com/antoniojames7828-dev/Cutvex/actions/runs/51490484027/artifacts/17728353538), Phase 3 [cutvex-64](https://github.com/antoniojames7828-dev/Cutvex/actions/runs/51483420013/artifacts/17724899528), Phase 4 [cutvex-66](https://github.com/antoniojames7828-dev/Cutvex/actions/runs/51483421033/artifacts/17726940717), Phase 5 [cutvex-63](https://github.com/antoniojames7828-dev/Cutvex/actions/runs/51483419970/artifacts/17726990483), Phase 6 [cutvex-67](https://github.com/antoniojames7828-dev/Cutvex/actions/runs/51487898663/artifacts/17726724744). Phase 6 contains everything
 - **Rules:** never merge into main, no placeholder shown as working, no invented API keys
 
 **What the words mean.** *Done*: works in automated tests or on the emulated phone, or its picture was checked. *Partly done*:
@@ -21,7 +21,7 @@ something is missing, or it has not been checked with real footage. Nothing has 
    |---|---|---|
    | `APP_TOKEN` | A long password you make up; type the same one in the app | - |
    | `OPENAI_API_KEY` | AI Agent, scripts, automatic captions (16, 20, 73) | platform.openai.com |
-   | `FAL_KEY` | AI pictures and videos (13, 14, 15) | fal.ai |
+   | `FAL_KEY` | AI pictures, videos and stickers (13, 14, 15, 80) | fal.ai |
    | `ELEVENLABS_API_KEY` | Voice cloning (22) | elevenlabs.io |
 
    Then open a project, tap AI Agent > Server, and enter the server's https address and the password. Set a spending limit with each service.

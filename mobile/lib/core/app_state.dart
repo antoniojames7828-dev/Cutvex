@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/painting.dart';
 import 'package:flutter/services.dart' show rootBundle;
 import 'package:path_provider/path_provider.dart';
 
@@ -87,6 +88,14 @@ class AppState extends ChangeNotifier {
     final id = DateTime.now().microsecondsSinceEpoch.toString();
     Directory('${_projects.path}/$id').createSync(recursive: true);
     return id;
+  }
+
+  /// A cover was rewritten under the same name: Flutter would go on showing the old one from memory.
+  void coverChanged() {
+    PaintingBinding.instance.imageCache
+      ..clear()
+      ..clearLiveImages();
+    reload();
   }
 
   void reload() {

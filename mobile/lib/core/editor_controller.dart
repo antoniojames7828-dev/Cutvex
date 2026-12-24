@@ -599,7 +599,7 @@ class EditorController extends ChangeNotifier {
     if (key == _coverKey && File(app.coverPath(draftId)).existsSync()) return;
     _coverKey = key;
     unawaited(Media.thumbnails(c.source, [at], [app.coverPath(draftId)], 480)
-        .then((_) => app.reload(), onError: (_) {}));
+        .then((_) => app.coverChanged(), onError: (_) {}));
   }
 
   /// Called when Android sends the app to the background.

@@ -105,7 +105,7 @@ class _CoverScreenState extends State<CoverScreen> {
       await Media.publish(f.path, 'image/jpeg');
       f.copySync(_c.app.coverPath(_c.draftId));
       _c.app.ownCover(_c.draftId).writeAsStringSync('');
-      _c.app.reload();
+      _c.app.coverChanged();
       if (!mounted) return;
       toast(context, 'Cover saved to your gallery');
       Navigator.pop(context);
