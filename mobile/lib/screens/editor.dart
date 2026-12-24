@@ -148,6 +148,8 @@ class _EditorScreenState extends State<EditorScreen>
 
   Future<void> _style() async {
     final id = _c!.selectedId;
+    final t = _c!.selected;
+    if (t != null) _c!.bringIntoView(t);
     if (id != null) await _sheet<void>(() => StyleSheet(controller: _c!, clipId: id));
   }
 
@@ -169,6 +171,7 @@ class _EditorScreenState extends State<EditorScreen>
       return;
     }
     if (_c!.selectedId != t.id) _c!.select(t.id);
+    _c!.bringIntoView(t);
     await _sheet<void>(() => child(t.id));
   }
 
