@@ -233,7 +233,7 @@ tool("Crop"); tap("^Mirror$"); time.sleep(2); picture("crop"); tap("^Done$"); ti
 to_start()
 tool("Smart"); tap("^Remove background"); time.sleep(8); settle(); shot("cutout"); tap("^Done$"); time.sleep(1)
 tap("^Undo$"); time.sleep(3)
-tool("Smart"); tap("^Picture"); time.sleep(1); tap("^Remove flicker"); wait("No flicker was found|^Remove$", 90); time.sleep(4)
+tool("Smart"); tap("^Picture"); time.sleep(1); tap("^Remove flicker"); time.sleep(20); shot("flicker")
 tap("Smooth slow motion"); time.sleep(6); picture("smooth-slow")
 tap("^Done$"); time.sleep(1); tap("^Undo$"); time.sleep(3)
 tool("AI Agent"); shot("agent")
