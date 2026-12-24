@@ -25,12 +25,14 @@ vec2 known(vec2 at) {         // packed values cannot be blended by the graphics
 }
 // How badly the surroundings fit when this place moved by v.
 float misfit(vec2 v) {
+  const vec2 near[9] = vec2[9](vec2(0.0), vec2(-1.0, -0.6), vec2(0.6, -1.0), vec2(1.0, 0.6), vec2(-0.6, 1.0),
+                               vec2(-2.0, 0.7), vec2(-0.7, -2.0), vec2(2.0, -0.7), vec2(0.7, 2.0));
   float s = 0.0;
-  for (int y = -2; y <= 2; y++) for (int x = -2; x <= 2; x++) {
-    vec2 o = uv + vec2(float(x), float(y)) * texel;
-    s += dot(abs(texture(a, o - v * f).rgb - texture(b, o + v * (1.0 - f)).rgb), vec3(1.0)) * (x == 0 && y == 0 ? 2.0 : 1.0);
+  for (int i = 0; i < 9; i++) {
+    vec2 o = uv + near[i] * texel;
+    s += dot(abs(texture(a, o - v * f).rgb - texture(b, o + v * (1.0 - f)).rgb), vec3(1.0)) * (i == 0 ? 2.0 : 1.0);
   }
-  return s / 26.0;
+  return s / 10.0;
 }
 void main() {
   if (mode == 0) {
@@ -50,13 +52,15 @@ void main() {
       ivec2 here = ivec2(uv * vec2(size));
       // Neighbours may know better: at the edge of a moving thing one of them is right.
       for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) {
+        if (x != 0 && y != 0) continue;
         vec2 v = unpack(texelFetch(prior, clamp(here + ivec2(x, y), ivec2(0), size - 1), 0)); float m = misfit(v) + (x == 0 && y == 0 ? 0.0 : 0.001);
         if (m < least) { least = m; best = v; }
       }
     }
-    for (float r = 1.0; r > 0.2; r *= 0.5) {
+    for (float r = 1.0; r > 0.4; r *= 0.5) {
       middle = best;
       for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) {
+        if (x == 0 && y == 0) continue;
         vec2 v = middle + vec2(float(x), float(y)) * texel * r; float m = misfit(v) + 0.0004 * r;
         if (m < least) { least = m; best = v; }
       }

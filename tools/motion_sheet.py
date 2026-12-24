@@ -20,7 +20,7 @@ def run(out,**k):
     vao.render(moderngl.TRIANGLE_STRIP)
 def flow(A,B,f):
     W,H=A.size;L=max(W,H);prev=None
-    for side in (32,64,128,256):
+    for side in SIDES:
         w,h=max(8,W*side//L),max(8,H*side//L)
         sa,sb=tex(w,h),tex(w,h)
         for s,t in((A,sa),(B,sb)): run(t,mode=0,a=s,b=s,prior=s,texel=(1/w,1/h))
@@ -31,6 +31,7 @@ def flow(A,B,f):
 def up(im): return tex(*im.size,im.convert('RGBA').transpose(Image.FLIP_TOP_BOTTOM).tobytes())
 def down(t): return Image.frombytes('RGBA',t.size,t.read()).transpose(Image.FLIP_TOP_BOTTOM).convert('RGB')
 rng=np.random.default_rng(3)
+SIDES=(32,64,128,256)
 W,H=960,540
 def noise(w,h,s):
     im=Image.fromarray(rng.integers(0,255,(h//s,w//s,3),dtype='u1')).resize((w,h),Image.BICUBIC);return im.filter(ImageFilter.GaussianBlur(3))
