@@ -23,10 +23,10 @@ def area():
     return size[0] / 2 - h * 9 / 32, top, h * 9 / 16, h
 
 
-def seen(name):
+def seen(name, box=None):
     """Only the video, as a small grey picture; fails when it is black."""
     shot(name)
-    x, t, w, h = area()
+    x, t, w, h = box or area()
     f = f"{OUT}/{shots_now():02d}-{name}.png"
     raw = sh("ffmpeg", "-v", "error", "-i", f, "-vf", f"crop={int(w*.94)}:{int(h*.94)}:{int(x+w*.03)}:{int(t+h*.03)},scale=27:48:flags=area,format=gray", "-f", "rawvideo", "-", binary=True)
     if max(raw) < 60: failures.append(f"{name}: the video is black")
@@ -65,8 +65,8 @@ print("gap layout:", {k: n.get(k) for k in ("Play", "AI Agent", "Mute clip", "Ad
 # 2 --- every video plays: start to end
 step = size[0] * .5
 for _ in range(7): scroll(step, 500)
-views = {}
-tap("^Play$"); time.sleep(2.5); a = seen("play-one"); time.sleep(4.5); b = seen("play-two"); time.sleep(5); c = seen("play-three")
+box = area()   # worked out before: reading the screen takes longer than a clip lasts
+tap("^Play$"); time.sleep(2); a = seen("play-one", box); time.sleep(4); b = seen("play-two", box); time.sleep(4); c = seen("play-three", box)
 print("gap playing: differences", round(far(a, b)), round(far(b, c)))
 if min(far(a, b), far(b, c)) < 6: failures.append("the preview does not move on")
 wait("^Play$", 90)
@@ -115,6 +115,25 @@ knob = wait("^Resize and rotate$")[0][1]
 adb("shell", f"input swipe {int(x + w*.5)} {int(t + h*.33)} {int(x + w*.5)} {int(t + h*.66)} 900"); time.sleep(4)
 moved = seen("keyframe-2"); there = where()
 if len([q for q, _ in nodes() if q.startswith("Keyframe at")]) < 2: failures.append("the second keyframe was not made")
+
+# ... and two more videos as overlays, on the second and the third video
+for name, second, mode in (("one.mp4", 7, "Screen"), ("two.mp4", 11, "Multiply")):
+    ruler()
+    for _ in range(8):
+        if where() >= second: break
+        scroll(-size[0] * .28)
+    tool("Overlay"); choose(name); time.sleep(10); settle(16); a = seen(f"{name[:3]}-added")
+    drag(wait("^Resize and rotate$")[0][1], size[0] * .05, size[0] * .05); b = seen(f"{name[:3]}-resized")
+    tool("Crop"); drag(wait("^Crop bottom edge$")[0][1], 0, -size[0] * .07); c = seen(f"{name[:3]}-cropped"); tap("^Done$"); time.sleep(2)
+    tool("Blend"); tap(f"^{mode}$"); time.sleep(4); d = seen(f"{name[:3]}-blended")
+    bar = wait("^Opacity 100%$|^100%$")[0][1]; line_y = (bar[1] + bar[3]) // 2
+    adb("shell", f"input swipe {int(size[0]*.87)} {line_y} {int(size[0]*.72)} {line_y} 700"); time.sleep(3)
+    opaque = [q for q, _ in nodes() if re.search(r"\d+%$", q)]; seen(f"{name[:3]}-opacity"); tap("^Done$"); time.sleep(2)
+    print("gap overlay", name, "changes: resize", round(far(a, b), 1), "blend", round(far(c, d), 1), "opacity", opaque[:2])
+    if far(a, b) < .8 or far(c, d) < .8 or any(q.endswith("100%") for q in opaque[:1]): failures.append(f"overlay {name}: an edit has no effect")
+    tap("^Add keyframe$"); time.sleep(8); scroll(-size[0] * .2); x, t, w, h = area()
+    adb("shell", f"input swipe {int(x + w/2)} {int(t + h/2)} {int(x + w/2)} {int(t + h*.75)} 900"); time.sleep(4); seen(f"{name[:3]}-keyframe")
+    if len([q for q, _ in nodes() if q.startswith("Keyframe at")]) < 2: failures.append(f"overlay {name}: the second keyframe was not made")
 ruler(); shot("timeline-done")
 
 # 6 --- AI agent without a server says what is missing
@@ -127,8 +146,9 @@ tap("^Done$"); time.sleep(1)
 # 7 --- blurred background and a filter, then export
 tool("Canvas"); tap("^Blurred video$"); time.sleep(4); tap("^Done$"); time.sleep(1); ruler()
 final = {}
-for k in range(5):
-    scroll(size[0] * .45 if k == 0 else -size[0] * .45); final[k] = (where(), seen(f"final-{k}"))
+for _ in range(8): scroll(step, 500)
+for k in range(7):
+    scroll(-size[0] * (.15 if k == 0 else .3)); final[k] = (where(), seen(f"final-{k}"))
 tap("^Export$"); wait("Frame rate"); time.sleep(1); tap("about .*B")
 done = wait(r"Saved to your gallery|did not finish", 900)
 if "did not" in done[0][0]: diagnose(); raise SystemExit("FAILED: export")
@@ -150,7 +170,7 @@ for k, (s, view) in final.items():
 def loud(a, b):
     r = subprocess.run(["ffmpeg", "-ss", str(a), "-t", str(b - a), "-i", f"{OUT}/export.mp4", "-af", "volumedetect", "-vn", "-f", "null", "-"], capture_output=True, text=True).stderr
     return float(re.search(r"mean_volume: (\S+)", r)[1])
-levels = [loud(1, 4), loud(5.5, 8.5), loud(10.5, 13)]
+levels = [loud(1, 4), loud(5.2, 6.6), loud(10.5, 13)]
 print("gap loudness of the three videos in dB:", levels)
 if levels[1] > -60 or min(levels[0], levels[2]) < -40: failures.append(f"mute is wrong in the export: {levels}")
 # With Mix, a frame in the middle of the seam lies between its neighbours.

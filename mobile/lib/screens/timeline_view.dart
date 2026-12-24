@@ -35,7 +35,7 @@ class _TimelineViewState extends State<TimelineView> with SingleTickerProviderSt
   static const _clipH = 60.0, _clipTop = 34.0, _rowH = 34.0, _rowGap = 7.0, _handleW = 20.0, _tile = 50.0;
 
   double _pps = 60; // pixels per second
-  double _startPps = 60, _dragPos = 0, _down = 0;
+  double _startPps = 60, _dragPos = 0, _down = 0, _seen = 0;
   late final AnimationController _fling;
 
   // A trim in progress: which edge moved and how far, before it is committed.
@@ -175,6 +175,7 @@ class _TimelineViewState extends State<TimelineView> with SingleTickerProviderSt
         final rows = _c.project.layers.length + 2;
         final maxDown = math.max(0.0, _top(rows) - box.maxHeight);
         _down = math.min(_down, maxDown);
+        _seen = box.maxHeight;
         return GestureDetector(
           behavior: HitTestBehavior.opaque,
           onTap: () => _c.select(null),
@@ -624,7 +625,8 @@ class _TimelineViewState extends State<TimelineView> with SingleTickerProviderSt
   }
 
   Widget _row(String name, IconData icon, double top, double origin, double width, VoidCallback onTap) {
-    final left = math.max(8.0, origin);
+    // The AI button stands at the bottom left; the label moves aside.
+    final left = math.max(top + _rowH - _down > _seen - 58 ? 72.0 : 8.0, origin);
     return Positioned(
       left: left,
       top: top,
