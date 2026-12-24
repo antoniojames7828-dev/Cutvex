@@ -12,7 +12,7 @@
 22: (W, "Only the server part is built, with a consent check. Needs ELEVENLABS_API_KEY and an app screen"),
 23: (N, "Needs a paid music service to be chosen"), 24: (N, ""), 25: (N, "Needs a paid avatar service to be chosen"),
 26: (P, "Polish cuts silence, matches colours, adds transitions and music. No captions or effects yet"),
-27: (D, ""), 28: (D, ""), 29: (D, ""), 30: (D, ""), 31: (D, "Dissolve, fade black/white, slide, push, wipe"), 32: (D, ""), 33: (D, ""), 34: (D, ""),
+27: (D, ""), 28: (D, ""), 29: (D, ""), 30: (D, ""), 31: (D, "28 styles in all, with moving previews made from the two clips"), 32: (D, ""), 33: (D, ""), 34: (D, ""),
 35: (D, ""), 36: (D, "Six presets and a curve editor"), 37: (P, "Built on the phone and measured on test pictures; not checked on real footage"), 38: (D, ""), 39: (D, ""), 40: (D, "Zoom and drift, chosen per clip"),
 41: (P, "Built, not checked on real footage. Follows position, not size or rotation"), 42: (P, "Built, not checked on real footage. Corrects shift, not rotation"),
 43: (P, "Built, not checked on real footage. Follows faces only"), 44: (D, ""),
