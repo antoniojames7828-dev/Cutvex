@@ -779,6 +779,7 @@ void main() {
     Clip c() => saved().clips.single;
     expect((c().look['mask'] as Map)['type'], 'circle');
     expect(c().prop('maskX'), closeTo(.2, .06));
+    expect(c().prop('maskSize'), 1);
     expect(c().prop('x'), 0); // the picture itself stays
     await t.tap(find.text('Invert'));
     await settle(t);

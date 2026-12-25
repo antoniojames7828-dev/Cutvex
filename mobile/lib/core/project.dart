@@ -125,7 +125,7 @@ class Clip {
 
   double prop(String name) =>
       ((json['props'] as Map)[name] as num?)?.toDouble() ??
-      (name == 'scale' || name == 'opacity' || name == 'volume' ? 1 : 0);
+      (name == 'scale' || name == 'maskSize' || name == 'opacity' || name == 'volume' ? 1 : 0);
 
   /// Second of the source file shown at [us] from the clip's start.
   double sourceSecond(int us) {

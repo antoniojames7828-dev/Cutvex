@@ -168,7 +168,7 @@ class _MotionSheetState extends State<MotionSheet> with ClipEditing {
             Wrap(spacing: 8, children: [
               FilledButton.icon(
                   onPressed: () => _try(c.addKeyframe(k, ease: _ease)),
-                  icon: const Icon(Icons.diamond_rounded, size: 16),
+                  icon: const KeyframeIcon(size: 16, filled: true, color: Colors.black),
                   label: const Text('Add point at playhead')),
               if (k.animated) TextButton(onPressed: () => _try(c.clearAnimation(k)), child: const Text('Remove all')),
             ]),

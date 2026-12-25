@@ -521,11 +521,9 @@ class _EditorScreenState extends State<EditorScreen>
                     final t = c.target, here = t != null && _picture(t) && c.keyframeHere(t) != null;
                     return IconButton(
                       onPressed: c.project.clips.isEmpty ? null : _keyframe,
-                      icon: Stack(alignment: Alignment.center, children: [
-                        Icon(here ? Icons.diamond_rounded : Icons.diamond_outlined,
-                            size: 25, color: here ? kBlue : null, semanticLabel: here ? 'Remove keyframe' : 'Add keyframe'),
-                        Icon(here ? Icons.remove_rounded : Icons.add_rounded, size: 12, color: here ? Colors.black : null),
-                      ]),
+                      icon: KeyframeIcon(
+                          size: 27, pair: true, filled: here, mark: here ? '-' : '+', color: here ? kBlue : c.project.clips.isEmpty ? Look.black.dim : Colors.white,
+                          label: here ? 'Remove keyframe' : 'Add keyframe'),
                     );
                   },
                 ),
@@ -650,7 +648,7 @@ class _EditorScreenState extends State<EditorScreen>
               padding: const EdgeInsets.symmetric(horizontal: 3),
               child: FittedBox(fit: BoxFit.scaleDown, child: Column(mainAxisSize: MainAxisSize.min, children: [
                 name == 'Keyframe'
-                    ? Stack(alignment: Alignment.center, children: [Icon(icon, size: 24, color: color), Icon(Icons.add_rounded, size: 12, color: color)])
+                    ? KeyframeIcon(size: 25, color: color, pair: true, mark: '+')
                     : Icon(icon, size: 24, color: color),
                 const SizedBox(height: 5),
                 Text(name, maxLines: 1, style: TextStyle(fontSize: 12, color: color)),

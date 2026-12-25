@@ -184,3 +184,65 @@ class Colors2 extends StatelessWidget {
         ]),
       );
 }
+
+/// Cutvex's sign for a keyframe: a square on its corner, with a second one behind it on buttons.
+class KeyframeIcon extends StatelessWidget {
+  final double size;
+  final Color color;
+  final bool filled, pair;
+
+  /// A plus or minus in the middle.
+  final String mark;
+  final String? label;
+  const KeyframeIcon({super.key, this.size = 24, this.color = Colors.white, this.filled = false, this.pair = false, this.mark = '', this.label});
+  @override
+  Widget build(BuildContext context) =>
+      Semantics(label: label, child: CustomPaint(size: Size.square(size), painter: _KeyframePainter(color, filled, pair, mark)));
+}
+
+class _KeyframePainter extends CustomPainter {
+  final Color color;
+  final bool filled, pair;
+  final String mark;
+  const _KeyframePainter(this.color, this.filled, this.pair, this.mark);
+
+  @override
+  void paint(Canvas canvas, Size s) {
+    final line = Paint()
+      ..color = color
+      ..style = PaintingStyle.stroke
+      ..strokeJoin = StrokeJoin.round
+      ..strokeCap = StrokeCap.round
+      ..strokeWidth = s.width * .085;
+    Path square(double x, double r) => Path()
+      ..moveTo(x, s.height / 2 - r)
+      ..lineTo(x + r, s.height / 2)
+      ..lineTo(x, s.height / 2 + r)
+      ..lineTo(x - r, s.height / 2)
+      ..close();
+    final r = s.width * (pair ? .34 : .42), x = s.width * (pair ? .4 : .5);
+    if (pair) {
+      // Only the right side of the one behind can be seen.
+      final b = x + s.width * .22;
+      canvas.drawPath(
+          Path()
+            ..moveTo(b, s.height / 2 - r)
+            ..lineTo(b + r, s.height / 2)
+            ..lineTo(b, s.height / 2 + r),
+          line);
+    }
+    if (filled) canvas.drawPath(square(x, r), Paint()..color = color);
+    canvas.drawPath(square(x, r), line);
+    if (mark.isEmpty) return;
+    final sign = Paint()
+      ..color = filled ? Colors.black : color
+      ..strokeCap = StrokeCap.round
+      ..strokeWidth = s.width * .085;
+    final m = r * .42, c = Offset(x, s.height / 2);
+    canvas.drawLine(c.translate(-m, 0), c.translate(m, 0), sign);
+    if (mark == '+') canvas.drawLine(c.translate(0, -m), c.translate(0, m), sign);
+  }
+
+  @override
+  bool shouldRepaint(_KeyframePainter o) => o.color != color || o.filled != filled || o.mark != mark;
+}

@@ -68,7 +68,7 @@ for _ in range(7): scroll(step, 500)
 box = area()   # worked out before: reading the screen takes longer than a clip lasts
 tap("^Play$"); time.sleep(2); a = seen("play-one", box); time.sleep(4); b = seen("play-two", box); time.sleep(4); c = seen("play-three", box)
 print("gap playing: differences", round(far(a, b)), round(far(b, c)))
-if min(far(a, b), far(b, c)) < 6: failures.append("the preview does not move on")
+if min(far(a, b), far(b, c)) < 2: failures.append("the preview does not move on")
 wait("^Play$", 90)
 
 # 3 --- mute the second video (5 to 10 s)

@@ -8,6 +8,7 @@ import '../core/editor_controller.dart';
 import '../core/look.dart';
 import '../core/project.dart' as p;
 import '../core/thumbs.dart';
+import 'parts.dart';
 
 /// Clips scroll under a fixed centre playhead. Neighbours touch, split only by a 2 px line.
 /// Layers lie below the main track. Holding a clip picks it up.
@@ -562,10 +563,7 @@ class _TimelineViewState extends State<TimelineView> with SingleTickerProviderSt
                 child: GestureDetector(
                   behavior: HitTestBehavior.opaque,
                   onTap: () => _c.seek(c.startUs + t),
-                  child: Icon(Icons.diamond_rounded,
-                      size: t == here ? 21 : 16,
-                      color: t == here ? kBlue : const Color(0xFFFFD60A),
-                      shadows: const [Shadow(blurRadius: 3), Shadow(blurRadius: 2)]),
+child: Center(child: KeyframeIcon(filled: true, size: t == here ? 20 : 15, color: t == here ? kBlue : const Color(0xFFFFD60A))),
                 ),
               ),
             ),

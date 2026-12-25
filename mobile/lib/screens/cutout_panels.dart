@@ -77,7 +77,7 @@ class _MaskPanelState extends State<MaskPanel> with ClipEditing {
                 FilterChip(label: const Text('Invert'), selected: m?['invert'] as bool? ?? false, onSelected: (v) => look({'mask': {'invert': v}})),
                 if (type != 'paint')
                   ActionChip(
-                      avatar: Icon(here == null ? Icons.diamond_outlined : Icons.diamond_rounded, size: 16),
+                      avatar: KeyframeIcon(filled: here != null, size: 16),
                       label: Text(here == null ? 'Add keyframe' : 'Delete keyframe'),
                       onPressed: () => here == null
                           ? _put(k, const {}, point: true)
@@ -256,12 +256,12 @@ class _KeyframePanelState extends State<KeyframePanel> with ClipEditing {
                 child: here == null
                     ? FilledButton.icon(
                         onPressed: () => _try(c.addKeyframe(k, ease: _ease)),
-                        icon: const Icon(Icons.diamond_outlined, size: 18),
+                        icon: const KeyframeIcon(size: 18, color: Colors.black),
                         label: const Text('Add keyframe'))
                     : FilledButton.icon(
                         style: FilledButton.styleFrom(backgroundColor: const Color(0xFFB3324A), foregroundColor: Colors.white),
                         onPressed: () => _try(c.toggleKeyframe(k)),
-                        icon: const Icon(Icons.diamond_rounded, size: 18),
+                        icon: const KeyframeIcon(size: 18, filled: true),
                         label: const Text('Delete keyframe')),
               ),
               const SizedBox(width: 8),
