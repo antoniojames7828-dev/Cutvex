@@ -224,7 +224,7 @@ void main() {
     await choose(t);
   }
 
-  const general = {'Edit', 'Audio', 'Text', 'Captions', 'Stickers', 'Adjust all', 'Aspect ratio', 'Draw', 'Add media'};
+  const general = {'Edit', 'Audio', 'Text', 'Captions', 'Stickers', 'Adjust all', 'Aspect ratio', 'Draw', 'Add media', 'Templates', 'Edit texts'};
   const both = {'Overlay', 'Mask', 'Keyframe', 'Remove BG', 'Effects', 'Filters', 'Split'};
 
   Future<void> tool(WidgetTester t, String name) async {
@@ -1052,7 +1052,7 @@ void main() {
     await t.tap(find.text('Write the scene list'));
     await settle(t);
     expect((storyboards, starts), (1, 0));
-    final list = find.ancestor(of: find.text('Leo dances'), matching: find.byType(Scrollable)).first;
+    final list = find.descendant(of: find.byKey(const ValueKey('create')), matching: find.byType(Scrollable)).first;
     await t.scrollUntilVisible(find.text('Paid'), 80, scrollable: list);
     await settle(t);
     await t.tap(find.text('Paid'));

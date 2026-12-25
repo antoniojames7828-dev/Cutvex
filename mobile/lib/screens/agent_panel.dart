@@ -520,7 +520,7 @@ class _CreateState extends State<_Create> {
   @override
   Widget build(BuildContext context) {
     final set = c.app.studio.isSet && c.app.models != null, text = c.app.model('text');
-    return ListView(padding: const EdgeInsets.fromLTRB(16, 10, 16, 18), children: [
+    return ListView(key: const ValueKey('create'), padding: const EdgeInsets.fromLTRB(16, 10, 16, 18), children: [
       if (!set) ConnectFirst(c.app.modelsError ?? 'It makes the videos, pictures and texts below. The keys of the AI companies stay there, never in this app.', widget.onServer),
       if (k.shots.isNotEmpty)
         ..._story()

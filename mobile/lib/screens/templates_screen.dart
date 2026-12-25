@@ -86,13 +86,14 @@ class TemplateMovie extends StatefulWidget {
 }
 
 class _TemplateMovieState extends State<TemplateMovie> with SingleTickerProviderStateMixin {
-  late final _clock = AnimationController(vsync: this, duration: const Duration(milliseconds: 420 * TemplatePreviews.frames));
+  late final AnimationController _clock;
   ui.Image? _film;
   bool _failed = false;
 
   @override
   void initState() {
     super.initState();
+    _clock = AnimationController(vsync: this, duration: const Duration(milliseconds: 420 * TemplatePreviews.frames));
     _load();
   }
 

@@ -80,7 +80,11 @@ class AppState extends ChangeNotifier {
       return;
     }
     try {
-      models = await studio.status();
+      final all = await studio.status();
+      if (!const ['text', 'image', 'video', 'animate'].every((k) => all.any((m) => m.kind == k))) {
+        throw const ServerException('Your server runs an older version of Cutvex. Open it at your host and deploy it again.');
+      }
+      models = all;
     } on ServerException catch (e) {
       models = null;
       modelsError = e.message;

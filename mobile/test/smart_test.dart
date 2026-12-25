@@ -50,11 +50,12 @@ void main() {
     s.listen((q) async {
       final ok = q.headers.value('authorization') == 'Bearer pw';
       q.response.statusCode = ok ? 200 : 401;
-      q.response.write(jsonEncode(ok ? {'agent': {'ready': false, 'missing': ['OPENAI_API_KEY']}} : {'detail': 'The server password in the app is wrong.'}));
+      q.response.write(jsonEncode(ok ? {'models': [{'id': 'openai', 'kind': 'text', 'tier': 'paid', 'name': 'x', 'company': 'y', 'unit': 'request', 'usd': 0.01, 'note': '', 'ready': false, 'missing': ['OPENAI_API_KEY']}]} : {'detail': 'The server password in the app is wrong.'}));
       await q.response.close();
     });
     final at = 'http://127.0.0.1:${s.port}';
-    expect(await StudioServer(at, 'pw').status(), {'agent': ['OPENAI_API_KEY']});
+    final m = (await StudioServer(at, 'pw').status()).single;
+    expect((m.free, m.ready, m.missing.single), (false, false, 'OPENAI_API_KEY'));
     await expectLater(StudioServer(at, 'no').status(), throwsA(predicate((e) => '$e'.contains('password'))));
     await expectLater(const StudioServer('http://example.com', 'pw').status(), throwsA(predicate((e) => '$e'.contains('https'))));
     await s.close();
