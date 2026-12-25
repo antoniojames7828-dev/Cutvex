@@ -240,8 +240,12 @@ class StyleHeader extends StatelessWidget {
       this.onName});
 
   @override
-  Widget build(BuildContext context) => Row(children: [
-        Semantics(
+  Widget build(BuildContext context) => LayoutBuilder(builder: (context, box) {
+    // Large system letters are made smaller here instead of pushing the slider away.
+    Widget fit(double part, Widget child) =>
+        ConstrainedBox(constraints: BoxConstraints(maxWidth: box.maxWidth * part), child: FittedBox(fit: BoxFit.scaleDown, child: child));
+    return Row(children: [
+        fit(.36, Semantics(
           button: true,
           selected: all,
           child: InkWell(
@@ -249,26 +253,26 @@ class StyleHeader extends StatelessWidget {
             onTap: onAll,
             child: Padding(
               padding: const EdgeInsets.fromLTRB(8, 8, 4, 8),
-              child: Row(children: [
+              child: Row(mainAxisSize: MainAxisSize.min, children: [
                 Icon(all ? Icons.check_circle_rounded : Icons.radio_button_unchecked_rounded, size: 21, color: all ? kBlue : Look.black.dim),
                 const SizedBox(width: 6),
                 const Text('Apply to all', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13)),
               ]),
             ),
           ),
-        ),
-        const SizedBox(width: 6),
-        InkWell(
+        )),
+        const SizedBox(width: 4),
+        fit(.22, InkWell(
           borderRadius: BorderRadius.circular(8),
           onTap: onName,
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 9),
-            child: Row(children: [
+            child: Row(mainAxisSize: MainAxisSize.min, children: [
               Text(name, style: TextStyle(fontSize: 12.5, color: onSet == null ? Look.black.dim : Colors.white)),
               if (onName != null) const Icon(Icons.unfold_more_rounded, size: 15),
             ]),
           ),
-        ),
+        )),
         Expanded(
           child: SliderTheme(
             data: const SliderThemeData(overlayShape: RoundSliderOverlayShape(overlayRadius: 13)), // more way for the finger
@@ -282,8 +286,9 @@ class StyleHeader extends StatelessWidget {
             ),
           ),
         ),
-        SizedBox(width: 38, child: Text(text, textAlign: TextAlign.end, style: TextStyle(fontSize: 12.5, color: onSet == null ? Look.black.dim : Colors.white))),
+        SizedBox(width: 38, child: Text(text, maxLines: 1, softWrap: false, textAlign: TextAlign.end, style: TextStyle(fontSize: 12.5, color: onSet == null ? Look.black.dim : Colors.white))),
       ]);
+  });
 }
 
 /// Loads the moving previews and frees them again.
