@@ -116,7 +116,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        test: [ phone_test, feature_test, panels_test, new_test, tools_test ]
+        test: [ phone_test, feature_test, panels_test, tools_test, new_test ]
+        part: [ "" ]
+        exclude: [ { test: new_test, part: "" } ]
+        include: [ { test: new_test, part: templates }, { test: new_test, part: editing } ]
     steps:
       - uses: actions/checkout@v7
       - uses: actions/download-artifact@v8
@@ -140,7 +143,7 @@ jobs:
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
           script: |
             command -v ffmpeg || (sudo apt-get update -q && sudo apt-get install -yq ffmpeg)
-            python3 tools/${{ matrix.test }}.py cutvex-${{ github.run_number }}-emulator.apk
+            python3 tools/${{ matrix.test }}.py cutvex-${{ github.run_number }}-emulator.apk ${{ matrix.part }}
       - name: Show screenshots in the log
         if: always()
         working-directory: .
@@ -150,5 +153,5 @@ jobs:
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: ${{ matrix.test }}
+          name: ${{ matrix.test }}${{ matrix.part }}
           path: phone-test

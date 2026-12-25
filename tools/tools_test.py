@@ -3,6 +3,7 @@ Each result is measured in the exported file. Footage: github.com/intel-iot-devk
 import math, random, urllib.request
 from phone import *
 sh(sys.executable, "-m", "pip", "install", "-q", "opencv-python-headless", "numpy", "scipy")
+import site; sys.path.append(site.getusersitepackages())
 import cv2, numpy as np
 here = os.path.dirname(os.path.abspath(__file__)); os.makedirs("files", exist_ok=True)
 for n in ("face-demographics-walking", "head-pose-face-detection-female", "car-detection"):
@@ -19,7 +20,7 @@ def make(name, src, at, change=None, seconds=5, fps=30, sound="sine=300:d=6"):
     """A piece of real footage, changed frame by frame."""
     f = frames(f"files/{src}.mp4", at, seconds + 1, 1280, 720); rate = 30 * len(f) / ((seconds + 1) * 30)
     p = subprocess.Popen(["ffmpeg", "-y", "-v", "error", "-f", "rawvideo", "-s", "1280x720", "-pix_fmt", "bgr24", "-r", str(fps), "-i", "-", "-f", "lavfi", "-i", sound, "-t", str(seconds),
-                          "-pix_fmt", "yuv420p", "-c:v", "libx264", "-crf", "16", "-g", "30", "-c:a", "aac", "-shortest", name], stdin=subprocess.PIPE)
+                          "-pix_fmt", "yuv420p", "-c:v", "libx264", "-crf", "17", "-maxrate", "24M", "-bufsize", "24M", "-g", "30", "-c:a", "aac", "-shortest", name], stdin=subprocess.PIPE)
     for i in range(int(seconds * fps)):
         im = f[min(len(f) - 1, int(i / fps * rate))]; p.stdin.write((change(im, i) if change else im).astype("u1").tobytes())
     p.stdin.close(); p.wait()

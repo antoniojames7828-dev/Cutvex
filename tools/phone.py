@@ -256,7 +256,7 @@ def reach(pattern, tries=10, down=True):
 
 def export(name="export"):
     """Exports the open project and brings the file here."""
-    tap("^Export$"); wait("Frame rate"); time.sleep(1); began = time.time(); tap("about .*B")
+    tap("^Export$"); wait("Frame rate"); time.sleep(1); tap("^720p"); time.sleep(.5); began = time.time(); tap("about .*B")
     done = wait(r"Saved to your gallery|did not finish", 1500)
     if "did not" in done[0][0]: diagnose(); raise SystemExit("FAILED: export")
     newest = adb("shell", "ls -t $(find /sdcard/ -name 'Cutvex_*.mp4')").split()[0]
