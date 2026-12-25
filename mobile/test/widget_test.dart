@@ -312,7 +312,7 @@ void main() {
     await settle(t);
     // Hold the last clip and drop it at the front.
     final before = saved().clips.map((c) => c.id).toList();
-    final last = find.bySemanticsLabel(RegExp('^Clip ${before.length},'));
+    final last = find.bySemanticsLabel(RegExp('^Clip ${before.length},')).first;
     for (var i = 0; i < 3; i++) {
       await t.timedDragFrom(const Offset(350, 760), const Offset(-340, 0), const Duration(seconds: 1));
       await settle(t);
