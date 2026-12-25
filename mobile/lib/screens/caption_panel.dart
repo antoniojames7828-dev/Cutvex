@@ -369,7 +369,7 @@ class _CaptionPanelState extends State<CaptionPanel> with SingleTickerProviderSt
               child: Container(
                 padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                 decoration: BoxDecoration(color: box.isEmpty ? null : colorOf(box), borderRadius: BorderRadius.circular(5)),
-                child: Row(mainAxisSize: MainAxisSize.min, children: [
+                child: FittedBox(fit: BoxFit.scaleDown, child: Row(mainAxisSize: MainAxisSize.min, children: [
                   if (mode != 'only') Text('Say ', style: style.copyWith(color: color)),
                   Container(
                     padding: EdgeInsets.symmetric(horizontal: mode == 'box' ? 4 : 0),
@@ -378,7 +378,7 @@ class _CaptionPanelState extends State<CaptionPanel> with SingleTickerProviderSt
                         style: style.copyWith(
                             color: mode == 'box' ? Colors.white : mode == 'off' ? color : word, fontSize: mode == 'grow' ? 21 : mode == 'only' ? 24 : 17)),
                   ),
-                ]),
+                ])),
               ),
             ),
             const SizedBox(height: 4),
