@@ -88,7 +88,7 @@ def seam(i):
         scroll(size[0] * .3 if where() > i * 5 else -size[0] * .3)
     raise SystemExit(f"FAILED: seam {i} cannot be reached")
 ruler(); seam(1); time.sleep(12)
-seen("transitions-1"); time.sleep(.6); shot("transitions-2")
+seen("transitions-1"); time.sleep(.9); shot("transitions-2")
 grid = [b for t, b in nodes() if t in ("Mix", "Fade black", "Fade white", "Slide")]
 x0, y0 = min(b[0] for b in grid), min(b[1] for b in grid); x1, y1 = max(b[2] for b in grid), max(b[3] for b in grid)
 tiles = [sh("ffmpeg", "-v", "error", "-i", f"{OUT}/{f}", "-vf", f"crop={x1-x0}:{y1-y0}:{x0}:{y0},scale=80:40,format=gray", "-f", "rawvideo", "-", binary=True)

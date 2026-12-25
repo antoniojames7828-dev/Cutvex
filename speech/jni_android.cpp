@@ -13,7 +13,7 @@ std::string escaped(const std::string& s) {
 
 /// Returns UTF-8 bytes of {"language", "error", "words": [[text, start, end], ...]}.
 extern "C" JNIEXPORT jbyteArray JNICALL
-Java_com_example_kineo_1studio_SpeechText_listen(JNIEnv* env, jobject self, jobject assets, jstring name, jfloatArray pcm, jstring language, jint threads) {
+Java_com_example_kineo_1studio_SpeechText_listen(JNIEnv* env, jobject self, jobject assets, jstring name, jfloatArray pcm, jstring language, jdoubleArray cuts, jint threads) {
   const char* n = env->GetStringUTFChars(name, nullptr);
   AAsset* file = AAssetManager_open(AAssetManager_fromJava(env, assets), n, AASSET_MODE_STREAMING);
   env->ReleaseStringUTFChars(name, n);
@@ -25,6 +25,8 @@ Java_com_example_kineo_1studio_SpeechText_listen(JNIEnv* env, jobject self, jobj
     env->ReleaseStringUTFChars(language, l);
     std::vector<float> samples(size_t(env->GetArrayLength(pcm)));
     env->GetFloatArrayRegion(pcm, 0, jsize(samples.size()), samples.data());
+    std::vector<double> seams(size_t(env->GetArrayLength(cuts)));
+    env->GetDoubleArrayRegion(cuts, 0, jsize(seams.size()), seams.data());
     jclass k = env->GetObjectClass(self);
     // The model asks for progress on this thread only.
     Call call{env, self, env->GetMethodID(k, "onProgress", "(D)V"), nullptr};
@@ -39,7 +41,7 @@ Java_com_example_kineo_1studio_SpeechText_listen(JNIEnv* env, jobject self, jobj
          [](void* u) {   // may be asked from a worker thread
            auto s = static_cast<Both*>(u)->s; JNIEnv* e = nullptr;
            if (s->vm->GetEnv(reinterpret_cast<void**>(&e), JNI_VERSION_1_6) != JNI_OK) return false;
-           return bool(e->CallBooleanMethod(s->self, s->stopped)); }});
+           return bool(e->CallBooleanMethod(s->self, s->stopped)); }}, seams);
     AAsset_close(file);
     env->DeleteGlobalRef(stop.self);
     out = "{\"language\":\"" + escaped(r.language) + "\",\"error\":\"" + escaped(r.error) + "\",\"words\":[";

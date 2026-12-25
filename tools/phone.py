@@ -94,7 +94,9 @@ def nodes():
         found = []
         for n in root.iter("node"):
             x = [int(v) for v in re.findall(r"\d+", n.get("bounds"))]
-            found.append((n.get("text") or n.get("content-desc") or n.get("hint") or "", x))
+            name = n.get("text") or n.get("content-desc") or n.get("hint") or ""
+            if n.get("class", "").endswith("EditText"): name = "FIELD " + name
+            found.append((name, x))
         return found
     return []
 
@@ -173,8 +175,8 @@ def tool(name):
 
 def pick(word, name=None):
     """Finds a filter, effect or transition with the search field and chooses it."""
-    tap("^Search (filters|effects|transitions)|^Clear search$"); time.sleep(1.5)
-    if [n for n in nodes() if n[0] == "Clear search"]: tap("^Clear search$"); time.sleep(1); tap("^Search ")
+    if [n for n in nodes() if n[0] == "Clear search"]: tap("^Clear search$"); time.sleep(1)
+    tap("^FIELD"); time.sleep(1.5)
     adb("shell", f"input text {word}"); time.sleep(2.5)
     hit = [b for t, b in wait(f"^{name or word.capitalize()}$") if b[3] - b[1] > 60]
     press(hit[0] if hit else wait(f"^{name or word.capitalize()}$")[0][1]); time.sleep(3)

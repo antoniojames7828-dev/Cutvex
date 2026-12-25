@@ -14,15 +14,35 @@ double loudness(const float* p, size_t n) {
   return n ? std::sqrt(s / double(n)) : 0;
 }
 
-/// Pieces of at most 28 seconds, cut where it is quietest, so that no word is cut in two.
-std::vector<std::pair<size_t, size_t>> pieces(const float* pcm, size_t n) {
+/// Pieces of at most 28 seconds, cut in pauses, so that no word is cut in two and every piece has one speaker's language.
+std::vector<std::pair<size_t, size_t>> pieces(const float* pcm, size_t n, const std::vector<double>& cuts) {
   std::vector<std::pair<size_t, size_t>> out;
-  const size_t longest = 28 * kRate, shortest = 16 * kRate, step = kRate / 20, look = kRate / 5;
+  const size_t longest = 28 * kRate, enough = 5 * kRate, step = kRate / 20, look = kRate / 5, pause = kRate * 6 / 10;
+  double peak = 0;
+  for (size_t i = 0; i < n; i += kRate / 10) peak = std::max(peak, loudness(pcm + i, std::min<size_t>(kRate / 10, n - i)));
+  const double quiet = std::max(.0015, peak * .05);
   for (size_t at = 0; at < n;) {
     size_t end = n;
-    if (n - at > longest) {
+    // Another video begins: another person may speak, in another language.
+    size_t seam = 0;
+    for (double t : cuts) {
+      const size_t c = size_t(std::max(0.0, t) * kRate);
+      if (c < at + 3 * kRate || c + kRate > n || c > at + longest) continue;
       double best = 1e9;
-      for (size_t c = at + shortest; c + look < at + longest; c += step) {
+      for (size_t k = c - kRate * 3 / 10; k + look < c + kRate * 3 / 10; k += step) { const double l = loudness(pcm + k, look); if (l < best) { best = l; seam = k + look / 2; } }
+      break;
+    }
+    // The first real pause after five seconds.
+    size_t still = 0;
+    for (size_t c = at + enough; c + step < std::min(n, at + longest); c += step) {
+      still = loudness(pcm + c, step) < quiet ? still + step : 0;
+      if (still >= pause && n - c > kRate) { end = c + step - still / 2; break; }
+    }
+    if (seam && seam < end) end = seam;
+    // Speech without a pause is cut where it is quietest.
+    if (end == n && n - at > longest) {
+      double best = 1e9;
+      for (size_t c = at + 16 * kRate; c + look < at + longest; c += step) {
         const double l = loudness(pcm + c, look);
         if (l < best) { best = l; end = c + look / 2; }
       }
@@ -44,7 +64,7 @@ size_t letters(const std::string& s) {
 }
 } // namespace
 
-Heard listen(ModelSource model, const float* pcm, size_t samples, const std::string& language, int threads, Watcher watch, bool tiny) {
+Heard listen(ModelSource model, const float* pcm, size_t samples, const std::string& language, int threads, Watcher watch, const std::vector<double>& cuts, bool tiny) {
   Heard out;
   whisper_log_set([](ggml_log_level, const char*, void*) {}, nullptr);
   whisper_model_loader loader{&model,
@@ -57,10 +77,10 @@ Heard listen(ModelSource model, const float* pcm, size_t samples, const std::str
   if (tiny) cp.dtw_aheads_preset = WHISPER_AHEADS_TINY;
   whisper_context* ctx = whisper_init_with_params(&loader, cp);
   if (!ctx) { out.error = "the speech model could not be opened"; return out; }
-  std::string lang = language;
+  const std::string lang = language;
 
   struct Now { Watcher w; double from, share; } now{watch, 0, 0};
-  const auto parts = pieces(pcm, samples);
+  const auto parts = pieces(pcm, samples, cuts);
   for (auto [a, b] : parts) {
     now.from = double(a) / double(samples); now.share = double(b - a) / double(samples);
     if (watch.stopped(watch.context)) break;
@@ -88,14 +108,12 @@ Heard listen(ModelSource model, const float* pcm, size_t samples, const std::str
       if (!watch.stopped(watch.context)) out.error = "the speech could not be read";
       break;
     }
-    if (out.language.empty() || lang == "auto") {
-      const int id = whisper_full_lang_id(ctx);
-      if (id >= 0 && whisper_full_n_segments(ctx) > 0) { out.language = whisper_lang_str(id); lang = out.language; }   // one language for the whole video
-    }
+    const int id = whisper_full_lang_id(ctx);
+    const std::string heard = lang != "auto" ? lang : id >= 0 ? whisper_lang_str(id) : "";
 
     // Music and noise make the model guess a rare language. What it then writes is invented.
     static const std::string known = " en it es fr de pt nl pl ro tr ru uk ar hi id vi cs sv el hu da no fi bg hr sk ca ";
-    if (known.find(" " + out.language + " ") == std::string::npos) { out.language.clear(); lang = language; watch.progress(watch.context, now.from + now.share); continue; }
+    if (known.find(" " + heard + " ") == std::string::npos) { watch.progress(watch.context, now.from + now.share); continue; }
 
     const double offset = double(a) / kRate, last = double(b) / kRate;
     std::vector<Word> words;
@@ -155,6 +173,7 @@ Heard listen(ModelSource model, const float* pcm, size_t samples, const std::str
       same = i >= 1 && words[i].text == words[i - 1].text ? same + 1 : 0;
       if (same >= 4) { words.clear(); break; }
     }
+    if (!words.empty() && out.language.empty()) out.language = heard;
     out.words.insert(out.words.end(), words.begin(), words.end());
     watch.progress(watch.context, now.from + now.share);
   }

@@ -138,7 +138,7 @@ class _HomeScreenState extends State<HomeScreen> {
             _tool('Speed', Icons.speed_rounded, k,
                 () => _newVideo(hint: 'Tap a clip, then Speed in the bar below.')),
             _tool('Captions', Icons.closed_caption_rounded, k,
-                () => _newVideo(hint: 'Type captions with Add text, or make them automatically in AI Agent.')),
+                () => _newVideo(hint: 'Tap Captions in the bar below. They are made on your phone.')),
           ],
         ),
         const SizedBox(height: 26),

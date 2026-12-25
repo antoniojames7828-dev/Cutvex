@@ -10,7 +10,7 @@ import java.io.File
 class SpeechText(private val context: Context, private val onPart: (Double) -> Unit) {
     @Volatile var stopped = false
 
-    private external fun listen(assets: android.content.res.AssetManager, name: String, pcm: FloatArray, language: String, threads: Int): ByteArray
+    private external fun listen(assets: android.content.res.AssetManager, name: String, pcm: FloatArray, language: String, cuts: DoubleArray, threads: Int): ByteArray
     @Suppress("unused") fun isStopped() = stopped
     @Suppress("unused") fun onProgress(part: Double) = onPart(.1 + .9 * part)
 
@@ -20,9 +20,16 @@ class SpeechText(private val context: Context, private val onPart: (Double) -> U
         val pcm = sound(json) ?: return """{"error":"","words":[]}"""
         val began = System.nanoTime()
         val cores = Runtime.getRuntime().availableProcessors()
-        val out = String(listen(context.assets, "speech/model.bin", pcm, language, minOf(4, cores)), Charsets.UTF_8)
+        val out = String(listen(context.assets, "speech/model.bin", pcm, language, seams(json), minOf(4, cores)), Charsets.UTF_8)
         Log.i("Cutvex", "speech: ${pcm.size / 16000} s of sound took ${(System.nanoTime() - began) / 1000000} ms, fast processor $fast")
         return out
+    }
+
+    /** Where a clip from another file follows on the main track, in seconds. */
+    private fun seams(json: String): DoubleArray {
+        val clips = JSONObject(json).getJSONArray("tracks").getJSONObject(0).getJSONArray("clips")
+        return (1 until clips.length()).filter { clips.getJSONObject(it).getString("source") != clips.getJSONObject(it - 1).getString("source") }
+            .map { clips.getJSONObject(it).getLong("startUs") / 1e6 }.toDoubleArray()
     }
 
     /** The project's sound as the listener hears it, 16000 samples a second. */

@@ -56,7 +56,7 @@ time.sleep(3); view("after-scrubbing"); perf("scrubbing")
 
 # 2 --- typing: the video stays large above the keyboard
 go(2); tool("Text"); tap("^Add text$"); time.sleep(5); view("typing", (0, int(size[1] * .05), size[0], int(size[1] * .25)))
-field = [b for t, b in nodes() if t in ("Done",)][0]
+field = [b for t, b in nodes() if t.startswith("FIELD")][0]
 print("gap typing: the field begins at", round(field[1] / size[1], 2), "of the height; keyboard", "mInputShown=true" in adb("shell", "dumpsys input_method", check=False))
 if field[1] < size[1] * .38: failures.append("typing: too little room for the video")
 adb("shell", "input text Mare"); time.sleep(3); shot("typed"); tap("^Font$"); time.sleep(3); shot("fonts"); tap("^Headline$"); time.sleep(2); view("font-chosen"); tap("^Done$"); time.sleep(1)
@@ -68,8 +68,9 @@ wait(r"^\d\d:\d\d\.\d|No speech", 900); print("gap captions took", round(time.ti
 said = " ".join(t for t, _ in nodes())
 print("gap captions:", [t for t, _ in nodes() if t][:24])
 if "country" not in said.lower() and "fellow" not in said.lower(): failures.append("the English words were not recognised")
-tap("^Style$"); time.sleep(1); tap("^Word box$"); time.sleep(3); view("captions-style"); tap("^Position$"); time.sleep(1); tap("^Top$"); time.sleep(3); view("captions-top"); tap("^Bottom$"); time.sleep(2)
-tap("^File$"); time.sleep(1); tap("^Save as .srt"); time.sleep(5); shot("srt"); tap("^(SAVE|Save)$"); time.sleep(4)
+if "Layer 2" not in said and "sole" not in said and "tutti" not in said: print("gap the Italian lines are further down")
+tap("^Style\\n"); time.sleep(1); tap("^Word box$"); time.sleep(3); view("captions-style"); tap("^Position\\n"); time.sleep(1); tap("^Top$"); time.sleep(3); view("captions-top"); tap("^Bottom$"); time.sleep(2)
+tap("^File\\n"); time.sleep(1); tap("^Save as .srt"); time.sleep(5); shot("srt"); tap("^(SAVE|Save)$"); time.sleep(4)
 srt = adb("shell", "cat /sdcard/Download/Cutvex*.srt /sdcard/Documents/Cutvex*.srt /sdcard/Cutvex*.srt", check=False)
 print("gap srt:", repr(srt[:420]))
 if "-->" not in srt or "country" not in srt.lower() and "fellow" not in srt.lower(): failures.append("the subtitle file is not right")

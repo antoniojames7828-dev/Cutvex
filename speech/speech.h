@@ -23,6 +23,7 @@ struct Watcher {
 /// Speech in 16 kHz mono samples becomes words with times. [language] is a two-letter code or "auto".
 __attribute__((visibility("default")))
 Heard listen(ModelSource model, const float* pcm, size_t samples, const std::string& language, int threads, Watcher watch,
-             bool tiny = false);   // the small model used in tests
+             const std::vector<double>& cuts = {},   // seconds where another video begins, maybe with another speaker
+             bool tiny = false);                     // the small model used in tests
 
 } // namespace cutvex
