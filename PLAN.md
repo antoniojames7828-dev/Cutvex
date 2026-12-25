@@ -196,3 +196,72 @@ Build all 100 features in section 6, one phase at a time. Android first, using F
 - **Phase 4: speed, color and compositing:** features 35, 36, 38-40, 44, 46, 47, 55-72
 - **Phase 5: AI tools:** features 13-26, 37, 41-43, 45, 48-54, 73, 74, 80, 82, 86, 87
 - **Phase 6: cloud, export and finish:** features 96, 97, 99, 100
+
+
+## 9. Update of 25 December 2026
+
+Built on the phase-6 branch in this order. Everything that already works stays, especially captions and export. Not merged into main.
+
+### 1. Logo
+- Use the attached "Cutvex app icon.png" (scissors on a blue, purple and pink gradient) as the ONLY logo: app icon, splash screen and home header. Replace the old C play logo everywhere. Run tools/make_icon.py with it.
+- If the image is not attached, tell me before doing anything with the logo.
+
+### 2. Fixes
+- Show the first frame or a thumbnail immediately when a project opens and on the export screen, with no black or blank box.
+- The AI and Unmute all buttons must never cover clips, captions or audio. Put them in their own space on the left.
+- All timeline rows must be fully visible above the toolbar, or scrollable.
+
+### 3. Keyframe button (second attached screenshot)
+- Draw it in Cutvex's own style: a white outline diamond with a second faded edge behind it on the right.
+- "+" at the top-left when there is no keyframe at the playhead; tapping adds one.
+- "-" when the playhead is on a keyframe; tapping removes it.
+- Grey when no clip is selected. Large tap area, in the row with play and undo/redo.
+- Show small diamonds on the clip and highlight the current one.
+
+### 4. Copy and paste on the timeline
+- Tap or long-press a clip to show Copy, Paste and Duplicate.
+- Paste places the clip at the playhead on a suitable track, without overwriting other clips.
+- Copies keep trim, speed, effects, filters, transforms, keyframes and volume.
+- Works for video, photo, overlay, text, caption, sticker and audio clips.
+- Select several clips and copy them together, keeping their spacing.
+- One Undo reverses a paste.
+
+### 5. Finish the 100 tools
+- Finish the Partly done tools that need no server, and test them with real footage.
+- Build 48 (upscaler) and 51 (body reshape) if they can run well on the phone. If not, tell me why.
+- For 23, 24, 25 and 96, tell me what service or account each needs and the cost before building.
+- Add a modular feature registry for all 100 tools with isLocked: false.
+
+### 6. AI Agent
+- A chat panel in the editor that works with or without a template.
+- It controls the real timeline: import order, trim, split, delete, copy, paste, speed, text, captions, music, voice over, transitions, effects, filters, overlay, keyframes, aspect ratio and export settings.
+- It works through CutvexEngine::executeCommand(json), using only supported commands.
+- Before applying, it shows a short plan with Apply and Cancel. One Undo reverses the whole AI change.
+- I can keep chatting to change the result.
+- If it can't do something, it says so and never pretends it worked.
+
+### 7. AI video creation
+- Example: "Make a 1 minute video of a boy who loves to dance."
+- It writes a scene list, generates 5-10 second clips, keeps the character consistent where the model allows, adds sound, voice over, captions and transitions, and places everything on the timeline as editable items.
+- Before generating, show the model, number of clips and estimated cost, and wait for my approval.
+- Show progress. Retry a failed clip without redoing the others.
+
+### 8. Free and paid models
+- A model switch with Free and Paid clearly labelled.
+- Only mark a model Free if its provider currently offers a free tier. Check this.
+- API keys stay on my server, never in the app, repo or logs.
+- Without a server, show "Connect your server first" and keep manual editing fully working.
+- Give me beginner steps to set up the server.
+
+### 9. Templates
+- 20 original templates, each with its own layout, animation, fonts, colors, transitions and animated preview: Birthday, Wedding, Travel, Dance, Gym, Food, Fashion, Business Promo, Product Showcase, Quote, Motivation, Gospel, News Style, Vlog Intro, Music Lyrics, Before and After, Photo Slideshow, Gaming, Real Estate, Holiday.
+- Flow: pick a template, add my videos or photos, preview, edit anything, export.
+- The AI can suggest, fill and change a template, but templates are always optional.
+- Mark some as Premium. Don't add real payments yet.
+- Use only music, fonts and graphics licensed for commercial use.
+
+### Testing and report
+- No lag or black preview. Load templates only when needed.
+- Run the automated tests and the emulator phone test in GitHub Actions.
+- After each section, update PROGRESS.md.
+- At the end, give me the APK name and list what works, what doesn't and what needs my server.
