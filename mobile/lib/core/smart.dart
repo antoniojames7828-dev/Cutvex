@@ -236,7 +236,6 @@ extension SmartTools on EditorController {
           }
         });
       });
-      });
 
   Future<String?> removeFlicker(Clip c) => _guard(() async {
         final gain = calmLight(await Media.brightness(c));
