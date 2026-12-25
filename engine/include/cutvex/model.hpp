@@ -27,6 +27,7 @@ struct Transition {
   std::string type;    // empty = plain cut
   Us durationUs = 0;
   std::string nextId;  // the seam this belongs to; dropped if that neighbour changes
+  double strength = 1; // 0 is a soft mix, 1 the full style
   bool operator==(const Transition&) const = default;
 };
 

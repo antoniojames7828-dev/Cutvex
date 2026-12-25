@@ -52,7 +52,7 @@ def versions(p):
     code = p.read_text()
     styles = [int(n) for n in re.findall(r"STYLE == (\d+)", code)]
     if not styles: return [("", code)]
-    return [(f" style {n}", code.replace("\n", f"\n#define STYLE {n}\n", 1)) for n in range(max(styles) + 1)]
+    return [(f" style {n}", code.replace("\n", f"\n#define STYLE {n}\n", 1)) for n in range(max(styles) + 2 if '#else' in code.split('STYLE ==')[-1] else max(styles) + 1)]
 
 
 for p in files:

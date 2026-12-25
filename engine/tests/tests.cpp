@@ -253,6 +253,28 @@ static void random(unsigned seeds) {
   }
   std::printf("random edits: %ld tried, %ld accepted, %zu command types\n", total, accepted, hit.size());
 }
+static void panels() {
+  CutvexEngine e;
+  for (int i = 0; i < 3; ++i) ok(e, "addClip", {{"type", "video"}, {"source", "v"}, {"width", 1080}, {"height", 1920}, {"sourceDurationSec", 5}});
+  const std::string a = e.snapshot().tracks[0].clips[0].id;
+  // Strength of a transition reaches the renderer and the saved file.
+  ok(e, "setTransitionAll", {{"type", "spin"}, {"durationSec", 1}, {"strength", .4}});
+  auto l = ok(e, "getFrame", {{"timeSec", 4.5}})["layers"][0];
+  CHECK(std::abs(l["transition"]["strength"].get<double>() - .4) < 1e-9);
+  CHECK(projectFromJson(json::parse(toJson(e.snapshot()).dump())) == e.snapshot());
+  // Joined edits are one step back.
+  const auto before = e.snapshot();
+  for (int i = 1; i < 6; ++i) { ok(e, "setClipProperties", {{"clipId", a}, {"scale", 1 + i * .1}}); if (i > 1) ok(e, "joinEdits"); }
+  CHECK(std::abs(e.snapshot().tracks[0].clips[0].props.at("scale") - 1.5) < 1e-9);
+  ok(e, "undo"); CHECK(e.snapshot() == before); ok(e, "redo");
+  // Easing of an existing keyframe, and removing one of the mask only.
+  for (const char* p : {"x", "y", "maskX", "maskY"}) for (double t : {0., 2.}) ok(e, "setKeyframe", {{"clipId", a}, {"property", p}, {"value", t}, {"clipTimeSec", t}, {"ease", "linear"}});
+  ok(e, "setEase", {{"clipId", a}, {"clipTimeSec", 0}, {"ease", "hold"}});
+  const auto k = e.snapshot().tracks[0].clips[0].keyframes; CHECK(k.at("x")[0].ease == "hold" && k.at("x")[1].ease == "linear");
+  ok(e, "removeKeyframe", {{"clipId", a}, {"clipTimeSec", 2}, {"mask", true}});
+  auto s = e.snapshot().tracks[0].clips[0]; CHECK(s.keyframes.at("maskX").size() == 1 && s.keyframes.at("x").size() == 2);
+  CHECK(call(e, "setEase", {{"clipId", a}, {"clipTimeSec", 1}, {"ease", "hold"}})["ok"] == false);
+}
 static void timing(const fs::path& dir) {
   using C = std::chrono::steady_clock;
   CutvexEngine e; e.open((dir / "big.json").string());
@@ -271,7 +293,7 @@ static void timing(const fs::path& dir) {
 }
 int main(int argc, char** argv) {
   char t[] = "/tmp/cutvexXXXXXX"; fs::path dir = mkdtemp(t);
-  timeline(); speedReverseKeyframes(); transitions(); removingKeyframes(); overlaysAndCuts(); sound(); looks(); agent(); persistence(dir);
+  timeline(); speedReverseKeyframes(); transitions(); removingKeyframes(); panels(); overlaysAndCuts(); sound(); looks(); agent(); persistence(dir);
   random(argc > 1 ? unsigned(std::atoi(argv[1])) : 200); timing(dir);
   fs::remove_all(dir);
   std::printf("%d checks, %d failures\n", checks, failures);

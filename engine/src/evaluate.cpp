@@ -22,11 +22,11 @@ json evaluateFrame(const Project& p, Us t) {
       json seam; double xfade = 1;
       if (!c.transition.type.empty() && left <= c.transition.durationUs) {
         double pr = 1 - double(left) / c.transition.durationUs;
-        seam = {{"type", c.transition.type}, {"role", "out"}, {"progress", pr}};
+        seam = {{"type", c.transition.type}, {"role", "out"}, {"progress", pr}, {"strength", c.transition.strength}};
         xfade = std::cos(pr * M_PI_2);  // equal-power audio crossfade
       } else if (i && !tr.clips[i - 1].transition.type.empty() && local < tr.clips[i - 1].transition.durationUs) {
         double pr = double(local) / tr.clips[i - 1].transition.durationUs;
-        seam = {{"type", tr.clips[i - 1].transition.type}, {"role", "in"}, {"progress", pr}};
+        seam = {{"type", tr.clips[i - 1].transition.type}, {"role", "in"}, {"progress", pr}, {"strength", tr.clips[i - 1].transition.strength}};
         xfade = std::sin(pr * M_PI_2);
       }
 

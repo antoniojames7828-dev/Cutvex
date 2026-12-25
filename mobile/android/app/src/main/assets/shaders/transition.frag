@@ -6,7 +6,7 @@ precision highp float;
 #define STYLE 0
 #endif
 uniform sampler2D a, b;
-uniform float p, aspect;
+uniform float p, aspect, power;   // power: 0 is a soft mix, 1 the full style
 in vec2 uv;
 out vec4 color;
 
@@ -174,4 +174,5 @@ void main() {
   color = s / 40.0;
 #endif
   color = vec4(clamp(color.rgb, 0.0, 1.0), 1.0);
+  color = mix(mix(A(uv), B(uv), p), color, power);
 }

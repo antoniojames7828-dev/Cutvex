@@ -23,11 +23,16 @@ interface Picture {
     /** An upright picture, or null if it cannot be read. Owned by the source. */
     fun at(sourceUs: Long, reversed: Boolean): Tex?
     fun release()
+    /** The longest side that was asked for, and whether the file itself has more. */
+    val limit: Int
+    val reduced: Boolean
 }
 
 class StillPicture(context: Context, uri: Uri, maxSide: Int) : Picture {
     private val tex: Tex
+    override val limit = maxSide
     init { val b = load(context, uri, maxSide); tex = Tex.of(b) }
+    override val reduced = maxOf(tex.width, tex.height) >= maxSide
     override fun at(sourceUs: Long, reversed: Boolean) = tex
     override fun release() = tex.release()
 
@@ -61,6 +66,8 @@ class SlowPicture(context: Context, uri: Uri, private val maxSide: Int) : Pictur
     private val reader = android.media.MediaMetadataRetriever().apply { setDataSource(context, uri) }
     private var tex: Tex? = null
     private var time = -1L
+    override val limit = maxSide
+    override val reduced = false
 
     override fun at(sourceUs: Long, reversed: Boolean): Tex? {
         val want = sourceUs / 33000 * 33000
@@ -93,6 +100,9 @@ class VideoPicture(context: Context, uri: Uri, private val blit: Program, maxSid
     val frameUs: Long
     private val width: Int
     private val height: Int
+    override val limit = maxSide
+    override val reduced: Boolean
+    private val spread: Float               // see video.frag
 
     private var shown = -1L                 // time of the frame in `current`
     private var current: Tex? = null
@@ -123,6 +133,8 @@ class VideoPicture(context: Context, uri: Uri, private val blit: Program, maxSid
         val w = edge("crop-left", "crop-right", MediaFormat.KEY_WIDTH)
         val h = edge("crop-top", "crop-bottom", MediaFormat.KEY_HEIGHT)
         val scale = minOf(1f, maxSide.toFloat() / maxOf(w, h))
+        reduced = scale < 1f
+        spread = if (scale < .67f) .25f else 0f
         val sw = maxOf(2, (w * scale).toInt()); val sh = maxOf(2, (h * scale).toInt())
         width = if (rotation % 180 == 0) sw else sh
         height = if (rotation % 180 == 0) sh else sw
@@ -178,6 +190,42 @@ class VideoPicture(context: Context, uri: Uri, private val blit: Program, maxSid
         return Between(a, ahead!!, part(us, shown, aheadUs))
     }
 
+    // ---- while the timeline is dragged ----
+
+    /** Small copies of frames around the playhead. Going back and forth in them costs nothing. */
+    private val small = java.util.TreeMap<Long, Tex>()
+    private var reached = -1L               // how far the decoder has come while it fills `small`
+
+    /** The frame nearest to a moment that can be shown within a blink. */
+    fun near(us: Long): Tex? {
+        if (current != null && shown >= 0 && us >= shown && us < shown + frameUs) return current
+        fun closest(): Map.Entry<Long, Tex>? {
+            val a = small.floorEntry(us + frameUs / 2); val b = small.higherEntry(us + frameUs / 2)
+            return if (a == null) b else if (b == null || us - a.key <= b.key - us) a else b
+        }
+        closest()?.let { if (kotlin.math.abs(it.key - us) <= frameUs * 2) return it.value }
+        // Go on decoding when the place is just ahead, or else start from the key frame before it.
+        if (reached < 0 || us < reached || us > reached + 1500000) { jump(us); reached = -1 }
+        aheadUs = -1
+        val until = System.nanoTime() + 70000000L
+        var last = -1000000000000L
+        while (next()) {
+            reached = waitingUs
+            val there = waitingUs + frameUs / 2 >= us
+            if (there || waitingUs - last >= frameUs * 3 / 2) {
+                last = waitingUs
+                val k = minOf(1f, 480f / maxOf(width, height))
+                val t = small.remove(waitingUs) ?: if (small.size < 56) Tex(maxOf(2, (width * k).toInt()), maxOf(2, (height * k).toInt()))
+                    else small.remove(if (us - small.firstKey() > small.lastKey() - us) small.firstKey() else small.lastKey())!!
+                val at = waitingUs
+                if (show(t)) small[at] = t else t.release()
+            } else drop()
+            if (there || System.nanoTime() > until && small.isNotEmpty()) break
+        }
+        shown = -1   // the full-size frame is no longer the one the decoder stands at
+        return closest()?.value ?: current
+    }
+
     private fun part(us: Long, a: Long, b: Long) = if (b <= a) 0f else ((us - a).toFloat() / (b - a)).coerceIn(0f, 1f)
 
     override fun at(sourceUs: Long, reversed: Boolean): Tex? {
@@ -189,6 +237,7 @@ class VideoPicture(context: Context, uri: Uri, private val blit: Program, maxSid
         val have = shown >= 0
         if (have && sourceUs >= shown && (sourceUs < shown + frameUs || outputDone && waiting < 0)) return current
         if (!have || sourceUs < shown || sourceUs > shown + 1500000) jump(sourceUs)
+        reached = -1
         var skipped = -1L
         while (next()) {
             if (waitingUs > sourceUs && shown >= 0) break
@@ -217,7 +266,7 @@ class VideoPicture(context: Context, uri: Uri, private val blit: Program, maxSid
         run.forEach { it.second.release() }
         run.clear()
         // One more jump backwards costs a key-frame seek, so keep several frames each time.
-        val keep = if (width * height > 1500000) 8 else 14
+        val keep = (70000000 / (width * height * 4)).coerceIn(3, 14)
         runFrom = maxOf(0, sourceUs - frameUs * keep)
         jump(runFrom)
         while (next()) {
@@ -231,6 +280,7 @@ class VideoPicture(context: Context, uri: Uri, private val blit: Program, maxSid
     }
 
     private fun jump(us: Long) {
+        reached = -1
         if (waiting >= 0) drop()
         extractor.seekTo(us, MediaExtractor.SEEK_TO_PREVIOUS_SYNC)
         if (fed) {
@@ -294,7 +344,10 @@ class VideoPicture(context: Context, uri: Uri, private val blit: Program, maxSid
         Matrix.multiplyMM(m, 0, matrix, 0, upright, 0)
         glDisable(GL_BLEND)
         t.target()
-        blit.use().bind("image", 0, oes, Program.EXTERNAL).draw(texMatrix = m)
+        // A quarter of an output pixel, in the source's own coordinates.
+        val turned = kotlin.math.abs(upright[0]) < .5f
+        blit.use().bind("image", 0, oes, Program.EXTERNAL)
+            .set("spread", spread / (if (turned) t.height else t.width), spread / (if (turned) t.width else t.height)).draw(texMatrix = m)
         return true
     }
 
@@ -303,6 +356,7 @@ class VideoPicture(context: Context, uri: Uri, private val blit: Program, maxSid
         codec.release(); surface.release(); input.release(); extractor.release()
         glDeleteTextures(1, intArrayOf(oes), 0)
         current?.release(); ahead?.release()
+        small.values.forEach { it.release() }; small.clear()
         run.forEach { it.second.release() }
         run.clear()
     }

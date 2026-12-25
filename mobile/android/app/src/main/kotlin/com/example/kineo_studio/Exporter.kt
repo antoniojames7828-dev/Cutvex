@@ -117,7 +117,7 @@ class Exporter(activity: Activity, messenger: BinaryMessenger) {
         }
 
         private fun gif(out: File) {
-            val timeline = NativeTimeline(json); val egl = Egl(); val c = Compositor(activity); val canvas = Tex(width, height)
+            val timeline = NativeTimeline(json); val egl = Egl(); val c = Compositor(activity, exporting = true); val canvas = Tex(width, height)
             var problem: String? = null
             c.onProblem = { problem = it }
             val px = ByteBuffer.allocateDirect(width * height * 4)
@@ -140,23 +140,37 @@ class Exporter(activity: Activity, messenger: BinaryMessenger) {
             } finally { canvas.release(); c.release(); egl.release(); timeline.release() }
         }
 
+        /** The sharpest settings this phone's encoder offers. */
+        private fun MediaFormat.best(mime: String) {
+            val caps = android.media.MediaCodecList(android.media.MediaCodecList.REGULAR_CODECS).findEncoderForFormat(MediaFormat.createVideoFormat(mime, width, height))
+                ?.let { n -> android.media.MediaCodecList(android.media.MediaCodecList.REGULAR_CODECS).codecInfos.first { it.name == n }.getCapabilitiesForType(mime) } ?: return
+            if (mime == MediaFormat.MIMETYPE_VIDEO_AVC) {
+                val high = caps.profileLevels.filter { it.profile == MediaCodecInfo.CodecProfileLevel.AVCProfileHigh }.maxOfOrNull { it.level }
+                // Big sizes need a high level; the encoder lowers it when it can.
+                if (high != null && android.os.Build.VERSION.SDK_INT >= 26) { setInteger(MediaFormat.KEY_PROFILE, MediaCodecInfo.CodecProfileLevel.AVCProfileHigh); setInteger(MediaFormat.KEY_LEVEL, high) }
+            }
+            val modes = caps.encoderCapabilities
+            if (modes.isBitrateModeSupported(MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_VBR)) setInteger(MediaFormat.KEY_BITRATE_MODE, MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_VBR)
+        }
+
         private fun encode(out: File) {
             val timeline = NativeTimeline(json)
             val muxer = MediaMuxer(out.path, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
             val tracks = Tracks(muxer)
-            val video = Encoder(if (hevc) MediaFormat.MIMETYPE_VIDEO_HEVC else MediaFormat.MIMETYPE_VIDEO_AVC, tracks, 0) {
+            val video = Encoder(if (hevc) MediaFormat.MIMETYPE_VIDEO_HEVC else MediaFormat.MIMETYPE_VIDEO_AVC, tracks, 0) { it, extra ->
                 MediaFormat.createVideoFormat(it, width, height).apply {
                     setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface)
                     setInteger(MediaFormat.KEY_BIT_RATE, bitrate)
                     setInteger(MediaFormat.KEY_FRAME_RATE, fps)
-                    setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 1)
+                    setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 2)
+                    if (extra) best(it)
                     setInteger(MediaFormat.KEY_COLOR_STANDARD, MediaFormat.COLOR_STANDARD_BT709)
                     setInteger(MediaFormat.KEY_COLOR_RANGE, MediaFormat.COLOR_RANGE_LIMITED)
                     setInteger(MediaFormat.KEY_COLOR_TRANSFER, MediaFormat.COLOR_TRANSFER_SDR_VIDEO)
                 }
             }
             val surface = video.codec.createInputSurface()
-            val audio = Encoder(MediaFormat.MIMETYPE_AUDIO_AAC, tracks, 1) {
+            val audio = Encoder(MediaFormat.MIMETYPE_AUDIO_AAC, tracks, 1) { it, _ ->
                 MediaFormat.createAudioFormat(it, RATE, 2).apply {
                     setInteger(MediaFormat.KEY_AAC_PROFILE, MediaCodecInfo.CodecProfileLevel.AACObjectLC)
                     setInteger(MediaFormat.KEY_BIT_RATE, 192000)
@@ -170,7 +184,7 @@ class Exporter(activity: Activity, messenger: BinaryMessenger) {
             try {
                 video.codec.start(); audio.codec.start()
                 egl = Egl().also { it.attach(surface) }
-                compositor = Compositor(activity).also { c -> c.onProblem = { problem = it } }
+                compositor = Compositor(activity, exporting = true).also { c -> c.onProblem = { problem = it } }
                 mixer.prepare(timeline)
                 val frames = maxOf(1L, timeline.durationUs * fps / 1000000)
                 val samples = timeline.durationUs * RATE / 1000000
@@ -231,13 +245,19 @@ class Exporter(activity: Activity, messenger: BinaryMessenger) {
         fun finish() { check(started) { "the encoder produced nothing" }; muxer.stop() }
     }
 
-    private class Encoder(mime: String, private val tracks: Tracks, private val kind: Int, format: (String) -> MediaFormat) {
+    private class Encoder(mime: String, private val tracks: Tracks, private val kind: Int, format: (String, Boolean) -> MediaFormat) {
         val codec: MediaCodec = MediaCodec.createEncoderByType(mime)
         private val info = MediaCodec.BufferInfo()
 
         init {
-            try { codec.configure(format(mime), null, null, MediaCodec.CONFIGURE_FLAG_ENCODE) }
-            catch (e: Exception) { codec.release(); throw IllegalStateException("this phone cannot encode these settings") }
+            try { codec.configure(format(mime, true), null, null, MediaCodec.CONFIGURE_FLAG_ENCODE) }
+            catch (e: Exception) {
+                // Some encoders promise more than they accept: ask again without the extras.
+                try {
+                    codec.reset()
+                    codec.configure(format(mime, false), null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
+                } catch (_: Exception) { codec.release(); throw IllegalStateException("this phone cannot encode these settings") }
+            }
         }
 
         fun pcm(block: FloatArray, us: Long) {

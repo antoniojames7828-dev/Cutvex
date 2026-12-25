@@ -1,0 +1,10 @@
+#!/bin/sh
+# Fetches the speech model for automatic captions (OpenAI Whisper "base", MIT licence, 60 MB). It becomes part of the APK, so the app
+# works without internet and without a server. Use it as: tools/get_speech_model.sh [target file]
+set -e
+to=${1:-mobile/android/app/src/main/assets/speech/model.bin}
+mkdir -p "$(dirname "$to")"
+test -s "$to" || curl -fL --retry 5 --retry-all-errors -o "$to" https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-base-q5_1.bin
+sha256sum "$to"
+SUM=
+test -z "$SUM" || echo "$SUM  $to" | sha256sum -c -

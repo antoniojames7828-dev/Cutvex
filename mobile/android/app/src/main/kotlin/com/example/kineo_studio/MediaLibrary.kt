@@ -18,6 +18,7 @@ import android.provider.OpenableColumns
 import io.flutter.plugin.common.BinaryMessenger
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
+import org.json.JSONObject
 import java.io.File
 import java.util.concurrent.Executors
 
@@ -43,6 +44,9 @@ class MediaLibrary(var activity: Activity, messenger: BinaryMessenger) {
                     main.post { result.success(b) }
                 }
                 "appSettings" -> { activity.startActivity(Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", activity.packageName, null))); result.success(null) }
+                "lookPreviews" -> background(result) { lookPreviews(call) }
+                "captions" -> captions(call, result)
+                "stopCaptions" -> { hearing?.stopped = true; result.success(null) }
                 "transitionPreviews" -> background(result) { transitionPreviews(call) }
                 "probe" -> background(result) { probe(Uri.parse(call.argument<String>("uri")!!)) }
                 "thumbnails" -> background(result) { thumbnails(call) }
@@ -71,7 +75,7 @@ class MediaLibrary(var activity: Activity, messenger: BinaryMessenger) {
 
     fun dispose() {
         channel.setMethodCallHandler(null)
-        workers.shutdown(); looks.shutdown()
+        workers.shutdown(); looks.shutdown(); hearing?.stopped = true; listener.shutdown()
     }
 
     private fun background(result: MethodChannel.Result, work: () -> Any?) {
@@ -177,14 +181,9 @@ class MediaLibrary(var activity: Activity, messenger: BinaryMessenger) {
     private fun transitionPreviews(call: MethodCall): Boolean {
         val types = call.argument<List<String>>("types")!!; val paths = call.argument<List<String>>("paths")!!
         val n = call.argument<Int>("frames")!!; val side = call.argument<Int>("side")!!
-        fun square(path: String): Tex {
-            val b = BitmapFactory.decodeFile(path) ?: throw IllegalArgumentException("no picture")
-            val s = minOf(b.width, b.height)
-            return Tex.of(Bitmap.createScaledBitmap(Bitmap.createBitmap(b, (b.width - s) / 2, (b.height - s) / 2, s, s), side, side, true))
-        }
         val egl = Egl()
         try {
-            val a = square(call.argument<String>("a")!!); val b = square(call.argument<String>("b")!!); val strip = Tex(side * n, side)
+            val a = square(call.argument<String>("a")!!, side); val b = square(call.argument<String>("b")!!, side); val strip = Tex(side * n, side)
             val px = java.nio.ByteBuffer.allocateDirect(side * n * side * 4)
             for ((k, type) in types.withIndex()) {
                 val program = Compositor.style(activity, Compositor.TRANSITIONS.indexOf(type).coerceAtLeast(0))
@@ -195,17 +194,89 @@ class MediaLibrary(var activity: Activity, messenger: BinaryMessenger) {
                     val m = FloatArray(16)
                     android.opengl.Matrix.setIdentityM(m, 0)
                     m[0] = 2f / n; m[5] = 2f; m[12] = -1f + (2f * f + 1f) / n
-                    program.use().bind("a", 0, a.id).bind("b", 1, b.id).set("p", f / (n - 1f)).set("aspect", 1f).draw(m)
+                    program.use().bind("a", 0, a.id).bind("b", 1, b.id).set("p", f / (n - 1f)).set("aspect", 1f).set("power", 1f).draw(m)
                 }
-                px.position(0)
-                android.opengl.GLES30.glPixelStorei(android.opengl.GLES30.GL_PACK_ALIGNMENT, 1)
-                android.opengl.GLES30.glReadPixels(0, 0, side * n, side, android.opengl.GLES30.GL_RGBA, android.opengl.GLES30.GL_UNSIGNED_BYTE, px)
-                val image = Bitmap.createBitmap(side * n, side, Bitmap.Config.ARGB_8888).also { it.copyPixelsFromBuffer(px) }
-                write(Bitmap.createBitmap(image, 0, 0, side * n, side, Matrix().apply { postScale(1f, -1f) }, false), paths[k])
+                keep(strip, px, paths[k])
             }
             a.release(); b.release(); strip.release()
         } finally { egl.release() }
         return true
+    }
+
+    private fun square(path: String, side: Int): Tex {
+        val b = BitmapFactory.decodeFile(path) ?: throw IllegalArgumentException("no picture")
+        val s = minOf(b.width, b.height)
+        return Tex.of(Bitmap.createScaledBitmap(Bitmap.createBitmap(b, (b.width - s) / 2, (b.height - s) / 2, s, s), side, side, true))
+    }
+
+    /** Reads the picture that was just drawn into [t] and writes it to a file. */
+    private fun keep(t: Tex, px: java.nio.ByteBuffer, path: String) {
+        t.target(clear = false)
+        px.position(0)
+        android.opengl.GLES30.glPixelStorei(android.opengl.GLES30.GL_PACK_ALIGNMENT, 1)
+        android.opengl.GLES30.glReadPixels(0, 0, t.width, t.height, android.opengl.GLES30.GL_RGBA, android.opengl.GLES30.GL_UNSIGNED_BYTE, px)
+        val image = Bitmap.createBitmap(t.width, t.height, Bitmap.Config.ARGB_8888).also { it.copyPixelsFromBuffer(px) }
+        write(Bitmap.createBitmap(image, 0, 0, t.width, t.height, Matrix().apply { postScale(1f, -1f) }, false), path)
+    }
+
+    /** Moving previews of filters or effects on one picture of the clip: [frames] steps side by side in each file. */
+    private fun lookPreviews(call: MethodCall): Boolean {
+        val ids = call.argument<List<String>>("ids")!!; val paths = call.argument<List<String>>("paths")!!
+        val n = call.argument<Int>("frames")!!; val side = call.argument<Int>("side")!!; val filters = call.argument<String>("kind") == "filter"
+        val egl = Egl(); val pool = TexPool()
+        try {
+            val a = square(call.argument<String>("picture")!!, side); val strip = Tex(side * n, side)
+            val px = java.nio.ByteBuffer.allocateDirect(side * n * side * 4)
+            val looks = if (filters) Looks(activity, pool) else null; val copy = Program(activity, "copy.frag")
+            for ((k, id) in ids.withIndex()) {
+                val number = Compositor.EFFECTS.indexOf(id)
+                if (!filters && number < 0) continue
+                val program = if (filters) copy else Compositor.effectStyle(activity, number)
+                if (program.broken) continue
+                val t = looks?.apply(a, JSONObject().put("filter", JSONObject().put("id", id).put("intensity", 1.0)), 0) ?: a
+                strip.target()
+                android.opengl.GLES30.glDisable(android.opengl.GLES30.GL_BLEND)
+                for (f in 0 until n) {
+                    val m = FloatArray(16)
+                    android.opengl.Matrix.setIdentityM(m, 0)
+                    m[0] = 2f / n; m[5] = 2f; m[12] = -1f + (2f * f + 1f) / n
+                    program.use().bind("image", 0, t.id)
+                    if (filters) {
+                        // The picture drifts to and fro.
+                        val swing = kotlin.math.sin(2 * Math.PI * f / n).toFloat(); val view = FloatArray(16)
+                        android.opengl.Matrix.setIdentityM(view, 0)
+                        android.opengl.Matrix.translateM(view, 0, .07f + .07f * swing, .05f, 0f)
+                        android.opengl.Matrix.scaleM(view, 0, .86f, .86f, 1f)
+                        program.set("opacity", 1f).draw(m, view)
+                    } else program.set("texel", 1f / side, 1f / side).set("aspect", 1f).set("secs", .35f + 1.9f * f / n).set("power", 1f).draw(m)
+                }
+                keep(strip, px, paths[k])
+                if (t !== a) pool.give(t)
+                if (!filters) program.release()
+            }
+            a.release(); strip.release(); looks?.release()
+        } finally { pool.release(); egl.release() }
+        return true
+    }
+
+    // ---- automatic captions, made on the phone ----
+
+    private var hearing: SpeechText? = null
+    private val listener = Executors.newSingleThreadExecutor()
+
+    private fun captions(call: MethodCall, result: MethodChannel.Result) {
+        hearing?.stopped = true
+        val s = SpeechText(activity.applicationContext) { p -> main.post { channel.invokeMethod("captionProgress", p) } }
+        hearing = s
+        listener.execute {
+            try {
+                val words = s.run(call.argument<String>("json")!!, call.argument<String>("language")!!)
+                main.post { if (s.stopped) result.success(null) else result.success(words) }
+            } catch (e: Throwable) {
+                android.util.Log.e("Cutvex", "captions", e)
+                main.post { result.error("SPEECH", e.message ?: e.javaClass.simpleName, null) }
+            }
+        }
     }
 
     private fun long(call: MethodCall, name: String) = call.argument<Number>(name)!!.toLong()

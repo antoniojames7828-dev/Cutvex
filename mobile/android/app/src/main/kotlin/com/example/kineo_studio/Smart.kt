@@ -43,12 +43,19 @@ class Smart(context: Context, private val pool: TexPool, private val copy: Progr
     private var segmenter: Segmenter? = null
     private val masks = LinkedHashMap<String, Tex>()
 
+    /** While playing, the newest finished mask is used and the next one is made on another thread. */
+    @Volatile var live = false
+    private val worker by lazy { java.util.concurrent.Executors.newSingleThreadExecutor() }
+    private val busy = java.util.concurrent.atomic.AtomicBoolean(false)
+    private val fresh = java.util.concurrent.ConcurrentHashMap<String, Triple<Int, Int, ByteBuffer>>()
+    private val moving = HashMap<String, Tex>()
+
     fun needed(l: JSONObject) = l.optJSONObject("look")?.let { k -> KEYS.any { k.has(it) } } ?: false
 
     fun apply(t: Tex, l: JSONObject): Tex {
         val look = l.getJSONObject("look")
         val cut = look.optJSONObject("cutout")
-        val person = if (cut != null) mask(t, "${l.getString("source")} ${l.getLong("sourceTimeUs")}") else null
+        val person = if (cut != null) mask(t, l.getString("clipId"), "${l.getString("source")} ${l.getLong("sourceTimeUs")}") else null
         val boxes = faces(look.optJSONArray("faces"), l.getLong("sourceTimeUs"))
         val skin = look.optJSONObject("retouch"); val lamp = look.optJSONObject("light")
         val out = pool.take(t.width, t.height)
@@ -71,12 +78,32 @@ class Smart(context: Context, private val pool: TexPool, private val copy: Progr
     }
 
     /** Where people are, 0 to 255 for every point of a 256-wide picture. */
-    private fun mask(t: Tex, key: String): Tex? {
+    private fun mask(t: Tex, clip: String, key: String): Tex? {
         masks[key]?.let { return it }
         return try {
+            if (live) {
+                fresh.remove(clip)?.let { (w, h, px) -> moving.put(clip, Tex(w, h, px))?.release() }
+                val last = moving[clip]
+                if (!busy.getAndSet(true)) {
+                    val b = picture(t)
+                    worker.execute { try { fresh[clip] = find(b) } catch (e: Exception) { Log.e("Cutvex", "segmentation", e) } finally { busy.set(false) } }
+                }
+                if (last != null) return last
+            }
+            val (w, h, px) = find(picture(t))
+            Tex(w, h, px).also { masks[key] = it; while (masks.size > 6) masks.remove(masks.keys.first())!!.release() }
+        } catch (e: Exception) { Log.e("Cutvex", "segmentation", e); null }
+    }
+
+    private fun picture(t: Tex): Bitmap {
             val w = 256; val h = maxOf(32, 256 * t.height / t.width / 2 * 2).coerceAtMost(512)
             val b = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
             b.copyPixelsFromBuffer(snapshot(t, w, h, copy, pool))
+            return b
+    }
+
+    @Synchronized
+    private fun find(b: Bitmap): Triple<Int, Int, ByteBuffer> {
             val s = segmenter ?: Segmentation.getClient(SelfieSegmenterOptions.Builder().setDetectorMode(SelfieSegmenterOptions.SINGLE_IMAGE_MODE).build()).also { segmenter = it }
             val m = Tasks.await(s.process(InputImage.fromBitmap(b, 0)), 5, TimeUnit.SECONDS)
             val px = ByteBuffer.allocateDirect(m.width * m.height * 4)
@@ -87,8 +114,7 @@ class Smart(context: Context, private val pool: TexPool, private val copy: Progr
                 px.put(at, a).put(at + 1, a).put(at + 2, a).put(at + 3, -1)
             }
             px.position(0)
-            Tex(m.width, m.height, px).also { masks[key] = it; while (masks.size > 6) masks.remove(masks.keys.first())!!.release() }
-        } catch (e: Exception) { Log.e("Cutvex", "segmentation", e); null }
+            return Triple(m.width, m.height, px)
     }
 
     /** Flat list of time and strength. */
@@ -117,7 +143,7 @@ class Smart(context: Context, private val pool: TexPool, private val copy: Progr
         }
     }
 
-    fun release() { masks.values.forEach { it.release() }; masks.clear(); segmenter?.close(); segmenter = null }
+    fun release() { worker.shutdown(); masks.values.forEach { it.release() }; masks.clear(); moving.values.forEach { it.release() }; moving.clear(); segmenter?.close(); segmenter = null }
     private companion object { val KEYS = listOf("cutout", "privacy", "retouch", "denoise", "light", "flicker") }
 }
 

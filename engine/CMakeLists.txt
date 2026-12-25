@@ -53,3 +53,7 @@ if(ANDROID)
   target_link_options(shine PRIVATE -Wl,-z,max-page-size=16384)
   target_link_libraries(cutvex PRIVATE shine)
 endif()
+
+if(ANDROID)
+  add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/../speech speech)
+endif()

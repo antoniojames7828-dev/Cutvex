@@ -13,7 +13,7 @@ def style(n):
     prog = c.program(vertex_shader=(root / "quad.vert").read_text(), fragment_shader=(root / "transition.frag").read_text().replace("\n", f"\n#define STYLE {n}\n", 1))
     place = np.eye(4, dtype="f4"); place[0, 0] = place[1, 1] = 2
     prog["place"].write(place.tobytes()); prog["texMatrix"].write(np.eye(4, dtype="f4").tobytes())
-    for k, v in (("a", 0), ("b", 1), ("aspect", W / H)):
+    for k, v in (("a", 0), ("b", 1), ("aspect", W / H), ("power", 1.0)):
         if k in prog: prog[k].value = v
     return prog, c.vertex_array(prog, [(c.buffer(np.array([0, 0, 1, 0, 0, 1, 1, 1], "f4").tobytes()), "2f", "corner")])
 f = c.simple_framebuffer((W, H), 3); f.use()

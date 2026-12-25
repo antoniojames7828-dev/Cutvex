@@ -193,7 +193,7 @@ json clipToJson(const Clip& c) {
          {"markers", c.markers}, {"look", c.look}, {"curve", c.curve}};
   if (!c.transition.type.empty())
     j["transition"] = {{"type", c.transition.type}, {"durationUs", c.transition.durationUs},
-                       {"nextId", c.transition.nextId}};
+                       {"nextId", c.transition.nextId}, {"strength", c.transition.strength}};
   return j;
 }
 
@@ -238,7 +238,7 @@ Project projectFromJson(const json& j) {
         c.markers = x.value("markers", std::vector<Us>{});
         if (x.contains("transition")) {
           auto& tr = x["transition"];
-          c.transition = {tr.at("type"), tr.at("durationUs"), tr.at("nextId")};
+          c.transition = {tr.at("type"), tr.at("durationUs"), tr.at("nextId"), tr.value("strength", 1.0)};
         }
         t.clips.push_back(std::move(c));
       }

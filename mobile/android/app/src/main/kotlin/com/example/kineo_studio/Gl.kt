@@ -151,9 +151,10 @@ class Program(context: Context, fragment: String, define: String = "") {
             if (fragment == "video.frag") build(PLAIN_VERTEX, PLAIN_VIDEO)
             else build(file("quad.vert"), "#version 300 es\nprecision highp float;\nin vec2 uv;\nout vec4 color;\n" + when (fragment) {
                 "transition.frag" -> "uniform sampler2D a, b;\nuniform float p;\nvoid main() { color = mix(texture(a, uv), texture(b, uv), p); }"
+                "effect.frag", "smart.frag", "look.frag", "blur.frag" -> "uniform sampler2D image;\nvoid main() { color = texture(image, uv); }"
                 "motion.frag" -> "uniform sampler2D a;\nvoid main() { color = texture(a, uv); }"
                 "layer.frag" -> "uniform sampler2D image;\nuniform float opacity, shadow;\nvoid main() { color = shadow > 0.0 ? vec4(0.0) : texture(image, uv) * opacity; }"
-                else -> "uniform sampler2D image;\nvoid main() { color = texture(image, uv); }"
+                else -> "uniform sampler2D image;\nuniform float opacity;\nvoid main() { color = texture(image, uv) * opacity; }"
             })
         }
         broken = failed
@@ -183,6 +184,7 @@ class Program(context: Context, fragment: String, define: String = "") {
         return p
     }
 
+    fun release() = glDeleteProgram(id)
     private fun at(name: String) = places.getOrPut(name) { glGetUniformLocation(id, name) }
     fun use(): Program { glUseProgram(id); return this }
     fun set(name: String, vararg v: Float): Program {
@@ -219,7 +221,7 @@ class Program(context: Context, fragment: String, define: String = "") {
         /** Only for the automatic test: shaders that must count as refused. */
         @Volatile var refuse: Set<String> = emptySet()
         private val NAMES = mapOf("blur.frag" to "Blurred background", "look.frag" to "Colour, crop and green screen", "smart.frag" to "Smart tools",
-            "motion.frag" to "Smooth slow motion and motion blur", "transition.frag" to "Transition styles", "layer.frag" to "Masks and blend modes", "video.frag" to "Fast video")
+            "motion.frag" to "Smooth slow motion and motion blur", "transition.frag" to "Transition styles", "layer.frag" to "Masks and blend modes", "effect.frag" to "Video effects", "copy.frag" to "Fast drawing", "video.frag" to "Fast video")
         // For chips without the newer way to read video frames.
         private const val PLAIN_VERTEX = "attribute vec2 corner;\nuniform mat4 place;\nuniform mat4 texMatrix;\nvarying vec2 uv;\n" +
             "void main() { uv = (texMatrix * vec4(corner, 0.0, 1.0)).xy; gl_Position = place * vec4(corner - 0.5, 0.0, 1.0); }"

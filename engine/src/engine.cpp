@@ -308,7 +308,7 @@ json setTransition(Ctx& c) {
   const Us want = toUs(c.a.value("durationSec", 0.5));
   const Us room = std::min(m[r.index].durationUs(), m[r.index + 1].durationUs()) / 2;
   if (room < kMinTransitionUs) fail("TOO_SHORT", "the clips at this seam are too short for a transition");
-  r.clip.transition = {c.a.at("type"), std::min(want, room), m[r.index + 1].id};
+  r.clip.transition = {c.a.at("type"), std::min(want, room), m[r.index + 1].id, c.a.value("strength", 1.0)};
   p.relayout();
   return {{"clipId", c.a["clipId"]}, {"appliedDurationUs", r.clip.transition.durationUs}};
 }
@@ -320,7 +320,7 @@ json setTransitionAll(Ctx& c) {
   for (size_t i = 0; i + 1 < m.size(); ++i) {
     const Us room = std::min(m[i].durationUs(), m[i + 1].durationUs()) / 2;
     if (room < kMinTransitionUs) { ++skipped; continue; }
-    m[i].transition = {c.a.at("type"), std::min(toUs(c.a.value("durationSec", 0.5)), room), m[i + 1].id};
+    m[i].transition = {c.a.at("type"), std::min(toUs(c.a.value("durationSec", 0.5)), room), m[i + 1].id, c.a.value("strength", 1.0)};
     ++applied;
   }
   c.p.relayout();
@@ -419,7 +419,7 @@ json exportPlan(Ctx& c) {
   const int fps = a.value("fps", c.p.fps);
   if (fps != 24 && fps != 30 && fps != 60) fail("BAD_PARAM", "fps must be 24, 30 or 60");
   const double kbps = a.contains("videoKbps") ? a["videoKbps"].get<double>()
-                                              : std::round(w * double(h) * fps * (codec == "hevc" ? .07 : .11) / 1000);
+                                              : std::round(w * double(h) * fps * (codec == "hevc" ? .11 : .18) / 1000);
   const double sec = c.p.durationUs() / 1e6;
   return {{"width", w}, {"height", h}, {"fps", fps}, {"codec", codec}, {"videoKbps", kbps}, {"audioKbps", 192},
           {"frames", std::llround(sec * fps)}, {"estimatedBytes", std::llround((kbps + 192) * 1000 / 8 * sec)}};
@@ -464,6 +464,7 @@ const std::vector<Command>& commands() {
   const Param track{"trackIndex", "integer", "0 is the main track. Use the current track count to create a new track", false, 0, 1000};
   const Param trType{"type", "string", "Transition style", true, 0, 0, kTransitions};
   const Param trDur{"durationSec", "number", "Length, 0.1 to 3 seconds. Shortened automatically for short clips", false, .1, 3};
+  const Param trPow{"strength", "number", "0 is a soft mix, 1 the full style", false, 0, 1};
   static const std::vector<Command> table{
     {"addClip", "Add media or text. Video and image go to the end of the main track unless index or trackIndex is given; text and stickers go to the playhead.", Kind::Edit,
      {{"type", "string", "Kind of clip", true, 0, 0, {"video", "image", "audio", "text", "sticker", "adjust"}},
@@ -541,10 +542,18 @@ const std::vector<Command>& commands() {
       {"ease", "string", "Curve to the next keyframe", false, 0, 0, kEases}}, setKeyframe},
     {"clearKeyframes", "Remove all keyframes of one property.", Kind::Edit, {id, {"property", "string", "Property", true, 0, 0, kProps}}, [](Ctx& c) -> json {
        auto r = clipArg(c); r.clip.keyframes.erase(c.a["property"].get<std::string>()); return json::object(); }},
-    {"removeKeyframe", "Remove the keyframes of position, size, rotation and opacity at one moment.", Kind::Edit,
-     {id, {"clipTimeSec", "number", "Seconds from the clip start", true, 0, kMaxSeconds}}, [](Ctx& c) -> json {
+    {"setEase", "Choose how a clip moves from the keyframe at one moment to the next one.", Kind::Edit,
+     {id, {"clipTimeSec", "number", "Seconds from the clip start", true, 0, kMaxSeconds}, {"ease", "string", "Curve to the next keyframe", true, 0, 0, kEases}},
+     [](Ctx& c) -> json {
+       auto r = clipArg(c); const Us t = toUs(c.a["clipTimeSec"]), near = 1000000 / c.p.fps / 2 + 1; int n = 0;
+       for (auto& [prop, ks] : r.clip.keyframes) for (auto& k : ks) if (std::llabs(k.t - t) <= near) { k.ease = c.a["ease"]; ++n; }
+       if (!n) fail("NOT_FOUND", "there is no keyframe here");
+       return {{"changed", n}}; }},
+    {"removeKeyframe", "Remove the keyframes of position, size, rotation and opacity at one moment, or those of the mask.", Kind::Edit,
+     {id, {"clipTimeSec", "number", "Seconds from the clip start", true, 0, kMaxSeconds}, {"mask", "boolean", "Those of the mask instead"}}, [](Ctx& c) -> json {
        auto r = clipArg(c); const Us t = toUs(c.a["clipTimeSec"]), near = 1000000 / c.p.fps / 2 + 1; int gone = 0;
-       for (const char* prop : {"x", "y", "scale", "rotation", "opacity"}) {
+       const std::vector<std::string> own{"x", "y", "scale", "rotation", "opacity"}, masks{"maskX", "maskY", "maskSize", "maskRotation"};
+       for (const auto& prop : c.a.value("mask", false) ? masks : own) {
          auto it = r.clip.keyframes.find(prop);
          if (it == r.clip.keyframes.end()) continue;
          auto& ks = it->second;
@@ -556,10 +565,10 @@ const std::vector<Command>& commands() {
        }
        if (!gone) fail("NOT_FOUND", "there is no keyframe here");
        return {{"removed", gone}}; }},
-    {"setTransition", "Put a transition on the seam after a main-track clip. The two clips overlap for its length.", Kind::Edit, {id, trType, trDur}, setTransition},
+    {"setTransition", "Put a transition on the seam after a main-track clip. The two clips overlap for its length.", Kind::Edit, {id, trType, trDur, trPow}, setTransition},
     {"removeTransition", "Turn the seam after a clip back into a plain cut.", Kind::Edit, {id}, [](Ctx& c) -> json {
        auto r = clipArg(c); r.clip.transition = {}; c.p.relayout(); return json::object(); }},
-    {"setTransitionAll", "Apply one transition to every seam.", Kind::Edit, {trType, trDur}, setTransitionAll},
+    {"setTransitionAll", "Apply one transition to every seam.", Kind::Edit, {trType, trDur, trPow}, setTransitionAll},
     {"setCanvas", "Change canvas ratio, frame rate or background.", Kind::Edit,
      {{"ratio", "string", "Canvas ratio", false, 0, 0, {"9:16", "16:9", "1:1", "4:5", "2.35:1"}}, {"fps", "integer", "24, 30 or 60", false, 24, 60},
       {"background", "object", "{type: solid|blur|gradient|image, ...}"}}, [](Ctx& c) -> json {
@@ -633,6 +642,11 @@ json CutvexEngine::run(const std::string& name, const json& a) {
     to.push_back(std::move(p_)); p_ = std::move(from.back()); from.pop_back();
     store();
     return {{"canUndo", !undo_.empty()}, {"canRedo", !redo_.empty()}};
+  }
+  // Joins the last edit to the one before it, so that dragging a slider is one step back.
+  if (name == "joinEdits") {
+    if (undo_.size() > 1) undo_.pop_back();
+    return json::object();
   }
   auto commit = [&](Project next) {
     auto& t = next.tracks;  // an emptied layer disappears

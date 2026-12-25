@@ -42,6 +42,17 @@ jobs:
         run: |
           cmake -S . -B /tmp/engine && cmake --build /tmp/engine -j
           /tmp/engine/cutvex_tests
+      - name: Test the speech recognition with the real model
+        working-directory: .
+        run: |
+          command -v ffmpeg || sudo apt-get install -yq ffmpeg >/dev/null
+          tools/get_speech_model.sh /tmp/model.bin
+          cmake -S speech -B /tmp/speech -DCMAKE_BUILD_TYPE=Release && cmake --build /tmp/speech -j 2>&1 | tail -3
+          for f in english italian; do
+            ffmpeg -y -v error -i tools/$f.m4a -ar 16000 -ac 1 -c:a pcm_s16le /tmp/$f.wav
+            /tmp/speech/speech_test /tmp/model.bin /tmp/$f.wav auto | tee /tmp/$f.txt
+          done
+          grep -q country /tmp/english.txt && grep -q '^en:' /tmp/english.txt && grep -q '^it:' /tmp/italian.txt && grep -qi video /tmp/italian.txt
       - name: Test the screens on the engine
         run: for n in 1 2 3; do CUTVEX_LIB=/tmp/engine/libcutvex.so flutter test || exit 1; done
 
@@ -64,12 +75,20 @@ jobs:
           cache: true
       - name: Install dependencies
         run: flutter pub get
+      - name: Get the speech model for captions
+        working-directory: .
+        run: tools/get_speech_model.sh
       - name: Build APK
         # The run number makes every build count as newer than the last one.
         run: |
-          build() { flutter build apk --release --build-number=${{ github.run_number }}; }
+          # One small APK for each kind of processor instead of a large one for all.
+          build() { flutter build apk --release --split-per-abi --build-number=${{ github.run_number }}; }
           build || (sleep 60 && build)   # a library server is sometimes unreachable for a moment
-          cp build/app/outputs/flutter-apk/app-release.apk ../cutvex-${{ github.run_number }}.apk
+          cd build/app/outputs/flutter-apk && N=${{ github.run_number }} && TO=$GITHUB_WORKSPACE
+          cp app-arm64-v8a-release.apk $TO/cutvex-$N.apk
+          cp app-armeabi-v7a-release.apk $TO/cutvex-$N-32bit.apk
+          cp app-x86_64-release.apk $TO/cutvex-$N-emulator.apk
+          ls -la $TO/*.apk; unzip -lv $TO/cutvex-$N.apk | sort -k3 -n -r | head -25
       - name: Upload APK
         id: upload
         uses: actions/upload-artifact@v7
@@ -77,6 +96,15 @@ jobs:
           path: cutvex-${{ github.run_number }}.apk
           archive: false # a plain .apk, so a phone can open it without unzipping
           if-no-files-found: error
+      - uses: actions/upload-artifact@v7
+        with:
+          path: cutvex-${{ github.run_number }}-32bit.apk
+          archive: false
+      - uses: actions/upload-artifact@v7
+        with:
+          path: cutvex-${{ github.run_number }}-emulator.apk
+          archive: false
+          retention-days: 3
       - name: Show download link
         run: echo "### [Download cutvex-${{ github.run_number }}.apk](${{ steps.upload.outputs.artifact-url }})" >> "$GITHUB_STEP_SUMMARY"
 
@@ -93,7 +121,7 @@ jobs:
       - uses: actions/checkout@v7
       - uses: actions/download-artifact@v8
         with:
-          name: cutvex-${{ github.run_number }}.apk
+          name: cutvex-${{ github.run_number }}-emulator.apk
           skip-decompress: true
       - name: Allow the emulator to use KVM
         run: |
@@ -110,7 +138,7 @@ jobs:
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
           script: |
             command -v ffmpeg || (sudo apt-get update -q && sudo apt-get install -yq ffmpeg)
-            python3 tools/${{ matrix.test }}.py cutvex-${{ github.run_number }}.apk
+            python3 tools/${{ matrix.test }}.py cutvex-${{ github.run_number }}-emulator.apk
       - name: Show screenshots in the log
         if: always()
         working-directory: .

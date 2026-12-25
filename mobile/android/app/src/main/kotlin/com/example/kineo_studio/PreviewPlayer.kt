@@ -49,10 +49,11 @@ class PreviewPlayer(activity: Activity, messenger: BinaryMessenger, private val 
             }
             // Answers once drawn, so Dart never sends more positions than can be shown.
             "setProject" -> { s?.setProject(call.argument<String>("json")!!, long(call, "posUs")) { result.success(null) } ?: result.success(null); return }
-            "seek" -> { s?.seek(long(call, "posUs")) { result.success(null) } ?: result.success(null); return }
+            "seek" -> { s?.seek(long(call, "posUs"), call.argument<Boolean>("hurry") == true) { result.success(null) } ?: result.success(null); return }
             "play" -> s?.play(long(call, "posUs"), null)
             "loop" -> s?.play(long(call, "startUs"), long(call, "startUs") to long(call, "endUs"))
             "pause" -> s?.pause()
+            "size" -> s?.show(call.argument<Int>("short")!!)
             "nudge" -> s?.nudge(call.argument<String>("json"))
             "dispose" -> { s?.close(); stage = null; keepBackGesture(true) }
             else -> { result.notImplemented(); return }
@@ -95,11 +96,19 @@ class PreviewPlayer(activity: Activity, messenger: BinaryMessenger, private val 
         private var loop: Pair<Long, Long>? = null
         @Volatile private var closed = false
 
-        private val step = object : Runnable {
-            override fun run() {
+        private val screen by lazy { android.view.Choreographer.getInstance() }   // asked for on the drawing thread only
+        private var drawn = -1L; private var told = 0L
+
+        /** Called with every refresh of the screen, so that each frame stays on it for the same time. */
+        private val step = object : android.view.Choreographer.FrameCallback {
+            override fun doFrame(vsync: Long) {
+                if (closed) return
+                try { tick() } catch (e: Exception) { Log.e("Cutvex", "preview", e); stopSound(); send(error = e.message ?: e.javaClass.simpleName) }
+            }
+
+            private fun tick() {
                 val s = speaker ?: return
                 val t = timeline ?: return
-                val began = System.nanoTime()
                 val range = loop
                 var now = s.positionUs()
                 if (range != null && now >= range.second) { restart(range.first); now = range.first }
@@ -110,9 +119,10 @@ class PreviewPlayer(activity: Activity, messenger: BinaryMessenger, private val 
                     return
                 }
                 position = now
-                draw()
-                send()
-                gl.postDelayed(this, maxOf(1L, 33L - (System.nanoTime() - began) / 1000000))
+                val frame = now * t.project.optInt("fps", 30) / 1000000
+                if (frame != drawn) { drawn = frame; draw() }
+                if (System.nanoTime() - told > 100000000L) send()
+                screen.postFrameCallback(this)
             }
         }
 
@@ -146,23 +156,38 @@ class PreviewPlayer(activity: Activity, messenger: BinaryMessenger, private val 
                 send()
             }
             gl.post { main.post(done) }
+            run { timeline?.let { compositor?.prepare(it.project) } }
         }
 
-        private var short = 720
+        private var want = 720     // as many pixels as the picture has on the screen, so that it is sharp there
+        private var limit = 1080   // what this phone can draw in time while playing
+        private val short get() = minOf(want, limit)
         private var slow = 0
 
-        private fun resize(t: NativeTimeline) {
+        /** The picture on the screen has a new size. */
+        fun show(side: Int) = run {
+            val s = side.coerceIn(320, 1080) / 2 * 2
+            if (s > want * 1.05 || s < want * .6) { want = s; timeline?.let { if (resize(it)) draw() } }
+        }
+
+        private fun resize(t: NativeTimeline): Boolean {
             val r = t.project.getString("ratio").split(":").map { it.toDouble() }.let { it[0] / it[1] }
             val w = if (r >= 1) (short * r).toInt() / 2 * 2 else short
             val h = if (r >= 1) short else (short / r).toInt() / 2 * 2
-            if (w == width && h == height && egl?.attached == true) return
+            if (w == width && h == height && egl?.attached == true) return false
             width = w; height = h
             producer.setSize(w, h)
             egl?.attach(producer.surface)
+            return true
         }
 
-        fun seek(us: Long, done: () -> Unit) {
-            run { stopSound(); position = us; draw(); send() }
+        fun seek(us: Long, hurry: Boolean, done: () -> Unit) {
+            run {
+                stopSound(); position = us
+                compositor?.hurry = hurry; compositor?.live = hurry
+                try { draw() } finally { compositor?.hurry = false; compositor?.live = false }
+                if (!hurry) send()
+            }
             gl.post { main.post(done) }
         }
 
@@ -179,20 +204,22 @@ class PreviewPlayer(activity: Activity, messenger: BinaryMessenger, private val 
             run { moved.set(false); compositor?.nudge = newest?.let { JSONObject(it) }; if (speaker == null) draw() }
         }
 
-        fun play(us: Long, range: Pair<Long, Long>?) = run { loop = range; restart(us); gl.post(step) }
+        fun play(us: Long, range: Pair<Long, Long>?) = run { loop = range; drawn = -1; restart(us); screen.removeFrameCallback(step); screen.postFrameCallback(step) }
 
         private fun restart(us: Long) {
             stopSound()
             position = us
             speaker = timeline?.let { Speaker(mixer, it, us) }
+            compositor?.live = true
         }
 
         fun pause() = run { val was = speaker != null; loop = null; stopSound(); if (was) send() }
 
         private fun stopSound() {
-            gl.removeCallbacks(step)
+            screen.removeFrameCallback(step)
             speaker?.stop()
             speaker = null
+            compositor?.live = false
         }
 
         private fun draw() {
@@ -213,15 +240,16 @@ class PreviewPlayer(activity: Activity, messenger: BinaryMessenger, private val 
             val ms = (System.nanoTime() - began) / 1000000
             if (ms > 500) Log.i("Cutvex", "slow frame $ms ms at $position us, ${width}x$height")
             // A phone that cannot keep up gets a smaller preview. Exports are always full size.
-            slow = if (speaker != null && ms > 45) slow + 1 else maxOf(0, slow - 1)
+            slow = if (speaker != null && ms > 34) slow + 1 else maxOf(0, slow - 1)
             if (slow > 12 && short > 360) {
-                slow = 0; short = if (short > 540) 540 else 360
+                slow = 0; limit = if (short > 720) 720 else if (short > 540) 540 else 360
                 Log.i("Cutvex", "preview now $short")
                 resize(t)
             }
         }
 
         private fun send(ended: Boolean = false, error: String? = null) {
+            told = System.nanoTime()
             val m = mapOf("posUs" to position, "playing" to (speaker != null), "ended" to ended, "error" to error,
                 "missing" to Program.missing.toList())
             main.post { if (!closed) sink?.success(m) }
@@ -281,9 +309,16 @@ class PreviewPlayer(activity: Activity, messenger: BinaryMessenger, private val 
         fun positionUs(): Long {
             val heard = try { track.playbackHeadPosition.toLong() and 0xffffffffL } catch (_: Exception) { 0L }
             val clock = (System.nanoTime() - began) / 1000
-            // A phone without working sound output still plays the picture.
-            return startUs + if (heard == 0L && clock > 700000) clock else heard * 1000000 / RATE
+            // The sound card reports its place in jumps. An even clock follows it gently, so that no frame comes early or late.
+            if (heard == 0L) return startUs + if (clock > 700000) clock else 0
+            val real = heard * 1000000 / RATE
+            if (even == Long.MIN_VALUE) even = real - clock
+            val off = real - (clock + even)
+            even += if (kotlin.math.abs(off) > 90000) off else off / 16
+            last = maxOf(last, clock + even)
+            return startUs + last
         }
+        private var even = Long.MIN_VALUE; private var last = 0L
 
         fun stop() {
             running = false
