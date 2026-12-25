@@ -122,7 +122,8 @@ def ffmpeg(*a): sh("ffmpeg", "-y", "-v", "error", *a)
 
 size = [0, 0]
 line = 0   # height of the toolbar on the screen
-GENERAL = {"Edit", "Audio", "Text", "Overlay", "Stickers", "Filters", "Adjust all", "Canvas", "Draw", "Add media"}
+GENERAL = {"Edit", "Audio", "Text", "Captions", "Stickers", "Adjust all", "Aspect ratio", "Draw", "Add media"}
+BOTH = {"Overlay", "Mask", "Keyframe", "Remove BG", "Effects", "Filters", "Split"}   # act on the clip under the playhead when none is chosen
 
 
 def install(*media):
@@ -158,12 +159,12 @@ def tool(name):
     seen = nodes()
     back = [n for n in seen if n[0] == "Back to all tools"]
     if name in GENERAL and back: press(back[0][1]); time.sleep(1.5)
-    if name not in GENERAL and not back: tap("^Edit$"); time.sleep(1.5)
+    if name not in GENERAL and name not in BOTH and not back: tap("^Edit$"); time.sleep(1.5)
     global line
     if not line: b = wait("^Split$")[0][1]; line = (b[1] + b[3]) // 2
     for _ in range(3): adb("shell", f"input swipe {size[0]//4} {line} {size[0]*4//5} {line} 200")
     time.sleep(1)
-    for _ in range(9):
+    for _ in range(14):
         hit = [n for n in nodes() if re.match(name + "$", n[0]) and n[1][1] > size[1] * .86 and n[1][2] - n[1][0] > 60]
         if hit: press(hit[0][1]); time.sleep(2); return
         adb("shell", f"input swipe {size[0]*3//4} {line} {size[0]//3} {line} 500"); time.sleep(1)

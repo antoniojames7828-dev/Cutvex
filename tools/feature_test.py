@@ -55,12 +55,12 @@ def drag(box, dx, dy, ms=900):
 # 1 --- layout
 n = {t: b for t, b in nodes()}
 shot("editor")
-play, ai, mute = n["Play"], n.get("AI Agent"), n.get("Mute clip")
+play, ai, mute = n["Play"], n.get("AI Agent"), n.get("Mute all")
 if abs((play[0] + play[2]) / 2 - size[0] / 2) > 12: failures.append("play is not in the middle")
 if not ai or ai[2] > size[0] * .25: failures.append("no AI button on the left")
 if not mute or mute[2] > size[0] * .25: failures.append("no mute button on the left")
 if not (row[1] < n["Add audio"][1] < n["Add text"][1] < n["Split"][1]): failures.append("rows are in the wrong order")
-print("gap layout:", {k: n.get(k) for k in ("Play", "AI Agent", "Mute clip", "Add clip", "Add audio", "Add text", "Split")})
+print("gap layout:", {k: n.get(k) for k in ("Play", "AI Agent", "Mute all", "Add clip", "Add audio", "Add text", "Split")})
 
 # 2 --- every video plays: start to end
 step = size[0] * .5
@@ -73,8 +73,11 @@ wait("^Play$", 90)
 
 # 3 --- mute the second video (5 to 10 s)
 while where() >= 9: scroll(size[0] * .3)
-print("gap muting at", where(), "s"); tap("^Mute clip$"); time.sleep(1)
-if not [t for t, _ in nodes() if t == "Unmute clip"]: failures.append("mute does not show")
+print("gap muting at", where(), "s"); tap("^Mute all$"); time.sleep(1)
+if not [t for t, _ in nodes() if t == "Unmute all"]: failures.append("mute all does not show")
+tap("^Unmute all$"); time.sleep(1); tool("Mute")
+if not [t for t, _ in nodes() if t == "Unmute"]: failures.append("mute of one clip does not show")
+ruler()
 shot("muted")
 
 # 4 --- transitions, one on each seam
@@ -149,11 +152,11 @@ if now != kept: failures.append(f"the project changed when Android rebuilt the s
 tap("^AI Agent$"); time.sleep(3); shot("agent")
 if not [q for q, _ in nodes() if "Connect your server first" in q]: failures.append("the agent does not say what it needs")
 tap("^Server"); time.sleep(2); shot("agent-server")
-if not [q for q, _ in nodes() if "OPENAI_API_KEY" in q]: failures.append("the agent does not say what to set up")
+if not [q for q, _ in nodes() if "What it costs" in q]: failures.append("the guide does not start with the cost")
 tap("^Done$"); time.sleep(1)
 
 # 7 --- blurred background and a filter, then export
-tool("Canvas"); tap("^Blurred video$"); time.sleep(4); tap("^Done$"); time.sleep(1); ruler()
+tool("Aspect ratio"); tap("^Blurred video$"); time.sleep(4); tap("^Done$"); time.sleep(1); ruler()
 final = {}
 for _ in range(8): scroll(step, 500)
 for k in range(7):

@@ -421,7 +421,13 @@ class _TransitionPanelState extends State<TransitionPanel> with _Strips {
         value: _showPower ? _power : _seconds,
         min: _showPower ? 0 : .1,
         max: _showPower ? 1 : 3,
-        onMove: (v) => setState(() => _showPower ? _power = v : _seconds = (v * 10).round() / 10),
+        onMove: (v) => setState(() {
+          if (_showPower) {
+            _power = v;
+          } else {
+            _seconds = (v * 10).round() / 10;
+          }
+        }),
         onSet: now == null ? null : (_) => _choose(now),
       ),
     );

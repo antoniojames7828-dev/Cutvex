@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:math' as math;
+import 'dart:ui' show FrameTiming;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -52,12 +53,30 @@ class _EditorScreenState extends State<EditorScreen>
     super.initState();
     _glide = AnimationController(vsync: this, duration: const Duration(milliseconds: 650));
     WidgetsBinding.instance.addObserver(this);
+    WidgetsBinding.instance.addTimingsCallback(_timed);
     try {
       _c = EditorController(widget.state, widget.draftId, this);
       _begin();
     } on EngineException catch (e) {
       _openError = e.message;
     }
+  }
+
+  // How smoothly the screen itself moves, for the phone's log.
+  int _frames = 0, _late = 0, _worst = 0;
+  void _timed(List<FrameTiming> all) {
+    for (final t in all) {
+      final ms = math.max(t.buildDuration.inMilliseconds, t.rasterDuration.inMilliseconds);
+      _frames++;
+      if (ms > 17) _late++;
+      _worst = math.max(_worst, ms);
+    }
+    if (_frames >= 600) _report();
+  }
+
+  void _report() {
+    if (_frames > 60) debugPrint('Cutvex screen: $_frames frames, $_late slow, worst $_worst ms');
+    _frames = _late = _worst = 0;
   }
 
   Future<void> _begin() async {
@@ -274,6 +293,8 @@ class _EditorScreenState extends State<EditorScreen>
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    WidgetsBinding.instance.removeTimingsCallback(_timed);
+    _report();
     _glide.dispose();
     _c?.dispose();
     _thumbs.dispose();
@@ -524,7 +545,6 @@ class _EditorScreenState extends State<EditorScreen>
   /// With nothing selected: what can be added to the video. With a clip selected: what can be done to it.
   Widget _toolbar(EditorController c) {
     final has = c.project.clips.isNotEmpty, k = c.selected;
-    bool isPicture(p.Clip k) => k.isVideo || k.isImage;
     final tools = k == null
         ? [
             _button('Edit', Icons.content_cut_rounded, has ? () => c.select(c.target!.id) : null),

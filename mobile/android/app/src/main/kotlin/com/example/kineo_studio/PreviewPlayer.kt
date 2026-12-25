@@ -98,6 +98,7 @@ class PreviewPlayer(activity: Activity, messenger: BinaryMessenger, private val 
 
         private val screen by lazy { android.view.Choreographer.getInstance() }   // asked for on the drawing thread only
         private var drawn = -1L; private var told = 0L
+        private var shownFrames = 0; private var lateFrames = 0L; private var drawNs = 0L
 
         /** Called with every refresh of the screen, so that each frame stays on it for the same time. */
         private val step = object : android.view.Choreographer.FrameCallback {
@@ -120,7 +121,11 @@ class PreviewPlayer(activity: Activity, messenger: BinaryMessenger, private val 
                 }
                 position = now
                 val frame = now * t.project.optInt("fps", 30) / 1000000
-                if (frame != drawn) { drawn = frame; draw() }
+                if (frame != drawn) {
+                    val began = System.nanoTime(); val skipped = if (drawn >= 0) maxOf(0L, frame - drawn - 1) else 0L
+                    drawn = frame; draw()
+                    shownFrames++; lateFrames += skipped; drawNs += System.nanoTime() - began
+                }
                 if (System.nanoTime() - told > 100000000L) send()
                 screen.postFrameCallback(this)
             }
@@ -216,6 +221,8 @@ class PreviewPlayer(activity: Activity, messenger: BinaryMessenger, private val 
         fun pause() = run { val was = speaker != null; loop = null; stopSound(); if (was) send() }
 
         private fun stopSound() {
+            if (shownFrames > 0) Log.i("Cutvex", "played $shownFrames frames, $lateFrames left out, ${drawNs / shownFrames / 1000} us each at ${width}x$height")
+            shownFrames = 0; lateFrames = 0; drawNs = 0
             screen.removeFrameCallback(step)
             speaker?.stop()
             speaker = null

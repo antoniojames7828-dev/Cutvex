@@ -71,23 +71,23 @@ def to_start():
         adb("shell", f"input swipe {size[0]//5} {y + 30} {size[0]*4//5} {y + 30} 700"); time.sleep(2)
     raise SystemExit("FAILED: clip 1 cannot be reached")
 adb("shell", f"input tap {size[0]//5} {int(size[1]*.67)}"); time.sleep(1)      # ruler: nothing selected
-tool("Canvas"); tap("^Blurred video$"); time.sleep(3); picture("canvas-blur"); tap("^Done$"); time.sleep(1)
+tool("Aspect ratio"); tap("^Blurred video$"); time.sleep(3); picture("canvas-blur"); tap("^Done$"); time.sleep(1)
 to_start()
 tool("Speed"); tap("^2x$"); time.sleep(2); tap("^Curve"); time.sleep(1); tap("^Ramp up$"); time.sleep(4); shot("speed-curve"); tap("^Done$"); time.sleep(1)
-tool("Colour"); tap("^Noir$"); time.sleep(3); picture("noir")
+tool("Filters"); tap("^Noir$"); time.sleep(3); picture("noir"); tap("^Done$"); time.sleep(1); tool("Adjust")
 f = f"{OUT}/{shots_now():02d}-noir.png"
 r, g, b = sh("ffmpeg", "-v", "error", "-i", f, "-vf", "crop=8:8:iw*0.1:ih*0.45,scale=1:1,format=rgb24", "-f", "rawvideo", "-", binary=True)[:3]
 print("gap noir pixel:", (r, g, b))
 if max(r, g, b) - min(r, g, b) > 12: failures.append("the Noir filter left colour behind")
 tap("^Wheels"); time.sleep(2); shot("wheels"); tap("^Curves"); time.sleep(2); shot("curves"); tap("^Done$"); time.sleep(1)
-tool("Cutout"); tap("^Mask"); time.sleep(1); tap("^Circle$"); time.sleep(3); picture("mask"); tap("^Done$"); time.sleep(1)
+tool("Mask"); tap("^Circle$"); time.sleep(3); picture("mask"); tap("^Done$"); time.sleep(1)
 def up(): adb("shell", f"input swipe {size[0]//2} {int(size[1]*.88)} {size[0]//2} {int(size[1]*.70)} 500"); time.sleep(1.5)
 tool("Motion"); up(); up(); up(); tap("^Zoom in$"); time.sleep(3); shot("motion"); tap("^Done$"); time.sleep(1)
 tool("Blend"); shot("layer-look"); tap("^Done$"); time.sleep(1)
 tool("Crop"); tap("^Mirror$"); time.sleep(2); picture("crop"); tap("^Done$"); time.sleep(1)
 # ---- Phase 5 ----
 to_start()
-tool("Smart"); tap("^Remove background"); time.sleep(8); settle(); shot("cutout"); tap("^Done$"); time.sleep(1)
+tool("Remove BG"); tap("^Remove background$"); time.sleep(8); settle(); shot("cutout"); tap("^Done$"); time.sleep(1)
 tap("^Undo$"); time.sleep(3)
 tool("Smart"); tap("^Picture"); time.sleep(1); tap("^Remove flicker"); time.sleep(20); shot("flicker")
 tap("Smooth slow motion"); time.sleep(6); picture("smooth-slow")
