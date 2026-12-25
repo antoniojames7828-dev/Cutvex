@@ -13,6 +13,7 @@ import org.json.JSONObject
  * you get. All methods must run on the thread that owns the OpenGL context.
  */
 class Compositor(private val context: Context, private val exporting: Boolean = false) {
+    init { Drawn.assets = context.applicationContext.assets }
     private val video = Program(context, "video.frag")
     private val layer = Program(context, "layer.frag")
     private val copy = Program(context, "copy.frag")
@@ -190,6 +191,7 @@ class Compositor(private val context: Context, private val exporting: Boolean = 
     /** Which word of a caption is being spoken; -1 for none. */
     private fun word(style: JSONObject, localUs: Long): Int {
         val times = style.optJSONArray("wordsUs") ?: return -1
+        if (style.optString("wordMode") == "off") return -1
         var w = -1
         for (i in 0 until times.length()) if (times.getLong(i) <= localUs) w = i
         return w

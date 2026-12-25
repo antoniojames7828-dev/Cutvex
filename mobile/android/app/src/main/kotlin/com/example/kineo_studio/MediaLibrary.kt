@@ -44,6 +44,9 @@ class MediaLibrary(var activity: Activity, messenger: BinaryMessenger) {
                     main.post { result.success(b) }
                 }
                 "appSettings" -> { activity.startActivity(Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", activity.packageName, null))); result.success(null) }
+                "openLink" -> try {
+                    activity.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(call.argument<String>("url")))); result.success(null)
+                } catch (e: Exception) { result.error("LINK", "no browser was found", null) }
                 "lookPreviews" -> background(result) { lookPreviews(call) }
                 "captions" -> captions(call, result)
                 "stopCaptions" -> { hearing?.stopped = true; result.success(null) }

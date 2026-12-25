@@ -37,6 +37,9 @@ class Media {
   static Future<String> galleryAccess({bool ask = false}) async =>
       (await _channel.invokeMethod<String>('galleryAccess', {'ask': ask})) ?? 'none';
 
+  /// Opens a page in the phone's browser.
+  static Future<void> openLink(String url) => _channel.invokeMethod('openLink', {'url': url});
+
   static Future<void> appSettings() => _channel.invokeMethod('appSettings');
 
   /// Newest first. Kind is video or image.
@@ -53,6 +56,20 @@ class Media {
   /// Draws every style between two pictures: [frames] steps side by side in one file each.
   static Future<void> transitionPreviews(List<String> types, String a, String b, List<String> paths, int frames, int side) =>
       _channel.invokeMethod('transitionPreviews', {'types': types, 'a': a, 'b': b, 'paths': paths, 'frames': frames, 'side': side});
+
+  /// The same for filters or effects (kind is filter or effect) on one picture.
+  static Future<void> lookPreviews(String kind, List<String> ids, String picture, List<String> paths, int frames, int side) => _channel
+      .invokeMethod('lookPreviews', {'kind': kind, 'ids': ids, 'picture': picture, 'paths': paths, 'frames': frames, 'side': side});
+
+  /// Speech in a project becomes words with times, on the phone itself. Null when it was stopped.
+  static Future<String?> captions(String json, String language, ValueChanged<double> onProgress) {
+    _channel.setMethodCallHandler((c) async {
+      if (c.method == 'captionProgress') onProgress(c.arguments as double);
+    });
+    return _channel.invokeMethod<String>('captions', {'json': json, 'language': language});
+  }
+
+  static Future<void> stopCaptions() => _channel.invokeMethod('stopCaptions');
 
   static Future<MediaInfo> probe(String uri) async =>
       MediaInfo(uri, (await _channel.invokeMapMethod<dynamic, dynamic>('probe', {'uri': uri}))!);

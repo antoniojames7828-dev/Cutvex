@@ -40,6 +40,7 @@ def test_agent(monkeypatch):
     name = "splitClip"
     def handler(q):
         body = json.loads(q.content)
+        assert body["model"] == "gpt-6-luna" and body["reasoning_effort"] == "none"
         assert [t["function"]["name"] for t in body["tools"]] == ["splitClip"] and q.headers["authorization"] == "Bearer k"
         return httpx.Response(200, json={"choices": [{"message": {"content": "Split it.", "tool_calls": [{"function": {"name": name, "arguments": "{\"timeSec\": 2}"}}]}}]})
     fake(monkeypatch, handler)
@@ -54,7 +55,7 @@ def test_video_job(monkeypatch):
     def handler(q):
         u = str(q.url)
         if q.method == "POST": return httpx.Response(200, json={"request_id": "abcd-1234-ef"})
-        assert "/fal-ai/kling-video/requests/abcd-1234-ef" in u
+        assert "/minimax/h3-max-turbo/requests/abcd-1234-ef" in u
         return httpx.Response(200, json={"status": "COMPLETED"} if u.endswith("status") else {"video": {"url": "https://x/v.mp4"}})
     fake(monkeypatch, handler)
     job = client.post("/v1/video", headers=AUTH, json={"prompt": "sea"}).json()["id"]

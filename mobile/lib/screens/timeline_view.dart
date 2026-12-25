@@ -55,7 +55,7 @@ class _TimelineViewState extends State<TimelineView> with SingleTickerProviderSt
       ..addListener(() {
         if (!_fling.isAnimating) return;
         final v = _fling.value.round();
-        _c.seek(v);
+        _c.scrub(v);
         if (v <= 0 || v >= _c.project.durationUs) _fling.stop();
       });
   }
@@ -200,7 +200,7 @@ class _TimelineViewState extends State<TimelineView> with SingleTickerProviderSt
               return;
             }
             _dragPos = (_dragPos - move.dx / _pps * 1e6).clamp(0, _c.project.durationUs.toDouble());
-            _c.seek(_dragPos.round());
+            _c.scrub(_dragPos.round());
           },
           onScaleEnd: (d) {
             final v = -d.velocity.pixelsPerSecond.dx / _pps * 1e6;
@@ -214,9 +214,13 @@ class _TimelineViewState extends State<TimelineView> with SingleTickerProviderSt
             }
           },
           child: ClipRect(
-            child: AnimatedBuilder(
-              animation: Listenable.merge([_c.playhead, widget.thumbs]),
+            child: ListenableBuilder(
+              listenable: widget.thumbs,
               builder: (context, _) {
+              _strips = null;   // something changed: draw the clips anew
+              return ValueListenableBuilder<int>(
+              valueListenable: _c.playhead,
+              builder: (context, _, __) {
                 final origin = centre - _x(_c.playhead.value);
                 final sorting = _held?.onMain ?? false;
                 return Stack(clipBehavior: Clip.hardEdge, children: [
@@ -228,7 +232,7 @@ class _TimelineViewState extends State<TimelineView> with SingleTickerProviderSt
                     child: Stack(clipBehavior: Clip.none, children: [
                       Positioned.fill(
                           child: CustomPaint(painter: _Ruler(origin: origin, pps: _pps, color: Look.black.dim))),
-                      if (sorting) ..._sortTiles(width) else ..._clips(origin, width),
+                      if (sorting) ..._sortTiles(width) else _moving(origin, width),
                       if (!sorting) ..._extra(origin, width),
                     ]),
                   ),
@@ -262,11 +266,34 @@ class _TimelineViewState extends State<TimelineView> with SingleTickerProviderSt
                       ),
                     ),
                 ]);
+              });
               },
             ),
           ),
         );
       });
+
+  // The clips are drawn once for a stretch three screens wide. While the timeline moves, that drawing is only shifted,
+  // which costs next to nothing. It is made again when it runs out or something in it changes.
+  Widget? _strips;
+  double _base = 0;
+  int? _lit;
+
+  Widget _moving(double origin, double width) {
+    final here = _c.selected == null ? null : _c.keyframeHere(_c.selected!);
+    if (_strips == null || (origin - _base).abs() > width * .9 || here != _lit) {
+      _base = origin;
+      _lit = here;
+      _strips = RepaintBoundary(child: Stack(clipBehavior: Clip.none, children: _clips(origin + width, width * 3)));
+    }
+    return Positioned(
+      left: -width,
+      width: width * 3,
+      top: 0,
+      bottom: 0,
+      child: Transform.translate(offset: Offset(origin - _base, 0), child: _strips),
+    );
+  }
 
   /// Position and length, fixed at the left while the ruler runs underneath.
   Widget _time() => Positioned(
@@ -290,46 +317,44 @@ class _TimelineViewState extends State<TimelineView> with SingleTickerProviderSt
         )),
       );
 
-  /// Silences the clip under the playhead, or the selected one.
+  /// Silences every video at once, or lets them all sound again.
   Widget _mute() {
-    // A selected layer without sound gives way to the main clip under the playhead.
-    final s = _c.selected, k = s != null && s.hasAudio ? s : _c.mainHere;
-    if (k == null) return const SizedBox.shrink();
-    final off = k.muted || !k.hasAudio;
+    if (_c.project.clips.isEmpty) return const SizedBox.shrink();
+    final can = _c.canMuteAll, off = _c.allMuted;
+    void tap() {
+      final error = _c.toggleMuteAll();
+      if (error != null) widget.onError(error);
+    }
+
     return Positioned(
       left: 8,
       top: _clipTop + (_clipH - 48) / 2 - _down,
       child: Semantics(
         button: true,
         excludeSemantics: true,
-        label: k.hasAudio && k.muted ? 'Unmute clip' : 'Mute clip',
-        onTap: () => _toggleMute(k),
+        label: off ? 'Unmute all' : 'Mute all',
+        onTap: tap,
         child: Material(
           color: const Color(0xE615161C),
           borderRadius: BorderRadius.circular(12),
           child: InkWell(
             borderRadius: BorderRadius.circular(12),
-            onTap: () => _toggleMute(k),
+            onTap: tap,
             child: SizedBox(
-              width: 52,
+              width: 54,
               height: 48,
               child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
-                Icon(off ? Icons.volume_off_rounded : Icons.volume_up_rounded,
-                    size: 21, color: !k.hasAudio ? Look.black.dim : k.muted ? const Color(0xFFFF6B7D) : Colors.white),
+                Icon(off || !can ? Icons.volume_off_rounded : Icons.volume_up_rounded,
+                    size: 21, color: !can ? Look.black.dim : off ? const Color(0xFFFF6B7D) : Colors.white),
                 const SizedBox(height: 2),
-                Text(k.hasAudio && k.muted ? 'Unmute' : 'Mute clip',
-                    textScaler: TextScaler.noScaling, style: TextStyle(fontSize: 9.5, height: 1, color: k.hasAudio ? Colors.white : Look.black.dim)),
+                Text(off ? 'Unmute all' : 'Mute all',
+                    textScaler: TextScaler.noScaling, style: TextStyle(fontSize: 9.5, height: 1, color: can ? Colors.white : Look.black.dim)),
               ]),
             ),
           ),
         ),
       ),
     );
-  }
-
-  void _toggleMute(p.Clip k) {
-    final error = _c.toggleMute(k);
-    if (error != null) widget.onError(error);
   }
 
   /// While a main clip is held, every clip shrinks to a tile so any place is close.
@@ -486,6 +511,11 @@ class _TimelineViewState extends State<TimelineView> with SingleTickerProviderSt
             if (c.reversed)
               const Positioned(left: 4, bottom: 3, child: Icon(Icons.fast_rewind_rounded, size: 15)),
             if (c.frozen) const Positioned(left: 4, bottom: 3, child: Icon(Icons.ac_unit_rounded, size: 14)),
+            if (c.isVideo && c.hasAudio && c.muted)
+              const Positioned(
+                  right: 4,
+                  top: 3,
+                  child: Icon(Icons.volume_off_rounded, size: 14, color: Color(0xFFFF6B7D), shadows: [Shadow(blurRadius: 3)])),
           ]),
         ),
       );

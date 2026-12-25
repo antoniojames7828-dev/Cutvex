@@ -9,7 +9,8 @@ import 'package:kineo_studio/core/project.dart';
 import 'package:kineo_studio/main.dart';
 import 'package:kineo_studio/screens/look_sheet.dart';
 import 'package:kineo_studio/screens/sticker_sheet.dart';
-import 'package:kineo_studio/screens/transition_sheet.dart';
+import 'package:kineo_studio/screens/style_panels.dart';
+import 'package:kineo_studio/screens/text_sheet.dart';
 
 /// Runs the real screens on the real C++ engine (CUTVEX_LIB). Only Android itself is faked.
 void main() {
@@ -17,6 +18,7 @@ void main() {
   late List<String> gallery;
   var access = 'full';
   final exports = <Map<dynamic, dynamic>>[];
+  Map<String, dynamic>? heard; // what the speech recognition was given
 
   setUp(() {
     dir = Directory.systemTemp.createTempSync('cutvex_test');
@@ -56,6 +58,10 @@ void main() {
             'type': video ? 'video' : 'image', 'name': uri, 'durationUs': video ? 4000000 : 0,
             'width': 1080, 'height': 1920, 'hasAudio': video,
           };
+      }
+      if (c.method == 'captions') {
+        heard = jsonDecode((c.arguments as Map)['json'] as String) as Map<String, dynamic>;
+        return '{"language":"it","error":"","words":[["Ciao",0.4,0.7],["a",0.7,0.8],["tutti,",0.8,1.2],["oggi",2.0,2.4],["andiamo",2.4,2.9],["al",2.9,3.0],["mare.",3.0,3.5]]}';
       }
       if (c.method == 'colors') return <double>[.4, .4, .4, .2, .2];
       if (c.method == 'faces') return '[{"t":0,"b":[[0.5,0.4,0.1,0.1]]}]';
@@ -212,12 +218,13 @@ void main() {
     await choose(t);
   }
 
-  const general = {'Edit', 'Audio', 'Text', 'Overlay', 'Stickers', 'Filters', 'Adjust all', 'Canvas', 'Draw', 'Add media'};
+  const general = {'Edit', 'Audio', 'Text', 'Captions', 'Stickers', 'Adjust all', 'Aspect ratio', 'Draw', 'Add media'};
+  const both = {'Overlay', 'Mask', 'Keyframe', 'Remove BG', 'Effects', 'Filters', 'Split'};
 
   Future<void> tool(WidgetTester t, String name) async {
     final back = find.bySemanticsLabel('Back to all tools');
     if (general.contains(name) && back.evaluate().isNotEmpty) await t.tap(back);
-    if (!general.contains(name) && back.evaluate().isEmpty) await t.tap(find.text('Edit'));
+    if (!general.contains(name) && !both.contains(name) && back.evaluate().isEmpty) await t.tap(find.text('Edit'));
     await settle(t);
     await t.drag(find.byKey(const ValueKey('toolbar')), const Offset(2000, 0));
     await settle(t);
@@ -388,9 +395,12 @@ void main() {
     await t.tap(find.bySemanticsLabel('Done'));
     await settle(t);
 
-    await tool(t, 'Colour');
+    await tool(t, 'Filters');
     await t.tap(find.text('Cinema'));
     await settle(t);
+    await t.tap(find.bySemanticsLabel('Done'));
+    await settle(t);
+    await tool(t, 'Adjust');
     await t.ensureVisible(find.text('Wheels'));
     await settle(t);
     await t.tap(find.text('Wheels'));
@@ -414,9 +424,7 @@ void main() {
     expect(saved().clips.first.valueAt('x', 0), greaterThan(.04)); // moved, still animated
     expect(saved().clips.first.animated, isTrue);
 
-    await tool(t, 'Cutout');
-    await t.tap(find.text('Mask'));
-    await settle(t);
+    await tool(t, 'Mask');
     await t.tap(find.text('Lasso'));
     await settle(t);
     await t.timedDrag(find.byType(Texture), const Offset(60, 80), const Duration(milliseconds: 400));
@@ -435,7 +443,8 @@ void main() {
     await settle(t);
     expect(saved().clips.first.shownAspect, closeTo(1, .001));
 
-    await tool(t, 'Canvas');
+    await tool(t, 'Aspect ratio');
+    expect(find.text('Aspect ratio'), findsOneWidget); // the panel's title
     await t.tap(find.text('4:5'));
     await settle(t);
     await t.tap(find.text('Blurred video'));
@@ -471,7 +480,7 @@ void main() {
     await settle(t);
     await t.scrollUntilVisible(find.text('Ask the AI Agent'), 60,
         scrollable: find.ancestor(of: find.text('Ask for a change'), matching: find.byType(Scrollable)).first);
-    expect(find.text('Connect your server first'), findsWidgets);
+    expect(find.textContaining('Connect your server first'), findsWidgets);
     await t.scrollUntilVisible(find.text('Polish the whole video'), -60,
         scrollable: find.ancestor(of: find.text('Ask for a change'), matching: find.byType(Scrollable)).first);
     await t.ensureVisible(find.text('Polish the whole video'));
@@ -535,11 +544,22 @@ void main() {
     await t.timedDragFrom(const Offset(80, 760), const Offset(180, 0), const Duration(seconds: 2));
     await settle(t);
     expect(find.bySemanticsLabel('Seam 2'), findsOneWidget);
-    await t.tap(find.bySemanticsLabel('Mute clip'));
+    await t.tap(find.bySemanticsLabel('Mute all'));
     await settle(t);
-    expect([for (final c in saved().clips) c.muted], [false, false, true]); // the one under the playhead
-    await t.tap(find.bySemanticsLabel('Unmute clip'));
+    expect([for (final c in saved().clips) c.muted], [true, true, true]);
+    await t.tap(find.bySemanticsLabel('Unmute all'));
     await settle(t);
+    expect(saved().clips.any((c) => c.muted), isFalse);
+    await tool(t, 'Mute'); // only the clip under the playhead
+    expect([for (final c in saved().clips) c.muted], [false, false, true]);
+    expect(find.bySemanticsLabel('Mute all'), findsOneWidget); // two still sound
+    await t.tap(find.bySemanticsLabel('Mute all'));
+    await settle(t);
+    expect(saved().clips.every((c) => c.muted), isTrue);
+    await t.tap(find.byTooltip('Undo')); // one step
+    await settle(t);
+    expect([for (final c in saved().clips) c.muted], [false, false, true]);
+    await tool(t, 'Unmute');
     expect(saved().clips.any((c) => c.muted), isFalse);
     final ai = t.getRect(find.bySemanticsLabel('AI Agent'));
     expect((ai.left < 40, ai.width >= 48), (true, true));
@@ -623,6 +643,207 @@ void main() {
     await t.tap(find.bySemanticsLabel('Remove keyframe'));
     await settle(t);
     expect(o().keyframeTimes, hasLength(1));
+    await close(t);
+  });
+
+  testWidgets('typing: the video stays large and nothing lies over it', (t) async {
+    gallery = ['content://a.mp4'];
+    await start(t);
+    t.view.physicalSize = const Size(720, 1600); // the first tester's phone
+    t.view.devicePixelRatio = 2;
+    await settle(t);
+    await tool(t, 'Text');
+    await t.tap(find.text('Add text'));
+    t.view.viewInsets = const FakeViewPadding(bottom: 650);
+    await settle(t);
+    final screen = t.getRect(find.byType(Texture)), panel = t.getRect(find.byType(TextPanel));
+    expect(screen.height, greaterThan(280)); // of the 475 above the keyboard
+    expect(screen.bottom, lessThanOrEqualTo(panel.top));
+    expect(panel.bottom, lessThanOrEqualTo(475));
+    expect(find.bySemanticsLabel('Resize and rotate'), findsNothing);
+    expect(find.text('Font').hitTestable(), findsOneWidget);
+    await t.enterText(find.byType(TextField), 'Mare');
+    await settle(t);
+    await t.tap(find.text('Font'));
+    t.view.resetViewInsets();
+    await settle(t);
+    await t.tap(find.text('Headline'));
+    await settle(t);
+    await t.tap(find.bySemanticsLabel('Done'));
+    await settle(t);
+    final c = saved().layers[1].clips.single;
+    expect((c.text, c.style['font'], c.style['bold']), ('Mare', 'asset:Anton', false));
+    await close(t);
+  });
+
+  testWidgets('automatic captions: create, correct, split, join, style, place', (t) async {
+    gallery = ['content://a.mp4', 'content://b.mp4'];
+    await start(t);
+    await t.tap(find.bySemanticsLabel('Mute all')); // speech is found in muted videos too
+    await settle(t);
+    await tool(t, 'Captions');
+    await t.tap(find.text('Create captions'));
+    await settle(t);
+    expect([for (final c in ((heard!['tracks'] as List).first as Map)['clips'] as List) (c as Map)['muted']], [false, false]);
+    expect(saved().clips.every((c) => c.muted), isTrue); // the project itself is as it was
+    List<Clip> lines() => [for (final c in saved().all) if (c.isText) c]..sort((a, b) => a.startUs.compareTo(b.startUs));
+    expect([for (final c in lines()) c.text], ['Ciao a tutti,', 'oggi andiamo al mare.']);
+    expect(lines().first.startUs, closeTo(400000, 20000));
+    expect((lines()[1].style['wordsUs'] as List)[1], closeTo(400000, 1000));
+    await settle(t);
+    await t.pump(const Duration(seconds: 5));
+    await t.tap(find.text('oggi andiamo al mare.'));
+    await settle(t);
+    await t.enterText(find.byType(TextField), 'domani andiamo al mare');
+    await t.testTextInput.receiveAction(TextInputAction.done);
+    await settle(t);
+    expect(lines()[1].text, 'domani andiamo al mare');
+    expect((lines()[1].style['wordsUs'] as List)[1], closeTo(400000, 1000)); // same number of words: same times
+
+    await t.tap(find.text('domani andiamo al mare'));
+    await settle(t);
+    t.widget<TextField>(find.byType(TextField)).controller!.selection = const TextSelection.collapsed(offset: 14);
+    await t.tap(find.text('Split here'));
+    await settle(t);
+    expect([for (final c in lines()) c.text], ['Ciao a tutti,', 'domani andiamo', 'al mare']);
+    expect(lines()[2].startUs, greaterThanOrEqualTo(lines()[1].endUs));
+    await t.tap(find.text('domani andiamo'));
+    await settle(t);
+    await t.tap(find.text('Join with next'));
+    await settle(t);
+    expect([for (final c in lines()) c.text], ['Ciao a tutti,', 'domani andiamo al mare']);
+    expect((lines()[1].style['wordsUs'] as List), hasLength(4));
+
+    await t.tap(find.text('Style'));
+    await settle(t);
+    await t.tap(find.bySemanticsLabel('Word box'));
+    await settle(t);
+    expect([for (final c in lines()) c.style['wordMode']], ['box', 'box']);
+    await t.tap(find.text('Position'));
+    await settle(t);
+    await t.tap(find.text('Top'));
+    await settle(t);
+    expect([for (final c in lines()) c.prop('y')], [-.36, -.36]);
+    await t.tap(find.bySemanticsLabel('Done'));
+    await settle(t);
+    await close(t);
+  });
+
+  testWidgets('effects and filters: search, strength, apply to all, none', (t) async {
+    gallery = ['content://a.mp4', 'content://b.jpg', 'content://c.mp4'];
+    await start(t);
+    await tool(t, 'Effects');
+    await t.enterText(find.byType(TextField), 'tape');
+    await settle(t);
+    await t.tap(find.text('Tape'));
+    await settle(t);
+    Object? fx(Clip c) => (c.look['effect'] as Map?)?['id'];
+    expect([for (final c in saved().clips) fx(c)], [null, null, 'vhs']);
+    await t.tap(find.text('Apply to all'));
+    await settle(t);
+    expect([for (final c in saved().clips) fx(c)], ['vhs', 'vhs', 'vhs']);
+    await t.timedDragFrom(t.getCenter(find.byType(Slider)), const Offset(-40, 0), const Duration(milliseconds: 500));
+    await settle(t);
+    expect((saved().clips.first.look['effect'] as Map)['mix'] as num, inInclusiveRange(.1, .6));
+    await t.tap(find.bySemanticsLabel('Done'));
+    await settle(t);
+    await t.tap(find.byTooltip('Undo')); // the whole panel is one step
+    await settle(t);
+    expect([for (final c in saved().clips) fx(c)], [null, null, null]);
+    await tool(t, 'Filters');
+    await t.tap(find.text('Cinema'));
+    await settle(t);
+    await t.tap(find.text('Apply to all'));
+    await settle(t);
+    expect(saved().clips.every((c) => c.json['filter'] == 'cinema'), isTrue);
+    await t.tap(find.text('None'));
+    await settle(t);
+    expect(saved().clips.every((c) => c.json['filter'] == ''), isTrue);
+    await close(t);
+  });
+
+  testWidgets('mask, keyframe and remove background panels', (t) async {
+    gallery = ['content://a.mp4'];
+    await start(t);
+    await t.timedDragFrom(const Offset(80, 760), const Offset(200, 0), const Duration(seconds: 1));
+    await settle(t);
+    await tool(t, 'Mask');
+    await t.tap(find.text('Circle'));
+    await settle(t);
+    final view = t.getRect(find.byType(Texture));
+    await t.timedDragFrom(view.center, Offset(view.width * .2, 0), const Duration(milliseconds: 600)); // drag it on the video
+    await settle(t);
+    Clip c() => saved().clips.single;
+    expect((c().look['mask'] as Map)['type'], 'circle');
+    expect(c().prop('maskX'), closeTo(.2, .06));
+    expect(c().prop('x'), 0); // the picture itself stays
+    await t.tap(find.text('Invert'));
+    await settle(t);
+    expect((c().look['mask'] as Map)['invert'], isTrue);
+    await t.tap(find.text('Linear'));
+    await settle(t);
+    expect((c().look['mask'] as Map)['type'], 'line');
+    await t.tap(find.bySemanticsLabel('Done'));
+    await settle(t);
+
+    await tool(t, 'Keyframe');
+    await t.tap(find.text('Add keyframe'));
+    await settle(t);
+    expect(c().keyframeTimes, hasLength(1));
+    await t.tap(find.bySemanticsLabel('Done'));
+    await settle(t);
+    await t.timedDragFrom(const Offset(300, 760), const Offset(-100, 0), const Duration(seconds: 1));
+    await settle(t);
+    await tool(t, 'Keyframe');
+    await t.tap(find.text('Add keyframe'));
+    await settle(t);
+    await t.tap(find.bySemanticsLabel('Previous keyframe'));
+    await settle(t);
+    await t.tap(find.text('Bounce'));
+    await settle(t);
+    expect((c().keyframes('x').first as Map)['ease'], 'bounce');
+    await t.tap(find.text('Delete keyframe'));
+    await settle(t);
+    expect(c().keyframeTimes, hasLength(1));
+    await t.tap(find.bySemanticsLabel('Done'));
+    await settle(t);
+
+    await tool(t, 'Remove BG');
+    await t.tap(find.text('Remove background'));
+    await settle(t);
+    expect(c().look['cutout'], isNotNull);
+    await t.tap(find.text('Bring the background back'));
+    await settle(t);
+    expect(c().look['cutout'], isNull);
+    await close(t);
+  });
+
+  testWidgets('the server guide tells the cost first and refuses secret keys', (t) async {
+    await start(t);
+    await t.tap(find.bySemanticsLabel('AI Agent'));
+    await settle(t);
+    await t.tap(find.text('Server'));
+    await settle(t);
+    expect(find.textContaining('What it costs'), findsOneWidget);
+    await t.tap(find.text('Start'));
+    await settle(t);
+    await t.tap(find.text('Make a password'));
+    await settle(t);
+    for (var i = 0; i < 4; i++) {
+      await t.tap(find.textContaining('Next'));
+      await settle(t);
+    }
+    final boxes = find.byType(TextField);
+    expect(t.widget<TextField>(boxes.last).controller!.text, hasLength(24));
+    await t.enterText(boxes.first, 'https://x.onrender.com');
+    await t.enterText(boxes.last, 'sk-abc123');
+    await settle(t);
+    await t.ensureVisible(find.text('Connect').last);
+    await settle(t);
+    await t.tap(find.text('Connect').last);
+    await settle(t);
+    expect(find.textContaining('secret key of an AI company'), findsOneWidget);
+    expect(File('${dir.path}/settings.json').existsSync() && File('${dir.path}/settings.json').readAsStringSync().contains('sk-'), isFalse);
     await close(t);
   });
 }

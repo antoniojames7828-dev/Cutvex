@@ -47,7 +47,7 @@ class _AddAudioSheetState extends State<AddAudioSheet> {
     setState(() => _busy = true);
     final error = await _c.addSound(await source, music: music);
     if (!mounted) return;
-    Navigator.pop(context);
+    PanelHost.close(context);
     if (error != null) widget.onMessage(error);
   }
 
@@ -70,7 +70,7 @@ class _AddAudioSheetState extends State<AddAudioSheet> {
       if (!mounted || path == null) return;
       final error = await _c.addSound(Uri.file(path).toString(), atUs: _from);
       if (!mounted) return;
-      Navigator.pop(context);
+      PanelHost.close(context);
       if (error != null) widget.onMessage(error);
       return;
     }

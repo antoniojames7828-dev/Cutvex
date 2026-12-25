@@ -84,7 +84,7 @@ class _SpeedSheetState extends State<SpeedSheet> with ClipEditing {
             Setting('Speed', math.log(k.speed) / math.ln10, -1, 2, (v) {
               _shape = null;
               run('setSpeed', {'speed': double.parse(math.pow(10, v).toStringAsFixed(2)).clamp(.1, 100)});
-            }, show: (v) => '${math.pow(10, v).toStringAsFixed(v < 1 ? 2 : 0)}x'),
+            }, live: false, show: (v) => '${math.pow(10, v).toStringAsFixed(v < 1 ? 2 : 0)}x'),
             Choices(
               options: {for (final s in steps) '$s': '${s == s.roundToDouble() ? s.round() : s}x'},
               value: k.curved ? '' : '${k.speed}',
@@ -330,124 +330,10 @@ class _CropSheetState extends State<CropSheet> with ClipEditing {
   }
 }
 
-/// Green screen and masks.
-class CutoutSheet extends StatefulWidget {
-  final EditorController controller;
-  final String clipId;
-
-  /// Starts drawing a mask on the picture with this tool.
-  final ValueChanged<String> onDraw;
-  const CutoutSheet({super.key, required this.controller, required this.clipId, required this.onDraw});
-  @override
-  State<CutoutSheet> createState() => _CutoutSheetState();
-}
-
-class _CutoutSheetState extends State<CutoutSheet> with ClipEditing {
-  @override
-  EditorController get c => widget.controller;
-  @override
-  String get clipId => widget.clipId;
-
-  static const _masks = {
-    'none': 'None', 'circle': 'Circle', 'rect': 'Box', 'line': 'Split', 'band': 'Band', 'heart': 'Heart', 'star': 'Star',
-  };
-
-  void _draw(String tool) {
-    Navigator.pop(context);
-    widget.onDraw(tool);
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final k = clip;
-    if (k == null) return const SizedBox(height: 40);
-    final key = k.look['key'] as Map?, m = k.look['mask'] as Map?;
-    double kn(String x, double d) => (key?[x] as num?)?.toDouble() ?? d;
-    double mn(String x, double d) => (m?[x] as num?)?.toDouble() ?? d;
-    final at = (c.playhead.value - k.startUs).clamp(0, k.durationUs).toInt();
-    final moving = k.keyframes('maskX').isNotEmpty;
-    final type = m?['type'] as String? ?? 'none';
-
-    String? pose(Map<String, double> v, {bool point = false}) {
-      if (!moving && !point) return c.edit('setClipProperties', {'clipId': k.id, ...v});
-      return c.edit('batch', {
-        'commands': [
-          for (final n in const ['maskX', 'maskY', 'maskSize', 'maskRotation'])
-            {
-              'command': 'setKeyframe',
-              'params': {'clipId': k.id, 'property': n, 'value': v[n] ?? k.valueAt(n, at), 'clipTimeSec': at / 1e6, 'ease': 'easeInOut'}
-            }
-        ]
-      });
-    }
-
-    void put(Map<String, double> v, {bool point = false}) {
-      final error = pose(v, point: point);
-      if (error != null) toast(context, error, above: 340);
-    }
-
-    return DefaultTabController(
-      length: 2,
-      initialIndex: m != null ? 1 : 0,
-      child: SheetFrame(
-        tabs: const TabBar(tabs: [Tab(text: 'Green screen'), Tab(text: 'Mask')]),
-        child: TabBarView(children: [
-          ListView(padding: const EdgeInsets.fromLTRB(16, 6, 16, 16), children: [
-            SwitchListTile(
-              contentPadding: EdgeInsets.zero,
-              title: const Text('Remove one colour'),
-              value: key != null,
-              onChanged: (v) => look({'key': v ? {'color': '#28C840', 'reach': .14, 'soft': .06, 'spill': 1.0} : null}),
-            ),
-            if (key != null) ...[
-              Wrap(spacing: 8, children: [
-                for (final (name, hex) in const [('Green', '#28C840'), ('Dark green', '#1E8A38'), ('Blue', '#1E50DC'), ('Red', '#D8202A')])
-                  ChoiceChip(label: Text(name), selected: key['color'] == hex, onSelected: (_) => look({'key': {'color': hex}})),
-              ]),
-              Setting('Strength', kn('reach', .14), .02, .5, (v) => look({'key': {'reach': v}}), percent: true),
-              Setting('Soft edge', kn('soft', .06), 0, .3, (v) => look({'key': {'soft': v}}), percent: true),
-              Setting('Remove colour glow', kn('spill', 1), 0, 1, (v) => look({'key': {'spill': v}}), percent: true),
-            ],
-          ]),
-          ListView(padding: const EdgeInsets.fromLTRB(16, 6, 16, 16), children: [
-            Choices(
-                options: _masks,
-                value: type,
-                onChanged: (v) => look({'mask': v == 'none' ? null : {'type': v, 'w': mn('w', .7), 'h': mn('h', .7), 'strokes': null}})),
-            const Label('Cut out by hand'),
-            Wrap(spacing: 8, children: [
-              ActionChip(label: const Text('Brush'), onPressed: () => _draw('keep')),
-              ActionChip(label: const Text('Lasso'), onPressed: () => _draw('lasso')),
-              ActionChip(label: const Text('Pen'), onPressed: () => _draw('pen')),
-              ActionChip(label: const Text('Eraser'), onPressed: () => _draw('erase')),
-            ]),
-            if (type != 'none') ...[
-              Setting('Soft edge', mn('feather', 0), 0, 1, (v) => look({'mask': {'feather': v}}), percent: true),
-              FilterChip(label: const Text('Keep the outside'), selected: m?['invert'] as bool? ?? false, onSelected: (v) => look({'mask': {'invert': v}})),
-              if (type != 'paint') ...[
-                if (type != 'line') Setting('Width', mn('w', .7), .05, 2, (v) => look({'mask': {'w': v}}), percent: true),
-                if (type != 'line') Setting('Height', mn('h', .7), .05, 2, (v) => look({'mask': {'h': v}}), percent: true),
-              ],
-              Setting('Size', k.valueAt('maskSize', at).clamp(.1, 3), .1, 3, (v) => put({'maskSize': v}), percent: true),
-              Setting('Left - right', k.valueAt('maskX', at).clamp(-1, 1), -1, 1, (v) => put({'maskX': v}), percent: true),
-              Setting('Up - down', k.valueAt('maskY', at).clamp(-1, 1), -1, 1, (v) => put({'maskY': v}), percent: true),
-              Setting('Turn', k.valueAt('maskRotation', at).clamp(-180, 180), -180, 180, (v) => put({'maskRotation': v}), unit: '°'),
-              ActionChip(
-                  avatar: const Icon(Icons.diamond_rounded, size: 15),
-                  label: const Text('Add mask point at playhead'),
-                  onPressed: () => put(const {}, point: true)),
-            ],
-          ]),
-        ]),
-      ),
-    );
-  }
-}
-
 /// Shape and background of the whole video.
-class CanvasSheet extends StatelessWidget {
+class RatioSheet extends StatelessWidget {
   final EditorController controller;
-  const CanvasSheet({super.key, required this.controller});
+  const RatioSheet({super.key, required this.controller});
 
   static const _gradients = {
     'Night': ('#1B2A5B', '#05060A'), 'Sunset': ('#FF7A59', '#5B2A86'), 'Mint': ('#7BE0C3', '#1F5F8B'), 'Candy': ('#FF9AD5', '#7A5CFF'), 'Sand': ('#F4E3C1', '#C08457'),
@@ -462,7 +348,7 @@ class CanvasSheet extends StatelessWidget {
     }
 
     return SheetFrame(
-      title: 'Canvas',
+      title: 'Aspect ratio',
       child: ListView(padding: const EdgeInsets.fromLTRB(16, 0, 16, 16), children: [
         Choices(
             options: const {'9:16': '9:16', '16:9': '16:9', '1:1': '1:1', '4:5': '4:5', '2.35:1': '2.35:1'},

@@ -1,3 +1,6 @@
+import 'dart:async';
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -8,16 +11,20 @@ import '../core/look.dart';
 import '../core/project.dart' as p;
 import '../core/thumbs.dart';
 import 'audio_sheet.dart';
+import 'caption_panel.dart';
+import 'cutout_panels.dart';
 import 'export.dart';
 import 'gallery.dart';
+import 'parts.dart';
 import 'preview_view.dart';
 import 'smart_sheet.dart';
 import 'sticker_sheet.dart';
+import 'style_panels.dart';
 import 'look_sheet.dart';
 import 'text_sheet.dart';
 import 'timeline_view.dart';
 import 'tool_sheets.dart';
-import 'transition_sheet.dart';
+
 
 class EditorScreen extends StatefulWidget {
   final AppState state;
@@ -125,41 +132,68 @@ class _EditorScreenState extends State<EditorScreen>
 
   Pen? _pen;
 
-  /// A panel that takes the place of the timeline, so the video above stays free: its name and clip.
-  (String, String)? _panel;
+  /// The drawer that takes the place of the timeline, so that the video above stays free.
+  _Panel? _panel;
   bool _full = false;
 
-  void _closePanel() {
-    if (_panel == null) return;
-    final c = _c!;
-    if (_panel!.$1 == 'transition') c.pause();
+  void _closePanel([Object? result]) {
+    final p = _panel;
+    if (p == null) return;
+    if (_c!.playing) _c!.pause();
+    FocusManager.instance.primaryFocus?.unfocus();
     setState(() => _panel = null);
+    p.done(result);
   }
 
-  Widget? _panelBody(EditorController c) {
-    final (kind, id) = _panel ?? ('', '');
-    if (kind.isEmpty || c.clip(id) == null) return null;
-    return switch (kind) {
-      'transition' => TransitionPanel(key: ValueKey(id), controller: c, clipId: id, onDone: _closePanel),
-      'crop' => Material(color: Look.black.card, child: CropSheet(controller: c, clipId: id, onDone: _closePanel)),
-      _ => Material(color: Look.black.card, child: FrameSheet(controller: c, clipId: id, onDone: _closePanel)),
-    };
+  /// Opens a drawer. A drawer for a [clip] closes when that clip is gone.
+  Future<T?> _show<T>(String kind, Widget Function() build, {String? clip, double share = .44}) {
+    _glide.stop();
+    final before = _panel, p = _Panel<T>(kind, clip, share, build);
+    setState(() => _panel = p);
+    before?.done(null);
+    return p.result.future;
   }
 
-  /// Opens a panel for the selected clip, or the main clip under the playhead.
-  void _open(String kind, {bool Function(p.Clip)? fits}) {
+  /// Opens a drawer for the selected clip, or the main clip under the playhead.
+  Future<void> _open(String kind, Widget Function(String id) build,
+      {bool Function(p.Clip)? fits, String why = 'Select a picture or video', double share = .44}) async {
     final c = _c!, t = c.target;
     if (t == null) return;
     if (!(fits ?? _picture)(t)) {
-      _say('Select a picture or video');
+      _say(why);
       return;
     }
-    _glide.stop();
     if (c.playing) c.pause();
     if (c.selectedId != t.id) c.select(t.id);
     c.bringIntoView(t);
-    setState(() => _panel = (kind, t.id));
+    await _show<void>(kind, () => build(t.id), clip: t.id, share: share);
   }
+
+  static bool _isPicture(p.Clip k) => k.isVideo || k.isImage;
+
+  void _drawMask(String id, String tool) {
+    _closePanel();
+    setState(() => _pen = Pen()
+      ..maskFor = id
+      ..tool = tool
+      ..width = .1);
+  }
+
+  void _maskPanel() =>
+      _open('mask', (id) => MaskPanel(controller: _c!, clipId: id, onDraw: (tool) => _drawMask(id, tool)), fits: _isPicture);
+  void _removeBg() =>
+      _open('removeBg', (id) => RemoveBgPanel(controller: _c!, clipId: id, onDraw: (tool) => _drawMask(id, tool)), fits: _isPicture);
+  void _keyframes() => _open('keyframes', (id) => KeyframePanel(controller: _c!, clipId: id), why: 'Select a picture, video or text first');
+  void _styles({required bool effects}) => _open(effects ? 'effects' : 'filters',
+      (id) => LookStylePanel(key: ValueKey('$effects $id'), controller: _c!, clipId: id, effects: effects, onDone: _closePanel),
+      fits: (k) => !k.isAudio && !k.isText, why: 'Select a picture or video', share: .52);
+  Future<void> _captions() async {
+    if (_c!.playing) _c!.pause();
+    _c!.select(null);
+    await _show<void>('captions', () => CaptionPanel(controller: _c!, onMessage: _say, onTranslate: _translate), share: .48);
+  }
+
+  void _translate() => _show<void>('translate', () => TranslateSheet(controller: _c!));
 
   void _keyframe() {
     final c = _c!, t = c.target;
@@ -182,57 +216,20 @@ class _EditorScreenState extends State<EditorScreen>
     if (mounted) toast(context, m, above: kEditorPanel);
   }
 
-  /// Opens a drawer that leaves the preview visible.
-  Future<T?> _sheet<T>(Widget Function() child) {
-    _glide.stop();
-    final c = _c!;
-    if (c.playing) c.pause();
-    return showModalBottomSheet<T>(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: Look.black.card,
-      barrierColor: Colors.transparent,
-      builder: (_) => ListenableBuilder(listenable: c, builder: (_, __) => child()),
-    );
-  }
-
   Future<void> _addText() async {
     final c = _c!;
-    final added = await _sheet<bool>(() => AddTextSheet(
-        controller: c, onMessage: _say, onTranslate: () => _sheet<void>(() => TranslateSheet(controller: c))));
-    if (added == true && mounted) await _style();
+    if (c.playing) c.pause();
+    final added = await _show<bool>(
+        'text', () => AddTextSheet(controller: c, onMessage: _say, onTranslate: _translate, onCaptions: _captions));
+    if (added == true && mounted) await _style(write: true);
   }
 
-  Future<void> _addAudio() => _sheet<void>(() => AddAudioSheet(controller: _c!, onMessage: _say));
+  Future<void> _addAudio() => _show<void>('audio', () => AddAudioSheet(controller: _c!, onMessage: _say));
 
-  Future<void> _style() async {
-    final id = _c!.selectedId;
-    final t = _c!.selected;
-    if (t != null) _c!.bringIntoView(t);
-    if (id != null) await _sheet<void>(() => StyleSheet(controller: _c!, clipId: id));
-  }
+  Future<void> _style({bool write = false}) =>
+      _open('write', (id) => TextPanel(key: ValueKey('text $id'), controller: _c!, clipId: id, write: write), fits: (k) => k.isText || k.isSticker);
 
-  Future<void> _sound() async {
-    final t = _c!.target;
-    if (t == null || !t.hasAudio) {
-      _say('This clip has no sound');
-      return;
-    }
-    await _sheet<void>(() => SoundSheet(controller: _c!, clipId: t.id));
-  }
-
-  /// Opens a drawer for the selected clip, or the main clip under the playhead.
-  Future<void> _tool(Widget Function(String id) child, {bool Function(p.Clip)? fits, String why = ''}) async {
-    final t = _c!.target;
-    if (t == null) return;
-    if (fits != null && !fits(t)) {
-      _say(why);
-      return;
-    }
-    if (_c!.selectedId != t.id) _c!.select(t.id);
-    _c!.bringIntoView(t);
-    await _sheet<void>(() => child(t.id));
-  }
+  Future<void> _sound() => _open('sound', (id) => SoundSheet(controller: _c!, clipId: id), fits: (k) => k.hasAudio, why: 'This clip has no sound');
 
   static bool _picture(p.Clip c) => !c.isAudio && !c.isAdjust;
 
@@ -242,20 +239,24 @@ class _EditorScreenState extends State<EditorScreen>
       _say(error);
       return;
     }
-    await _tool((id) => LookSheet(controller: _c!, clipId: id));
+    await _open('adjust', (id) => LookSheet(controller: _c!, clipId: id), fits: (k) => k.isAdjust);
   }
 
-  Future<void> _agent() => _sheet<void>(() => AgentSheet(controller: _c!));
+  Future<void> _agent() async {
+    if (_c!.playing) _c!.pause();
+    await _show<void>('agent', () => AgentSheet(controller: _c!), share: .5);
+  }
 
   Future<void> _sticker() async {
-    final e = await _sheet<String>(() => const StickerSheet());
+    final e = await _show<String>('stickers', () => const StickerSheet());
     if (e != null && mounted) _run(() => _c!.addSticker(e));
   }
 
   void _seam(p.Clip before) {
     _glide.stop();
     _c!.select(null);
-    setState(() => _panel = ('transition', before.id));
+    _show<void>('transition',
+        () => TransitionPanel(key: ValueKey(before.id), controller: _c!, clipId: before.id, onDone: _closePanel), clip: before.id, share: .52);
   }
 
   Future<void> _export() async {
@@ -293,9 +294,15 @@ class _EditorScreenState extends State<EditorScreen>
         ),
       );
     }
+    // The Scaffold takes this away from what is inside it.
+    final typing = MediaQuery.viewInsetsOf(context).bottom > 80;
     return ListenableBuilder(listenable: c, builder: (context, _) {
-    final panel = _panelBody(c);
-    if (panel == null) _panel = null; // its clip is gone
+    final gone = _panel;
+    if (gone?.clip != null && c.clip(gone!.clip) == null) {
+      _panel = null; // its clip is gone
+      gone.done(null);
+    }
+    final panel = _panel;
     return PopScope(
       canPop: panel == null && !_full,
       // Saved before the home screen reads the project list.
@@ -312,7 +319,7 @@ class _EditorScreenState extends State<EditorScreen>
       backgroundColor: Colors.black,
       body: SafeArea(
         child: LayoutBuilder(builder: (context, box) => Column(children: [
-            if (!_full) _top(c),
+            if (!_full && !typing) _top(c),
             Expanded(
               child: ClipRect(
                 child: PreviewView(
@@ -320,11 +327,27 @@ class _EditorScreenState extends State<EditorScreen>
                     pen: _pen,
                     onPen: () => setState(() {}),
                     onError: _say,
-                    cropping: _panel?.$1 == 'crop' && panel != null ? _panel!.$2 : null),
+                    quiet: typing,
+                    masking: panel?.kind == 'mask' ? panel!.clip : null,
+                    cropping: panel?.kind == 'crop' ? panel!.clip : null),
               ),
             ),
-            if (panel != null)
-              SizedBox(height: (box.maxHeight * (_panel!.$1 == 'transition' ? .54 : .42)).clamp(280.0, 440.0), child: panel)
+            if (panel != null) ...[
+              if (!typing) _controls(c),
+              SizedBox(
+                height: _panelHeight(panel, box, typing),
+                child: PanelHost(
+                  onClose: _closePanel,
+                  child: Material(
+                    color: Look.black.card,
+                    borderRadius: const BorderRadius.vertical(top: Radius.circular(16)),
+                    clipBehavior: Clip.antiAlias,
+                    // Drawers show the clip as it is now, also after an undo.
+                    child: ListenableBuilder(listenable: c, builder: (_, __) => panel.build()),
+                  ),
+                ),
+              ),
+            ]
             else if (_full)
               _controls(c)
             else if (_pen != null)
@@ -377,6 +400,14 @@ class _EditorScreenState extends State<EditorScreen>
       ),
     );
     });
+  }
+
+  /// The video comes first: at least half of the height, or as much as its shape can use.
+  double _panelHeight(_Panel<dynamic> panel, BoxConstraints box, bool typing) {
+    final h = box.maxHeight, needed = math.min(h * (typing ? .5 : .46), box.maxWidth / _c!.project.aspect + 8);
+    final room = h - needed - (typing ? 0 : 48 + 48);
+    if (typing && panel.kind == 'write') return math.min(room, TextPanel.compact);
+    return (typing ? room : h * panel.share).clamp(math.min(110.0, room), math.max(110.0, room));
   }
 
   Widget _top(EditorController c) => Padding(
@@ -433,7 +464,10 @@ class _EditorScreenState extends State<EditorScreen>
               child: Padding(
                 padding: const EdgeInsets.only(left: 4),
                 child: IconButton(
-                    onPressed: () => setState(() => _full = !_full),
+                    onPressed: () {
+                      _closePanel();
+                      setState(() => _full = !_full);
+                    },
                     icon: Icon(_full ? Icons.close_fullscreen_rounded : Icons.open_in_full_rounded,
                         size: 21, semanticLabel: _full ? 'Leave full screen' : 'Full screen')),
               ),
@@ -497,12 +531,16 @@ class _EditorScreenState extends State<EditorScreen>
             _button('Split', Icons.vertical_split_rounded, has ? _split : null),
             _button('Audio', Icons.music_note_rounded, has ? _addAudio : null),
             _button('Text', Icons.title_rounded, has ? _addText : null),
-            _button('Overlay', Icons.picture_in_picture_alt_rounded, has ? _overlay : null),
+            _button('Overlay', Icons.photo_size_select_large_rounded, has ? _overlay : null, tile: true),
+            _button('Mask', Icons.vignette_rounded, has ? _maskPanel : null, tile: true),
+            _button('Keyframe', Icons.diamond_outlined, has ? _keyframes : null, tile: true),
+            _button('Remove BG', Icons.person_off_outlined, has ? _removeBg : null, tile: true),
+            _button('Captions', Icons.closed_caption_rounded, has ? _captions : null),
+            _button('Effects', Icons.auto_awesome_rounded, has ? () => _styles(effects: true) : null),
+            _button('Filters', Icons.filter_vintage_outlined, has ? () => _styles(effects: false) : null),
             _button('Stickers', Icons.emoji_emotions_outlined, has ? _sticker : null),
-            _button('Filters', Icons.filter_vintage_outlined,
-                has ? () => _tool((id) => LookSheet(controller: c, clipId: id), fits: (k) => !k.isAudio, why: 'Sound has no colour') : null),
             _button('Adjust all', Icons.layers_rounded, has ? _adjustLayer : null),
-            _button('Canvas', Icons.aspect_ratio_rounded, has ? () => _sheet<void>(() => CanvasSheet(controller: c)) : null),
+            _button('Aspect ratio', Icons.aspect_ratio_rounded, has ? () => _show<void>('ratio', () => RatioSheet(controller: c)) : null),
             _button('Draw', Icons.draw_rounded,
                 has
                     ? () {
@@ -516,22 +554,27 @@ class _EditorScreenState extends State<EditorScreen>
             _button('Split', Icons.vertical_split_rounded, _split),
             _button('Delete', Icons.delete_outline_rounded, () => _run(c.delete)),
             if (k.isText || k.isSticker) _button(k.isText ? 'Edit text' : 'Animate', Icons.edit_rounded, _style),
+            if (k.isText && k.style['caption'] == true) _button('Captions', Icons.closed_caption_rounded, _captions),
+            if (k.hasAudio)
+              _button(k.muted ? 'Unmute' : 'Mute', k.muted ? Icons.volume_off_rounded : Icons.volume_up_rounded, () => _run(() => c.toggleMute(k))),
+            if (_isPicture(k)) _button('Overlay', Icons.photo_size_select_large_rounded, _overlay, tile: true),
+            if (_isPicture(k)) _button('Mask', Icons.vignette_rounded, _maskPanel, tile: true),
+            if (_picture(k)) _button('Keyframe', Icons.diamond_outlined, _keyframes, tile: true),
+            if (_isPicture(k)) _button('Remove BG', Icons.person_off_outlined, _removeBg, tile: true),
+            if (_picture(k)) _button('Opacity', Icons.opacity_rounded, () => _open('blend', (id) => FrameSheet(controller: c, clipId: id))),
+            if (_picture(k)) _button('Blend', Icons.join_inner_rounded, () => _open('blend', (id) => FrameSheet(controller: c, clipId: id))),
+            if (_isPicture(k))
+              _button('Crop', Icons.crop_rotate_rounded, () => _open('crop', (id) => CropSheet(controller: c, clipId: id), fits: _isPicture, share: .4)),
             if ((k.isVideo || k.isAudio) && !k.frozen)
-              _button('Speed', Icons.speed_rounded, () => _tool((id) => SpeedSheet(controller: c, clipId: id))),
-            if (k.hasAudio) _button('Sound', Icons.volume_up_rounded, _sound),
-            if (_picture(k)) _button('Blend', Icons.opacity_rounded, () => _open('blend')),
-            if (isPicture(k)) _button('Crop', Icons.crop_rotate_rounded, () => _open('crop', fits: isPicture)),
-            if (_picture(k))
-              _button('Motion', Icons.animation_rounded, () => _tool((id) => MotionSheet(controller: c, clipId: id))),
-            if (!k.isAudio) _button('Colour', Icons.tune_rounded, () => _tool((id) => LookSheet(controller: c, clipId: id))),
-            if (isPicture(k))
-              _button('Cutout', Icons.person_remove_alt_1_outlined,
-                  () => _tool((id) => CutoutSheet(controller: c, clipId: id, onDraw: (tool) => setState(() => _pen = Pen()
-                        ..maskFor = id
-                        ..tool = tool
-                        ..width = .1)))),
-            if (!k.isAdjust)
-              _button('Smart', Icons.auto_fix_high_rounded, () => _tool((id) => SmartSheet(controller: c, clipId: id))),
+              _button('Speed', Icons.speed_rounded, () => _open('speed', (id) => SpeedSheet(controller: c, clipId: id), fits: (_) => true)),
+            if (k.hasAudio) _button('Sound', Icons.graphic_eq_rounded, _sound),
+            if (_isPicture(k) || k.isSticker || k.isAdjust) _button('Effects', Icons.auto_awesome_rounded, () => _styles(effects: true)),
+            if (_isPicture(k) || k.isSticker || k.isAdjust) _button('Filters', Icons.filter_vintage_outlined, () => _styles(effects: false)),
+            if (!k.isAudio && !k.isText)
+              _button('Adjust', Icons.tune_rounded, () => _open('adjust', (id) => LookSheet(controller: c, clipId: id), fits: (_) => true)),
+            if (_picture(k)) _button('Motion', Icons.animation_rounded, () => _open('motion', (id) => MotionSheet(controller: c, clipId: id))),
+            if (!k.isAdjust && !k.isText)
+              _button('Smart', Icons.auto_fix_high_rounded, () => _open('smart', (id) => SmartSheet(controller: c, clipId: id), fits: (_) => true)),
             _button('Duplicate', Icons.copy_rounded, () => _run(c.duplicate)),
             if (k.isVideo) _button('Reverse', Icons.fast_rewind_rounded, () => _run(c.reverse)),
             if (k.onMain) _button('Freeze', Icons.ac_unit_rounded, () => _run(c.freeze)),
@@ -570,19 +613,47 @@ class _EditorScreenState extends State<EditorScreen>
     );
   }
 
-  Widget _button(String name, IconData icon, VoidCallback? onTap) {
+  /// [tile] lifts a button out of the row.
+  Widget _button(String name, IconData icon, VoidCallback? onTap, {bool tile = false}) {
     final color = onTap == null ? Look.black.dim : Colors.white;
-    return InkWell(
-      borderRadius: BorderRadius.circular(12),
-      onTap: onTap,
-      child: SizedBox(
-        width: 70,
-        child: FittedBox(fit: BoxFit.scaleDown, child: Column(mainAxisSize: MainAxisSize.min, children: [
-          Icon(icon, size: 24, color: color),
-          const SizedBox(height: 5),
-          Text(name, maxLines: 1, style: TextStyle(fontSize: 12, color: color)),
-        ])),
+    return Padding(
+      padding: tile ? const EdgeInsets.symmetric(horizontal: 3, vertical: 7) : EdgeInsets.zero,
+      child: Material(
+        color: tile ? Look.black.line : Colors.transparent,
+        borderRadius: BorderRadius.circular(12),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(12),
+          onTap: onTap,
+          child: SizedBox(
+            width: 70,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 3),
+              child: FittedBox(fit: BoxFit.scaleDown, child: Column(mainAxisSize: MainAxisSize.min, children: [
+                name == 'Keyframe'
+                    ? Stack(alignment: Alignment.center, children: [Icon(icon, size: 24, color: color), Icon(Icons.add_rounded, size: 12, color: color)])
+                    : Icon(icon, size: 24, color: color),
+                const SizedBox(height: 5),
+                Text(name, maxLines: 1, style: TextStyle(fontSize: 12, color: color)),
+              ])),
+            ),
+          ),
+        ),
       ),
     );
+  }
+}
+
+/// One open drawer and the answer it will give.
+class _Panel<T> {
+  final String kind;
+  final String? clip;
+
+  /// How much of the height it would like to have.
+  final double share;
+  final Widget Function() build;
+  final result = Completer<T?>();
+  _Panel(this.kind, this.clip, this.share, this.build);
+  void done(Object? value) {
+    if (!result.isCompleted) result.complete(value is T ? value : null);
   }
 }

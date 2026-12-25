@@ -8,6 +8,7 @@ class Clip {
   final bool hasAudio, muted, reversed, frozen;
   final String? transition;
   final int transitionUs;
+  final double transitionPower;
 
   Clip.fromJson(this.json, this.trackIndex)
       : id = json['id'] as String,
@@ -27,7 +28,8 @@ class Clip {
         reversed = json['reversed'] as bool,
         frozen = (json['freezeAtUs'] as int) >= 0,
         transition = (json['transition'] as Map?)?['type'] as String?,
-        transitionUs = (json['transition'] as Map?)?['durationUs'] as int? ?? 0;
+        transitionUs = (json['transition'] as Map?)?['durationUs'] as int? ?? 0,
+        transitionPower = ((json['transition'] as Map?)?['strength'] as num?)?.toDouble() ?? 1;
 
   Map<String, dynamic> get style => json['style'] as Map<String, dynamic>;
   Map<String, dynamic> get sound => json['sound'] as Map<String, dynamic>? ?? const {};

@@ -21,7 +21,7 @@ class StickerSheet extends StatelessWidget {
             for (final e in _emoji.split(' '))
               InkWell(
                 borderRadius: BorderRadius.circular(12),
-                onTap: () => Navigator.pop(context, e),
+                onTap: () => PanelHost.close(context, e),
                 child: Center(child: Text(e, style: const TextStyle(fontSize: 28))),
               ),
           ],

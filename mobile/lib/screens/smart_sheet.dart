@@ -11,6 +11,7 @@ import '../core/server.dart';
 import '../core/smart.dart';
 import 'look_sheet.dart';
 import 'parts.dart';
+import 'server_guide.dart';
 
 /// Recognition tools for one clip. They run on the phone and need no account.
 class SmartSheet extends StatefulWidget {
@@ -58,10 +59,6 @@ class _SmartSheetState extends State<SmartSheet> with ClipEditing {
     double n(String a, String b, double d) => ((l[a] as Map?)?[b] as num?)?.toDouble() ?? d;
     const pad = EdgeInsets.fromLTRB(16, 4, 16, 16);
     final people = ListView(padding: pad, children: [
-      _button('Remove background', 'Keeps the people in the picture', Icons.person_remove_alt_1_rounded,
-          () async => c.edit('setLook', {'clipId': k.id, 'look': {'cutout': {'soft': .2}}}),
-          on: l['cutout'] != null, off: () => look({'cutout': null})),
-      if (l['cutout'] != null) Setting('Soft edge', n('cutout', 'soft', .2), 0, 1, (v) => look({'cutout': {'soft': v}}), percent: true),
       _button('Hide faces with mosaic', 'Follows every face', Icons.grid_on_rounded, () => c.withFaces(k, {'privacy': 'mosaic', 'retouch': null}),
           on: l['privacy'] == 'mosaic', off: () => look({'privacy': null})),
       _button('Hide faces with blur', 'Follows every face', Icons.blur_on_rounded, () => c.withFaces(k, {'privacy': 'blur', 'retouch': null}),
@@ -157,7 +154,7 @@ class _SpeechTabState extends State<SpeechTab> {
     if (error != null) {
       toast(context, error, above: 340);
     } else {
-      Navigator.pop(context);
+      PanelHost.close(context);
     }
   }
 
@@ -226,7 +223,7 @@ class _TranslateSheetState extends State<TranslateSheet> {
                       if (error != null) {
                         toast(context, error, above: 340);
                       } else {
-                        Navigator.pop(context);
+                        PanelHost.close(context);
                       }
                     },
               child: Text(_busy ? 'Translating...' : 'Translate')),
@@ -318,19 +315,6 @@ class _AgentSheetState extends State<AgentSheet> {
     return error == null ? '${r.message}\nTap Undo if you do not like it.'.trim() : 'The AI suggested something that is not possible: $error';
   }
 
-  Future<String?> _captions() async {
-    final k = c.target;
-    if (k == null || !k.hasAudio) return 'Choose a clip with speech first.';
-    final path = await Media.clean(k.source, '${c.app.cache.path}/speech.wav', 'speech');
-    final words = await _server.captions(File(path));
-    final inside = [
-      for (final w in words)
-        if (w.start * 1e6 >= k.inUs && w.end * 1e6 <= k.outUs && !k.reversed)
-          (text: w.text, start: k.localUs((w.start * 1e6).round()) / 1e6, end: k.localUs((w.end * 1e6).round()) / 1e6)
-    ];
-    return c.addCaptions(inside, atUs: k.startUs) ?? 'Captions added';
-  }
-
   Future<String?> _make({required bool video, bool animate = false}) async {
     final text = _prompt.text.trim();
     if (text.isEmpty) return 'Describe the picture or video.';
@@ -383,7 +367,7 @@ class _AgentSheetState extends State<AgentSheet> {
           ? const SizedBox.square(dimension: 24, child: CircularProgressIndicator(strokeWidth: 2.5))
           : Icon(icon, color: ready ? kBlue : Look.black.dim),
       title: Text(name),
-      subtitle: ready ? null : Text(need == null ? 'Connect your server first' : 'The server still needs ${need.join(', ')}'),
+      subtitle: ready ? null : Text(need == null ? 'Connect your server first: see the Server tab' : 'The server still needs ${need.join(', ')}'),
       enabled: ready && _busy == null,
       onTap: () => _work(name, job),
     );
@@ -428,7 +412,6 @@ class _AgentSheetState extends State<AgentSheet> {
                       maxLength: 2000,
                       decoration: const InputDecoration(border: OutlineInputBorder(), hintText: 'For example: put the last clip first and speed it up')),
                   _tool('Ask the AI Agent', 'agent', Icons.auto_awesome_rounded, _ask),
-                  _tool('Automatic captions', 'captions', Icons.closed_caption_rounded, _captions),
                 ]),
                 ListView(padding: const EdgeInsets.fromLTRB(16, 10, 16, 16), children: [
                   TextField(
@@ -443,14 +426,11 @@ class _AgentSheetState extends State<AgentSheet> {
                   _tool('Bring the selected photo to life', 'video', Icons.animation_rounded, () => _make(video: true, animate: true)),
                   _tool('Write a voiceover text', 'script', Icons.notes_rounded, _script),
                 ]),
-                ListView(padding: const EdgeInsets.fromLTRB(16, 10, 16, 16), children: [
-                  Text(
-                      'The AI tools need a small server of your own, which keeps your keys safe. Set it up once:\n'
-                      '1. Put the "backend" folder of Cutvex on a server with an https address.\n'
-                      '2. Give it a password of your choice as APP_TOKEN.\n'
-                      '3. Add OPENAI_API_KEY for the agent, captions and scripts. Add FAL_KEY for pictures, videos and stickers.\n'
-                      '4. Enter the address and the password here. Never type an API key into the app.',
-                      style: TextStyle(color: Look.black.dim)),
+                ServerGuide(
+                  start: _server.isSet ? 5 : 0,
+                  onPassword: (v) => _password.text = v,
+                  connect: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                  Text('Enter the address of your server and the password you made. No other key belongs here.', style: TextStyle(color: Look.black.dim)),
                   const SizedBox(height: 10),
                   TextField(
                       controller: _address,
@@ -469,6 +449,12 @@ class _AgentSheetState extends State<AgentSheet> {
                       onPressed: _busy != null
                           ? null
                           : () {
+                              // A key of an AI company is never stored on the phone.
+                              if (RegExp(r'sk-|[0-9a-f-]{30,}:[0-9a-f]{20,}').hasMatch('${_address.text} ${_password.text}')) {
+                                _password.clear();
+                                setState(() => _said = 'That is a secret key of an AI company. It belongs on the server only. Enter the password you made in step 2.');
+                                return;
+                              }
                               c.app.setServer(_address.text, _password.text);
                               if (_server.isSet) {
                                 _check();
@@ -476,7 +462,7 @@ class _AgentSheetState extends State<AgentSheet> {
                                 setState(() => _said = 'Enter both the address and the password.');
                               }
                             },
-                      child: Text(_busy == 'check' ? 'Checking...' : 'Connect')),
+                      child: Text(_busy == 'check' ? 'Connecting... this can take a minute' : 'Connect')),
                   for (final e in (_status ?? const <String, List<String>>{}).entries)
                     ListTile(
                       dense: true,
@@ -485,7 +471,8 @@ class _AgentSheetState extends State<AgentSheet> {
                       title: Text(e.key.replaceAll('_', ' ')),
                       subtitle: e.value.isEmpty ? const Text('Ready') : Text('Needs ${e.value.join(', ')}'),
                     ),
-                ]),
+                  ]),
+                ),
               ]),
             ),
           ]),

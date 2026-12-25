@@ -87,13 +87,21 @@ class EditorController extends ChangeNotifier {
   /// Result of the last successful [edit].
   Map<String, dynamic> result = const {};
 
+  /// Set while a finger holds a slider: everything it does becomes one step back.
+  static Object? holding;
+  Object? _joined;
+
   /// Runs a command and refreshes the screen. Returns an error message, or null.
-  String? edit(String command, [Map<String, Object?> params = const {}]) {
+  /// Edits that follow each other with the same [join] form a single undo step.
+  String? edit(String command, [Map<String, Object?> params = const {}, Object? join]) {
+    final group = join ?? holding;
     try {
       result = engine.run(command, params);
+      if (group != null && group == _joined) engine.run('joinEdits');
     } on EngineException catch (e) {
       return e.message;
     }
+    _joined = group;
     canUndo = true;
     canRedo = false;
     _changed();
@@ -103,6 +111,7 @@ class EditorController extends ChangeNotifier {
   void undo() => _history('undo');
   void redo() => _history('redo');
   void _history(String which) {
+    _joined = null;
     try {
       final r = engine.run(which);
       canUndo = r['canUndo'] as bool;
@@ -304,6 +313,45 @@ class EditorController extends ChangeNotifier {
     });
   }
 
+  /// The videos whose own sound the big mute button switches. Music and voices you added stay.
+  Iterable<Clip> get _sounding => project.all.where((c) => c.isVideo && c.hasAudio);
+  bool get canMuteAll => _sounding.isNotEmpty;
+  bool get allMuted => canMuteAll && _sounding.every((c) => c.muted);
+
+  String? toggleMuteAll() {
+    if (!canMuteAll) return 'These clips have no sound';
+    final mute = !allMuted;
+    return edit('batch', {
+      'commands': [
+        for (final c in _sounding)
+          if (c.muted != mute) {'command': 'setClipProperties', 'params': {'clipId': c.id, 'muted': mute}}
+      ]
+    });
+  }
+
+  /// Puts one look on every picture and video of the project.
+  String? onEveryPicture(List<Map<String, Object?>> Function(Clip) commands, [Object? join]) => edit('batch', {
+        'commands': [
+          for (final c in project.all)
+            if (c.isVideo || c.isImage) ...commands(c)
+        ]
+      }, join);
+
+  /// Places the mask of a clip. Once it has keyframes, a new one is set at the playhead.
+  String? poseMask(Clip c, Map<String, double> v, {bool point = false}) {
+    if (c.keyframes('maskX').isEmpty && !point) return edit('setClipProperties', {'clipId': c.id, ...v});
+    final at = (playhead.value - c.startUs).clamp(0, c.durationUs).toInt();
+    return edit('batch', {
+      'commands': [
+        for (final n in const ['maskX', 'maskY', 'maskSize', 'maskRotation'])
+          {
+            'command': 'setKeyframe',
+            'params': {'clipId': c.id, 'property': n, 'value': v[n] ?? c.valueAt(n, at), 'clipTimeSec': at / 1e6, 'ease': 'easeInOut'}
+          }
+      ]
+    });
+  }
+
   String? toggleMute(Clip c) {
     if (!c.hasAudio) return 'This clip has no sound';
     return edit('setClipProperties', {'clipId': c.id, 'muted': !c.muted});
@@ -458,11 +506,11 @@ class EditorController extends ChangeNotifier {
     });
   }
 
-  List<Cue> get cues => [
-        for (final l in project.layers)
-          if (l.kind == 'text')
-            for (final c in l.clips) Cue(c.startUs, c.endUs, c.text)
-      ]..sort((a, b) => a.startUs.compareTo(b.startUs));
+  /// What goes into a subtitle file: the captions, or every text when there are none.
+  List<Cue> get cues {
+    final texts = [for (final c in project.all) if (c.isText) c], captions = [for (final c in texts) if (c.style['caption'] == true) c];
+    return [for (final c in captions.isEmpty ? texts : captions) Cue(c.startUs, c.endUs, c.text)]..sort((a, b) => a.startUs.compareTo(b.startUs));
+  }
 
   String? split() {
     final c = selected;
@@ -559,10 +607,41 @@ class EditorController extends ChangeNotifier {
 
   /// Moves the playhead. While a finger drags, only the newest position is drawn.
   void seek(int us) {
+    _settle?.cancel();
+    _go(us, hurry: false);
+  }
+
+  Timer? _settle;
+
+  /// Follows a finger: a near frame at once, and the exact one as soon as the finger rests.
+  void scrub(int us) {
+    _go(us, hurry: true);
+    _settle?.cancel();
+    _settle = Timer(const Duration(milliseconds: 110), () => _go(playhead.value, hurry: false));
+  }
+
+  bool _hurry = false;
+  void _go(int us, {required bool hurry}) {
+    if (_closed) return;
     playhead.value = us.clamp(0, project.durationUs).toInt();
     _loop = null;
+    _hurry = hurry;
     _stopClock();
     unawaited(_sendSeek());
+  }
+
+  int _side = 0;
+  Timer? _sizing;
+
+  /// Tells the renderer how many pixels the short side of the picture has on the screen, so that it is drawn sharp and no larger.
+  void shownAt(double pixels) {
+    final side = pixels.round();
+    if (side == _side || side < 40) return;
+    _side = side;
+    _sizing?.cancel();
+    _sizing = Timer(const Duration(milliseconds: 160), () {
+      if (!_closed) unawaited(_player.invokeMethod('size', {'short': _side}));
+    });
   }
 
   bool _seeking = false, _seekAgain = false;
@@ -575,7 +654,7 @@ class EditorController extends ChangeNotifier {
     _seeking = true;
     do {
       _seekAgain = false;
-      await _player.invokeMethod('seek', {'posUs': playhead.value});
+      await _player.invokeMethod('seek', {'posUs': playhead.value, 'hurry': _hurry});
     } while (_seekAgain && !_closed);
     _seeking = false;
   }
@@ -628,7 +707,9 @@ class EditorController extends ChangeNotifier {
     playing = e['playing'] as bool;
     if (e['error'] != null) playerError = 'A clip cannot be read: ${e['error']}';
     if (playing) {
-      _basePos = e['posUs'] as int;
+      // Reports arrive a little early or late. Small differences are taken in gently, so the timeline glides.
+      final real = e['posUs'] as int, mine = _basePos + _sinceBase.elapsedMicroseconds, off = real - mine;
+      _basePos = _ticker.isActive && off.abs() < 120000 ? mine + off ~/ 8 : real;
       _sinceBase
         ..reset()
         ..start();
@@ -643,7 +724,7 @@ class EditorController extends ChangeNotifier {
 
   void _onTick(Duration _) {
     // Between reports the clock runs on, so the timeline scrolls smoothly.
-    final t = _basePos + math.min<int>(_sinceBase.elapsedMicroseconds, 150000);
+    final t = _basePos + math.min<int>(_sinceBase.elapsedMicroseconds, 400000);
     playhead.value = math.min<int>(t, _loop?.end ?? project.durationUs);
   }
 
@@ -677,6 +758,8 @@ class EditorController extends ChangeNotifier {
     saveNow();
     _writeCover();
     _closed = true;
+    _settle?.cancel();
+    _sizing?.cancel();
     _stopClock();
     _ticker.dispose();
     unawaited(_events.cancel());
@@ -691,18 +774,6 @@ class EditorController extends ChangeNotifier {
 class EditSession {
   EditSession(this.controller);
   final EditorController controller;
-  final _values = <String, Object?>{};
-  bool _open = false;
 
-  /// Repeats the command with everything chosen so far.
-  String? set(String command, Map<String, Object?> change) {
-    for (final e in change.entries) {
-      final old = _values[e.key];
-      _values[e.key] = old is Map && e.value is Map ? {...old, ...e.value! as Map} : e.value;
-    }
-    if (_open) controller.undo();
-    final error = controller.edit(command, _values);
-    _open = error == null;
-    return error;
-  }
+  String? set(String command, Map<String, Object?> change) => controller.edit(command, change, this);
 }

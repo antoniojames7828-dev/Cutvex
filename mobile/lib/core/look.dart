@@ -17,23 +17,20 @@ class Look {
   static Look of(bool isWhite) => isWhite ? white : black;
 }
 
+/// The logo made by tools/make_icon.py, the same picture as the app icon.
 class CutvexLogo extends StatelessWidget {
   final double size;
   const CutvexLogo({super.key, required this.size});
   @override
-  Widget build(BuildContext context) => Container(
-        width: size,
-        height: size,
-        decoration: BoxDecoration(
-          gradient: kBrand,
-          borderRadius: BorderRadius.circular(size * .26),
-        ),
-        child: Icon(Icons.content_cut_rounded, color: Colors.white, size: size * .56),
-      );
+  Widget build(BuildContext context) =>
+      Image.asset('assets/brand/logo.png', width: size, height: size, filterQuality: FilterQuality.medium, semanticLabel: 'Cutvex');
 }
 
 /// [above] keeps the message clear of buttons at the bottom of the screen.
 void toast(BuildContext context, String text, {double above = 12}) {
+  // With the keyboard open there is less room.
+  final m = MediaQuery.of(context), room = m.size.height - m.viewInsets.bottom - 190;
+  above = above.clamp(12.0, room < 12 ? 12.0 : room);
   ScaffoldMessenger.of(context)
     ..hideCurrentSnackBar()
     ..showSnackBar(SnackBar(

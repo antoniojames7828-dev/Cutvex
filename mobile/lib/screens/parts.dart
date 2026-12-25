@@ -1,6 +1,24 @@
 import 'package:flutter/material.dart';
 
+import '../core/editor_controller.dart';
 import '../core/look.dart';
+
+/// A drawer that takes the place of the timeline, so that the video above it stays free.
+class PanelHost extends InheritedWidget {
+  final void Function(Object? result) onClose;
+  const PanelHost({super.key, required this.onClose, required super.child});
+
+  static PanelHost? _of(BuildContext c) => c.getInheritedWidgetOfExactType<PanelHost>();
+
+  /// Closes the drawer this widget is in, wherever it is shown.
+  static void close(BuildContext c, [Object? result]) {
+    final host = _of(c);
+    host == null ? Navigator.pop(c, result) : host.onClose(result);
+  }
+
+  @override
+  bool updateShouldNotify(PanelHost old) => false;
+}
 
 /// The common shape of every drawer above the timeline.
 class SheetFrame extends StatelessWidget {
@@ -14,11 +32,8 @@ class SheetFrame extends StatelessWidget {
   const SheetFrame({super.key, this.title, this.tabs, required this.child, this.height = 324, this.onDone});
 
   @override
-  Widget build(BuildContext context) => Padding(
-        padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
-        child: SizedBox(
-          height: height,
-          child: Column(children: [
+  Widget build(BuildContext context) {
+    final body = Column(children: [
             Row(children: [
               Expanded(
                 child: tabs ??
@@ -28,13 +43,17 @@ class SheetFrame extends StatelessWidget {
                     ),
               ),
               IconButton(
-                  onPressed: onDone ?? () => Navigator.pop(context),
+                  onPressed: onDone ?? () => PanelHost.close(context),
                   icon: const Icon(Icons.check_rounded, semanticLabel: 'Done')),
             ]),
             Expanded(child: child),
-          ]),
-        ),
-      );
+          ]);
+    if (PanelHost._of(context) != null || onDone != null) return body;
+    return Padding(
+      padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
+      child: SizedBox(height: height, child: body),
+    );
+  }
 }
 
 class Label extends StatelessWidget {
@@ -58,14 +77,17 @@ class Choices extends StatelessWidget {
       ]);
 }
 
-/// A named slider that reports once, when the finger lifts.
+/// A named slider. The picture follows while the finger moves; the whole movement is one step back.
 class Setting extends StatefulWidget {
   final String name, unit;
   final double value, min, max;
   final bool percent;
   final ValueChanged<double> onChanged;
   const Setting(this.name, this.value, this.min, this.max, this.onChanged,
-      {super.key, this.unit = '', this.percent = false, this.show});
+      {super.key, this.unit = '', this.percent = false, this.show, this.live = true});
+
+  /// False for changes that take long, such as the speed.
+  final bool live;
   final String Function(double)? show;
   @override
   State<Setting> createState() => _SettingState();
@@ -73,6 +95,22 @@ class Setting extends StatefulWidget {
 
 class _SettingState extends State<Setting> {
   double? _live;
+  Object _hold = Object();
+  final _pause = Stopwatch()..start();
+
+  void _move(double x) {
+    setState(() => _live = x);
+    if (!widget.live || _pause.elapsedMilliseconds < 70) return;
+    _pause.reset();
+    _tell(x);
+  }
+
+  void _tell(double x) {
+    EditorController.holding = _hold;
+    widget.onChanged(x);
+    EditorController.holding = null;
+  }
+
   @override
   Widget build(BuildContext context) {
     final v = (_live ?? widget.value).clamp(widget.min, widget.max);
@@ -87,10 +125,11 @@ class _SettingState extends State<Setting> {
           min: widget.min,
           max: widget.max,
           semanticFormatterCallback: (_) => '${widget.name} $text',
-          onChanged: (x) => setState(() => _live = x),
+          onChangeStart: (_) => _hold = Object(),
+          onChanged: _move,
           onChangeEnd: (x) {
             setState(() => _live = null);
-            widget.onChanged(x);
+            _tell(x);
           },
         ),
       ),

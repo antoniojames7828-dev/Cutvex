@@ -4,7 +4,9 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 
 import '../core/editor_controller.dart';
+import '../core/fonts.dart';
 import '../core/project.dart' as p;
+import 'cutout_panels.dart';
 import 'sticker_sheet.dart';
 
 /// The live picture. A selected layer can be moved, scaled and turned with the fingers.
@@ -17,8 +19,14 @@ class PreviewView extends StatefulWidget {
 
   /// The clip whose edges are being cropped, or null.
   final String? cropping;
+
+  /// The clip whose mask is moved with the fingers, or null.
+  final String? masking;
+
+  /// Leaves out the frame and its buttons, so that nothing lies over the picture while the user types.
+  final bool quiet;
   final ValueChanged<String>? onError;
-  const PreviewView({super.key, required this.controller, this.pen, required this.onPen, this.cropping, this.onError});
+  const PreviewView({super.key, required this.controller, this.pen, required this.onPen, this.cropping, this.masking, this.quiet = false, this.onError});
   @override
   State<PreviewView> createState() => _PreviewViewState();
 }
@@ -39,9 +47,8 @@ class _PreviewViewState extends State<PreviewView> {
       final t = TextPainter(
         text: TextSpan(
             text: c.text,
-            style: TextStyle(
-                fontSize: ((style['size'] as num?)?.toDouble() ?? .09) * s.shortestSide,
-                fontWeight: style['bold'] as bool? ?? true ? FontWeight.bold : null)),
+            style: fontStyle(style['font'] as String? ?? '', bold: style['bold'] as bool? ?? true)
+                .copyWith(fontSize: ((style['size'] as num?)?.toDouble() ?? .09) * s.shortestSide)),
         textDirection: TextDirection.ltr,
       )..layout(maxWidth: s.width * .92);
       final k = prop('scale') * _scale;
@@ -95,6 +102,60 @@ class _PreviewViewState extends State<PreviewView> {
       _turn = 0;
     });
     _c.pose(c, {'x': x, 'y': y, 'scale': scale, 'rotation': turn});
+  }
+
+  // ---------------------------------------------------------------- mask
+
+  static String? _maskType(p.Clip c) {
+    final t = (c.look['mask'] as Map?)?['type'] as String?;
+    return t == null || t == 'paint' ? null : t;
+  }
+
+  Map<String, double>? _mask;   // while the fingers move it
+
+  Map<String, double> _maskPose(p.Clip c) =>
+      _mask ?? {for (final n in const ['maskX', 'maskY', 'maskSize', 'maskRotation']) n: c.valueAt(n, _at(c))};
+
+  void _maskMove(p.Clip c, ScaleUpdateDetails d, Size s) {
+    final r = _box(c, s), v = _turned(d.focalPointDelta, -c.valueAt('rotation', _at(c)));
+    final was = _maskPose(c), start = {for (final n in const ['maskSize', 'maskRotation']) n: c.valueAt(n, _at(c))};
+    setState(() => _mask = {
+          'maskX': (was['maskX']! + v.dx / r.width).clamp(-1.0, 1.0),
+          'maskY': (was['maskY']! + v.dy / r.height).clamp(-1.0, 1.0),
+          'maskSize': (start['maskSize']! * d.scale).clamp(.05, 10.0),
+          'maskRotation': start['maskRotation']! + d.rotation * 180 / math.pi,
+        });
+    _c.nudge({'id': c.id, 'x': 0, 'y': 0, 'scale': 1, 'rotation': 0, ..._mask!});
+  }
+
+  void _maskDone(p.Clip c) {
+    final m = _mask;
+    if (m == null) return;
+    setState(() {
+      _mask = null;
+      _busy = false;
+    });
+    final error = _c.poseMask(c, m);
+    if (error != null) widget.onError?.call(error);
+  }
+
+  /// The outline of the mask, where the renderer draws it.
+  Widget _maskFrame(p.Clip c, Size s) {
+    final m = c.look['mask'] as Map, r = _box(c, s), at = _maskPose(c), turn = c.valueAt('rotation', _at(c));
+    final unit = r.shortestSide * at['maskSize']!, type = _maskType(c)!;
+    double n(String x) => (m[x] as num?)?.toDouble() ?? .7;
+    final middle = r.center + _turned(Offset(at['maskX']! * r.width, at['maskY']! * r.height), turn);
+    final box = Rect.fromCenter(center: middle, width: (type == 'line' || type == 'band' ? 1 : n('w')) * unit, height: (type == 'line' ? .5 : n('h')) * unit);
+    return ClipRect(
+      child: Stack(children: [
+        Positioned.fromRect(
+          rect: box,
+          child: IgnorePointer(
+            child: Transform.rotate(angle: (turn + at['maskRotation']!) * math.pi / 180, child: CustomPaint(painter: MaskShape(type))),
+          ),
+        ),
+      ]),
+    );
   }
 
   // ----------------------------------------------------- corner handle
@@ -257,8 +318,10 @@ class _PreviewViewState extends State<PreviewView> {
           aspectRatio: _c.project.aspect,
           child: LayoutBuilder(builder: (context, box) {
             final size = box.biggest;
+            _c.shownAt(size.shortestSide * MediaQuery.devicePixelRatioOf(context));
             final c = _c.selected;
             final edits = c != null && !c.isAudio && !c.isAdjust;
+            final masking = edits && widget.masking == c.id && _maskType(c) != null;
             final pen = widget.pen;
             if (pen != null) {
               final mask = pen.maskFor != null;
@@ -301,27 +364,28 @@ class _PreviewViewState extends State<PreviewView> {
             }
             return GestureDetector(
               behavior: HitTestBehavior.opaque,
-              onTapUp: widget.cropping == null ? (d) => _c.select(_topmost(d.localPosition, size)) : null,
+              onTapUp: widget.cropping == null && widget.masking == null ? (d) => _c.select(_topmost(d.localPosition, size)) : null,
               onScaleStart: edits && widget.cropping == null
                   ? (_) {
                       if (_c.playing) _c.pause();
                       _busy = true;
                     }
                   : null,
-              onScaleUpdate: edits && widget.cropping == null ? (d) => _update(c, d, size) : null,
-              onScaleEnd: edits && widget.cropping == null ? (_) => _end(c, size) : null,
+              onScaleUpdate: edits && widget.cropping == null ? (d) => masking ? _maskMove(c, d, size) : _update(c, d, size) : null,
+              onScaleEnd: edits && widget.cropping == null ? (_) => masking ? _maskDone(c) : _end(c, size) : null,
               child: Stack(fit: StackFit.expand, clipBehavior: Clip.none, children: [
                 const ColoredBox(color: Colors.black),
                 if (_c.project.clips.isNotEmpty && _c.textureId != null) Texture(textureId: _c.textureId!),
                 if (_c.importing)
                   const Center(
                       child: SizedBox.square(dimension: 26, child: CircularProgressIndicator(strokeWidth: 2.5))),
-                if (edits)
+                if (edits && !widget.quiet)
                   ValueListenableBuilder<int>(
                     valueListenable: _c.playhead,
                     builder: (_, us, __) {
                       if (us < c.startUs || us > c.endUs) return const SizedBox.shrink();
                       if (widget.cropping == c.id && (c.isVideo || c.isImage)) return Stack(clipBehavior: Clip.none, children: _cropFrame(c, size));
+                      if (masking) return _maskFrame(c, size);
                       final r = _box(c, size).shift(_snap);
                       final angle = c.valueAt('rotation', _at(c)) + _turn;
                       return Stack(clipBehavior: Clip.none, children: [

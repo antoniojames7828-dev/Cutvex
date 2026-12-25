@@ -17,17 +17,15 @@ router = APIRouter(prefix="/v1")
 NEEDS = {
     "agent": ["OPENAI_API_KEY"],
     "script": ["OPENAI_API_KEY"],
-    "captions": ["OPENAI_API_KEY"],
     "image": ["FAL_KEY"],
     "video": ["FAL_KEY"],
     "voice_clone": ["ELEVENLABS_API_KEY"],
 }
 MODELS = {
-    "text": os.getenv("TEXT_MODEL", "gpt-4o"),
-    "captions": "whisper-1",  # the model that reports the time of every word
+    "text": os.getenv("TEXT_MODEL", "gpt-6-luna"),
     "image": os.getenv("IMAGE_MODEL", "fal-ai/flux/schnell"),
-    "video": os.getenv("VIDEO_MODEL", "fal-ai/kling-video/v1.6/standard/text-to-video"),
-    "animate": os.getenv("ANIMATE_MODEL", "fal-ai/kling-video/v1.6/standard/image-to-video"),
+    "video": os.getenv("VIDEO_MODEL", "minimax/h3-max-turbo/text-to-video"),
+    "animate": os.getenv("ANIMATE_MODEL", "minimax/h3-max-turbo/image-to-video"),
 }
 http = httpx.AsyncClient(timeout=120)
 
@@ -93,7 +91,7 @@ async def agent(req: AgentRequest):
     tools = [{"type": "function", "function": {"name": t["name"], "description": t.get("description", ""), "parameters": t["input_schema"]}}
              for t in req.tools if t["name"] in allowed]
     data = await call("POST", "https://api.openai.com/v1/chat/completions", headers=openai(), json={
-        "model": MODELS["text"], "tools": tools, "tool_choice": "auto",
+        "model": MODELS["text"], "tools": tools, "tool_choice": "auto", "reasoning_effort": "none",  # needed for tools here
         "messages": [
             {"role": "system", "content":
                 "You edit a video by calling the given tools. Call every tool you need in one answer, in the order they must run. "
@@ -132,19 +130,6 @@ async def script(req: ScriptRequest):
     return {"text": data["choices"][0]["message"]["content"].strip()}
 
 
-@router.post("/captions", dependencies=[Depends(signed_in)])
-async def captions(file: UploadFile = File(...)):
-    """Speech to text with the time of every word."""
-    require("captions")
-    body = await file.read(25_000_001)
-    if len(body) > 25_000_000:
-        raise HTTPException(413, "This sound is too long. Use at most about 13 minutes at a time.")
-    data = await call("POST", "https://api.openai.com/v1/audio/transcriptions", headers=openai(),
-                      files={"file": ("speech.wav", body, "audio/wav")},
-                      data={"model": MODELS["captions"], "response_format": "verbose_json", "timestamp_granularities[]": "word"})
-    return {"language": data.get("language", ""), "words": [{"text": w["word"], "start": w["start"], "end": w["end"]} for w in data.get("words", [])]}
-
-
 class PictureRequest(BaseModel):
     prompt: str = Field(max_length=2000)
     ratio: str = "9:16"
@@ -166,10 +151,11 @@ async def video(req: PictureRequest):
     if req.image and not req.image.startswith("data:image/"):
         raise HTTPException(422, "The photo must be sent as image data.")
     model = MODELS["animate"] if req.image else MODELS["video"]
-    ratio = req.ratio if req.ratio in ("9:16", "16:9", "1:1") else "9:16"
-    body = {"prompt": req.prompt, "duration": "5", "aspect_ratio": ratio}
+    body = {"prompt": req.prompt, "duration": 5}
     if req.image:
-        body["image_url"] = req.image
+        body["image_url"] = req.image   # the video takes the shape of the photo
+    else:
+        body["aspect_ratio"] = {"9:16": "9:16", "4:5": "3:4", "1:1": "1:1", "2.35:1": "21:9"}.get(req.ratio, "16:9")
     data = await call("POST", f"https://queue.fal.run/{model}", headers=fal(), json=body)
     return {"id": ("a" if req.image else "t") + data["request_id"]}
 

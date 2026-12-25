@@ -20,6 +20,8 @@ import kotlin.math.sin
 /** Pictures the app draws itself: text, emoji stickers and freehand drawings. */
 object Drawn {
     private val fonts = HashMap<String, Typeface>()
+    /** For the fonts packed inside the app. */
+    @Volatile var assets: android.content.res.AssetManager? = null
 
     private fun color(s: JSONObject, key: String, fallback: Int) =
         s.optString(key).takeIf { it.isNotEmpty() }?.let { try { Color.parseColor(it) } catch (_: Exception) { null } } ?: fallback
@@ -28,14 +30,22 @@ object Drawn {
         val name = s.optString("font")
         val style = (if (s.optBoolean("bold", true)) Typeface.BOLD else 0) or (if (s.optBoolean("italic")) Typeface.ITALIC else 0)
         val base = fonts.getOrPut(name) {
-            try { if (name.startsWith("/")) Typeface.createFromFile(File(name)) else Typeface.create(name.ifEmpty { "sans-serif" }, Typeface.NORMAL) }
+            try { if (name.startsWith("asset:")) Typeface.createFromAsset(assets, "flutter_assets/assets/fonts/${name.removePrefix("asset:")}.ttf")
+                else if (name.startsWith("/")) Typeface.createFromFile(File(name)) else Typeface.create(name.ifEmpty { "sans-serif" }, Typeface.NORMAL) }
             catch (_: Exception) { Typeface.DEFAULT }
         }
         return Typeface.create(base, style)
     }
 
     /** Text block for a canvas of [w] x [h]. [shown] letters are visible, which types text out letter by letter. */
-    fun text(text: String, s: JSONObject, w: Int, h: Int, shown: Int, word: Int): Bitmap {
+    fun text(given: String, s: JSONObject, w: Int, h: Int, letters: Int, spoken: Int): Bitmap {
+        val mode = s.optString("wordMode", "colour")
+        var text = if (s.optBoolean("caps")) given.uppercase() else given
+        var word = spoken; var shown = if (text.length == given.length) letters else if (letters >= given.length) text.length else minOf(letters, text.length)
+        if (mode == "only" && word >= 0) {   // one word at a time
+            Regex("\\S+").findAll(text).toList().getOrNull(word)?.let { text = it.value; shown = text.length }
+            word = 0
+        }
         val unit = minOf(w, h).toFloat()
         val size = (s.optDouble("size", .09) * unit).toFloat()
         val paint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -74,16 +84,36 @@ object Drawn {
             paint.style = Paint.Style.FILL
         }
         paint.color = main
-        // The spoken word of a caption lights up.
-        if (word >= 0) {
-            val words = Regex("\\S+").findAll(text).toList()
-            words.getOrNull(word)?.let {
-                styled.setSpan(android.text.style.ForegroundColorSpan(color(s, "wordColor", 0xFFFFD60A.toInt())), it.range.first, it.range.last + 1, 0)
+        // The spoken word of a caption lights up, gets a box, or grows.
+        val now = if (word >= 0) Regex("\\S+").findAll(text).toList().getOrNull(word)?.range else null
+        val lit = color(s, "wordColor", 0xFFFFD60A.toInt())
+        var place: RectF? = null
+        if (now != null) {
+            val line = l.getLineForOffset(now.first)
+            val a = l.getPrimaryHorizontal(now.first)
+            val z = if (l.getLineForOffset(now.last + 1) == line) l.getPrimaryHorizontal(now.last + 1) else l.getLineRight(line)
+            place = RectF(minOf(a, z), l.getLineTop(line).toFloat(), maxOf(a, z), l.getLineBottom(line).toFloat())
+            when (mode) {
+                "box" -> {
+                    val r = RectF(place).apply { inset(-size * .14f, size * .02f) }
+                    c.drawRoundRect(r, size * .2f, size * .2f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = lit })
+                    val dark = Color.red(lit) * .3 + Color.green(lit) * .59 + Color.blue(lit) * .11 > 150
+                    styled.setSpan(android.text.style.ForegroundColorSpan(if (dark) Color.BLACK else Color.WHITE), now.first, now.last + 1, 0)
+                }
+                "grow" -> styled.setSpan(clear, now.first, now.last + 1, 0)
+                else -> styled.setSpan(android.text.style.ForegroundColorSpan(lit), now.first, now.last + 1, 0)
             }
         }
         val gradient = color(s, "color2", 0)
         if (gradient != 0) paint.shader = android.graphics.LinearGradient(0f, 0f, 0f, l.height.toFloat(), main, gradient, android.graphics.Shader.TileMode.CLAMP)
         l.draw(c)
+        if (mode == "grow" && now != null && place != null) {
+            val p = TextPaint(paint).apply { shader = null; textSize = size * 1.2f; textAlign = Paint.Align.CENTER }
+            val base = l.getLineBaseline(l.getLineForOffset(now.first)) + size * .06f; val t = text.substring(now.first, now.last + 1)
+            if (stroke > 0) { p.style = Paint.Style.STROKE; p.strokeWidth = stroke * 2.4f; p.color = color(s, "strokeColor", Color.BLACK); c.drawText(t, place.centerX(), base, p); p.style = Paint.Style.FILL }
+            p.color = lit
+            c.drawText(t, place.centerX(), base, p)
+        }
         return b
     }
 

@@ -79,11 +79,6 @@ class StudioServer {
   Future<String> script(String topic, int seconds) async =>
       (await _send('POST', 'script', json: {'topic': topic, 'seconds': seconds}))['text'] as String;
 
-  Future<List<({String text, double start, double end})>> captions(File sound) async => [
-        for (final w in (await _send('POST', 'captions', file: sound))['words'] as List)
-          (text: ((w as Map)['text'] as String).trim(), start: (w['start'] as num).toDouble(), end: (w['end'] as num).toDouble())
-      ];
-
   Future<String> image(String prompt, String ratio) async =>
       (await _send('POST', 'image', json: {'prompt': prompt, 'ratio': ratio}))['url'] as String;
 

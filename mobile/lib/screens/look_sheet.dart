@@ -9,11 +9,6 @@ import '../core/media.dart';
 import '../core/project.dart' as p;
 import 'parts.dart';
 
-const kFilters = {
-  '': 'None', 'mono': 'Mono', 'noir': 'Noir', 'sepia': 'Sepia', 'vintage': 'Vintage', 'warm': 'Warm', 'cool': 'Cool',
-  'vivid': 'Vivid', 'fade': 'Faded', 'cinema': 'Cinema', 'film': 'Film', 'sunset': 'Sunset', 'forest': 'Forest',
-  'candy': 'Candy', 'cyber': 'Cyber', 'bleach': 'Bleach', 'dusk': 'Dusk',
-};
 const _adjust = {
   'brightness': 'Brightness', 'contrast': 'Contrast', 'saturation': 'Saturation', 'vibrance': 'Vibrance',
   'highlights': 'Highlights', 'shadows': 'Shadows', 'temperature': 'Temperature', 'tint': 'Tint',
@@ -36,7 +31,7 @@ mixin ClipEditing<T extends StatefulWidget> on State<T> {
   void look(Map<String, Object?> change) => run('setLook', {'look': change});
 }
 
-/// Filters and every colour tool, for a clip or an adjustment layer.
+/// Every colour tool, for a clip or an adjustment layer.
 class LookSheet extends StatefulWidget {
   final EditorController controller;
   final String clipId;
@@ -70,7 +65,6 @@ class _LookSheetState extends State<LookSheet> with ClipEditing {
   Widget build(BuildContext context) {
     final k = clip;
     if (k == null) return const SizedBox(height: 40);
-    final filter = k.json['filter'] as String;
     final adj = k.json['adjustments'] as Map<String, dynamic>;
     List<double> list(String name, int n) {
       final v = k.look[name] as List?;
@@ -81,18 +75,12 @@ class _LookSheetState extends State<LookSheet> with ClipEditing {
     final lut = k.look['lut'] as Map?;
     final w = const ['Shadows', 'Midtones', 'Highlights'].indexOf(_wheel) * 3;
     return DefaultTabController(
-      length: 6,
+      length: 5,
       child: SheetFrame(
         tabs: const TabBar(isScrollable: true, tabAlignment: TabAlignment.start, tabs: [
-          Tab(text: 'Filters'), Tab(text: 'Adjust'), Tab(text: 'HSL'), Tab(text: 'Curves'), Tab(text: 'Wheels'), Tab(text: 'LUT'),
+          Tab(text: 'Adjust'), Tab(text: 'HSL'), Tab(text: 'Curves'), Tab(text: 'Wheels'), Tab(text: 'LUT'),
         ]),
         child: TabBarView(physics: const NeverScrollableScrollPhysics(), children: [
-          ListView(padding: const EdgeInsets.fromLTRB(16, 10, 16, 16), children: [
-            Choices(options: kFilters, value: filter, onChanged: (v) => run('setClipProperties', {'filter': v})),
-            if (filter.isNotEmpty)
-              Setting('Strength', (k.json['filterIntensity'] as num).toDouble(), 0, 1,
-                  (v) => run('setClipProperties', {'filterIntensity': v}), percent: true),
-          ]),
           ListView(padding: const EdgeInsets.fromLTRB(16, 6, 16, 16), children: [
             for (final e in _adjust.entries)
               Setting(e.value, (adj[e.key] as num?)?.toDouble() ?? 0, e.key == 'grain' ? 0 : -1, 1,

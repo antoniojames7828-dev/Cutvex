@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:math' as math;
 
 import 'package:flutter/services.dart';
@@ -69,6 +70,28 @@ List<double> calmLight(List<double> v) {
       ..add(double.parse(math.exp(sum / total - logs[i]).clamp(.6, 1.6).toStringAsFixed(3)));
   }
   return out;
+}
+
+/// How new captions look.
+const kCaptionStyle = <String, Object?>{
+  'size': .075, 'font': 'asset:Poppins', 'bold': false, 'color': '#FFFFFF', 'stroke': .08, 'strokeColor': '#000000',
+  'wordMode': 'colour', 'wordColor': '#FFD60A',
+};
+
+/// Start times for the words of a line. They stay as they are when their number is the same.
+List<int> retime(String text, List<int> old, int durationUs) {
+  final words = text.split(RegExp(r'\s+')).where((w) => w.isNotEmpty).toList();
+  if (words.length == old.length) return old;
+  final total = words.fold(0, (n, w) => n + w.length + 1);
+  var before = 0;
+  return [
+    for (final w in words)
+      () {
+        final at = durationUs * before ~/ math.max(1, total);
+        before += w.length + 1;
+        return at;
+      }()
+  ];
 }
 
 /// Words to caption lines, with the time of every word for the highlight.
@@ -250,13 +273,17 @@ extension SmartTools on EditorController {
         return addCaptions(words, atUs: from);
       });
 
-  /// Adds caption lines whose spoken word lights up.
-  String? addCaptions(List<({String text, double start, double end})> words, {int atUs = 0}) {
-    final lines = captionLines(words);
+  /// Adds caption lines whose spoken word lights up. With [replace] they take the place of the captions there are.
+  String? addCaptions(List<({String text, double start, double end})> words,
+      {int atUs = 0, int maxLetters = 24, bool replace = false, Map<String, Object?> style = kCaptionStyle, double x = 0, double y = .3}) {
+    final lines = captionLines(words, maxLetters: maxLetters);
     if (lines.isEmpty) return 'No words were found';
-    final track = project.layers.length;
+    final old = replace ? captions : const <Clip>[];
+    // An emptied layer goes away only when the whole edit is done, so the new ones get a layer of their own.
+    final track = project.layers.length, first = old.length;
     return edit('batch', {
       'commands': [
+        for (final c in old) {'command': 'deleteClip', 'params': {'clipId': c.id}},
         for (final (i, l) in lines.indexed) ...[
           {
             'command': 'addClip',
@@ -264,11 +291,124 @@ extension SmartTools on EditorController {
               'type': 'text', 'text': l.text, 'trackIndex': track,
               'startSec': (atUs + l.startUs) / 1e6,
               'durationSec': math.max(frameUs, (i + 1 < lines.length ? math.min(l.endUs + 250000, lines[i + 1].startUs) : l.endUs + 250000) - l.startUs - frameUs) / 1e6,
-              'style': {'size': .075, 'bold': true, 'font': 'sans-serif-black', 'stroke': .08, 'strokeColor': '#000000', 'wordsUs': l.wordsUs},
+              'style': {...style, 'caption': true, 'wordsUs': l.wordsUs},
             }
           },
-          {'command': 'setClipProperties', 'params': {'clipId': '\$${i * 2}.clipId', 'y': .3}},
+          {'command': 'setClipProperties', 'params': {'clipId': '\$${first + i * 2}.clipId', 'x': x, 'y': y}},
         ]
+      ]
+    });
+  }
+
+  /// Every caption line, in order.
+  List<Clip> get captions => [for (final c in project.all) if (c.isText && c.style['caption'] == true) c]..sort((a, b) => a.startUs.compareTo(b.startUs));
+
+  /// Writes down the speech of the video on the phone itself. [from] is videos, voices or all.
+  /// Returns the words found and the language, or an error message. Null words mean that it was stopped.
+  Future<({List<({String text, double start, double end})>? words, String language, String? error})> hear(
+      String from, String language, void Function(double) onProgress) async {
+    // Only what should be heard is left on: a copy of the project, never the project itself.
+    final copy = jsonDecode(jsonEncode(project.json)) as Map<String, dynamic>;
+    for (final t in copy['tracks'] as List) {
+      if (from != 'all') (t as Map)['muted'] = false;
+      for (final c in (t as Map)['clips'] as List) {
+        final audio = (c as Map)['type'] == 'audio';
+        if (from == 'videos') c['muted'] = audio;
+        if (from == 'voices') c['muted'] = !audio;
+      }
+    }
+    try {
+      final out = await Media.captions(jsonEncode(copy), language, onProgress);
+      if (out == null) return (words: null, language: '', error: null);
+      final m = jsonDecode(out) as Map<String, dynamic>;
+      final error = m['error'] as String? ?? '';
+      return (
+        words: [
+          for (final w in m['words'] as List)
+            (text: (w as List)[0] as String, start: (w[1] as num).toDouble(), end: (w[2] as num).toDouble())
+        ],
+        language: m['language'] as String? ?? '',
+        error: error.isEmpty ? null : error
+      );
+    } on PlatformException catch (e) {
+      return (words: null, language: '', error: e.message ?? 'The speech could not be read on this phone');
+    }
+  }
+
+  /// Changes the look or place of every caption at once.
+  String? styleCaptions(Map<String, Object?> style, {Map<String, double> place = const {}, Object? join}) {
+    final all = captions;
+    if (all.isEmpty) return null;
+    return edit('batch', {
+      'commands': [
+        for (final c in all)
+          {'command': 'setClipProperties', 'params': {'clipId': c.id, if (style.isNotEmpty) 'style': style, ...place}}
+      ]
+    }, join);
+  }
+
+  /// New words for one line. Unchanged counts keep their times; otherwise they are shared out by length.
+  String? rewriteCaption(Clip c, String text) {
+    final clean = text.trim().replaceAll(RegExp(r'[ \t]+'), ' ');
+    if (clean.isEmpty) return edit('deleteClip', {'clipId': c.id});
+    return edit('setClipProperties', {
+      'clipId': c.id,
+      'text': clean,
+      'style': {'wordsUs': retime(clean, (c.style['wordsUs'] as List?)?.cast<int>() ?? const [], c.durationUs)},
+    });
+  }
+
+  /// Cuts a line in two before its word number [word].
+  String? splitCaption(Clip c, int word) {
+    final words = c.text.split(RegExp(r'\s+'));
+    if (word < 1 || word >= words.length) return 'Put the cursor between two words first';
+    final times = retime(words.join(' '), (c.style['wordsUs'] as List?)?.cast<int>() ?? const [], c.durationUs);
+    final cut = (times[word] / frameUs).round() * frameUs;
+    if (cut < 100000 || c.durationUs - cut < 100000) return 'This line is too short to split';
+    return edit('batch', {
+      'commands': [
+        {'command': 'trimClip', 'params': {'clipId': c.id, 'sourceOutSec': (c.inUs + cut - frameUs) / 1e6}},
+        {'command': 'setClipProperties', 'params': {'clipId': c.id, 'text': words.take(word).join(' '), 'style': {'wordsUs': times.take(word).toList()}}},
+        {
+          'command': 'addClip',
+          'params': {
+            'type': 'text', 'text': words.skip(word).join(' '), 'trackIndex': c.trackIndex,
+            'startSec': (c.startUs + cut) / 1e6, 'durationSec': (c.durationUs - cut) / 1e6,
+            'style': {...c.style, 'wordsUs': [for (final t in times.skip(word)) math.max(0, t - cut)]},
+          }
+        },
+        {
+          'command': 'setClipProperties',
+          'params': {'clipId': r'$2.clipId', for (final n in const ['x', 'y', 'scale', 'rotation', 'opacity']) n: c.prop(n)}
+        },
+      ]
+    });
+  }
+
+  /// Makes one line of a caption and the one after it.
+  String? joinCaption(Clip c) {
+    final all = captions, i = all.indexWhere((x) => x.id == c.id);
+    if (i < 0 || i + 1 >= all.length) return 'This is the last line';
+    final next = all[i + 1];
+    if (next.trackIndex != c.trackIndex) return 'The next line is on another layer';
+    final shift = next.startUs - c.startUs, text = '${c.text} ${next.text}';
+    return edit('batch', {
+      'commands': [
+        {'command': 'deleteClip', 'params': {'clipId': next.id}},
+        {'command': 'trimClip', 'params': {'clipId': c.id, 'sourceOutSec': (c.inUs + next.endUs - c.startUs) / 1e6}},
+        {
+          'command': 'setClipProperties',
+          'params': {
+            'clipId': c.id,
+            'text': text,
+            'style': {
+              'wordsUs': [
+                ...retime(c.text, (c.style['wordsUs'] as List?)?.cast<int>() ?? const [], c.durationUs),
+                for (final t in retime(next.text, (next.style['wordsUs'] as List?)?.cast<int>() ?? const [], next.durationUs)) t + shift
+              ]
+            }
+          }
+        },
       ]
     });
   }
