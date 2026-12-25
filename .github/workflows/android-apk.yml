@@ -116,7 +116,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        test: [ phone_test, feature_test, panels_test ]
+        test: [ phone_test, feature_test, panels_test, new_test, tools_test ]
     steps:
       - uses: actions/checkout@v7
       - uses: actions/download-artifact@v8

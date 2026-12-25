@@ -3,6 +3,7 @@ The AI companies are replaced by tools/fake_ai.py; app and server are the real o
 import base64, socket, urllib.request
 from phone import *
 here = os.path.dirname(os.path.abspath(__file__)); root = os.path.dirname(here); os.makedirs("files", exist_ok=True)
+sh(sys.executable, "-m", "pip", "install", "-q", "-r", f"{root}/backend/requirements.txt")
 FOOTAGE = "https://raw.githubusercontent.com/intel-iot-devkit/sample-videos/master/"
 for n in ("face-demographics-walking", "head-pose-face-detection-female", "car-detection"): urllib.request.urlretrieve(FOOTAGE + n + ".mp4", f"files/{n}.mp4")
 for name, src, at in (("walk.mp4", "face-demographics-walking", 4), ("face.mp4", "head-pose-face-detection-female", 20), ("cars.mp4", "car-detection", 3)):
