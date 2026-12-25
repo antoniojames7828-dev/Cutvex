@@ -16,7 +16,7 @@
 35: (D, ""), 36: (D, "Six presets and a curve editor"), 37: (P, "Built on the phone and measured on test pictures; not checked on real footage"), 38: (D, "Keyframe panel and button; also for masks"), 39: (D, "Six kinds with pictures of the curve; can be changed afterwards"), 40: (D, "Zoom and drift, chosen per clip"),
 41: (P, "Built, not checked on real footage. Follows position, not size or rotation"), 42: (P, "Built, not checked on real footage. Corrects shift, not rotation"),
 43: (P, "Built, not checked on real footage. Follows faces only"), 44: (D, ""),
-45: (P, "Built, not checked with real people"), 46: (P, "Brush, lasso, pen and eraser. The lasso does not snap to edges"), 47: (D, ""),
+45: (D, "Around people, in photos and videos. Checked on one photo and one video of a person. While playing, the cut can trail a fast movement by a moment; the export is exact"), 46: (P, "Brush, lasso, pen and eraser. The lasso does not snap to edges"), 47: (D, ""),
 48: (N, "Needs a paid upscaling service or a large AI model; not chosen"), 49: (P, "Noise filter, not an AI model"), 50: (P, "Built, not checked with real faces"), 51: (N, ""),
 52: (P, "One virtual lamp that follows brightness, not true 3D"), 53: (P, "Built on the phone and measured on test pictures; not checked on real footage"), 54: (P, "Evens out the whole picture; not rolling bands. Not checked on real footage"),
 55: (D, "16 filters with moving previews, strength and Apply to all; 38 video effects in the same kind of panel"), 56: (D, ""), 57: (D, ""), 58: (D, ""), 59: (D, ""), 60: (D, ""), 61: (P, "Built, not tried with a real .cube file on a phone"), 62: (D, ""), 63: (D, ""), 64: (D, ""),
@@ -28,5 +28,5 @@
 86: (P, "Splits by stereo position; mono songs cannot be split"), 87: (P, "Noise filter, not an AI model; not checked on real speech"), 88: (D, ""),
 89: (P, "Built, automatic lowering not checked by ear"), 90: (D, ""), 91: (P, "Eight effects built, not checked by ear"), 92: (P, "Built, not checked by ear"),
 93: (D, ""), 94: (P, "AI card opens the agent on your clips; creating from a prompt waits for the server"), 95: (D, "Saved after every edit, with a backup copy"),
-96: (W, "Not built. Needs a Cloudflare R2 or AWS S3 bucket"), 97: (D, ""), 98: (P, "Sharper since cutvex-94: more data per second and High profile. 2K and 4K depend on the phone and are not tested; 1080p is"), 99: (D, "GIF up to 30 seconds"), 100: (D, ""),
+96: (W, "Not built. Needs a Cloudflare R2 or AWS S3 bucket"), 97: (D, ""), 98: (P, "Sharper since cutvex-96: more data per second and High profile. 2K and 4K depend on the phone and are not tested; 1080p is"), 99: (D, "GIF up to 30 seconds"), 100: (D, ""),
 }

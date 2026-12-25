@@ -118,24 +118,26 @@ adb("pull", adb("shell", "find /sdcard/ -name 'Cutvex_*.mp4'").split()[-1], f"{O
 ffmpeg("-i", f"{OUT}/export.mp4", "-vf", "fps=1.2,scale=-2:300,tile=14x2", "-frames:v", "1", f"{OUT}/export-frames.png")
 info = json.loads(sh("ffprobe", "-v", "error", "-show_streams", "-show_format", "-of", "json", f"{OUT}/export.mp4"))
 print("stream:", [(s["codec_name"], s.get("profile"), s.get("width"), s.get("height"), s["duration"], s.get("bit_rate")) for s in info["streams"]])
+W, H = next((int(x["width"]), int(x["height"])) for x in info["streams"] if x["codec_type"] == "video")
 crashed = crashes(); print("crashes:", crashed)
 print("\n".join(l[-170:] for l in adb("logcat", "-d", "-s", "Cutvex", check=False).splitlines()[-30:]))
-# The preview fills its area in one direction; find the same picture in the film.
-for s, got in final.items():
-    shotfile = next(f for f in sorted(os.listdir(OUT)) if f.endswith(f"-final-{s}.png"))
-    top, high = int(size[1] * .115), None
-    raw = sh("ffmpeg", "-v", "error", "-i", f"{OUT}/{shotfile}", "-vf", f"crop=iw:{box[3]}:0:{top},scale=90:-2:flags=area,format=gray", "-f", "rawvideo", "-", binary=True)
-    n = len(raw) // 90; rows = [r for r in range(n) if max(raw[r * 90:(r + 1) * 90]) > 22]
-    if not rows: failures.append(f"{s} s: black"); continue
-    a, b = rows[0], rows[-1] + 1
-    cols = [c for c in range(90) if max(raw[r * 90 + c] for r in rows) > 22]; l, r_ = cols[0], cols[-1] + 1
-    scale = size[0] / 90
-    sh("ffmpeg", "-y", "-v", "error", "-i", f"{OUT}/{shotfile}", "-vf", f"crop={int((r_-l)*scale)}:{int((b-a)*scale)}:{int(l*scale)}:{top+int(a*scale)},scale=32:32:flags=area,format=gray", "-f", "rawvideo", "/tmp/a.raw")
-    mine = open("/tmp/a.raw", "rb").read()
+# The canvas has the same place in every shot; some videos leave black bars in it. The largest picture shows the whole canvas.
+def bounds(s):
+    name = next(f for f in sorted(os.listdir(OUT)) if f.endswith(f"-final-{s}.png"))
+    raw = sh("ffmpeg", "-v", "error", "-i", f"{OUT}/{name}", "-vf", f"crop=iw:{box[3]}:0:{box[1]},scale=180:-2:flags=area,format=gray", "-f", "rawvideo", "-", binary=True)
+    n = len(raw) // 180
+    rows = [r for r in range(n) if max(raw[r * 180:(r + 1) * 180]) > 40]; cols = [c for c in range(180) if max(raw[r * 180 + c] for r in range(n)) > 40]
+    return name, rows[0], rows[-1] + 1, cols[0], cols[-1] + 1
+found = {s: bounds(s) for s in final}; k = size[0] / 180
+top, low = min(f[1] for f in found.values()) * k, max(f[2] for f in found.values()) * k
+left, right = min(f[3] for f in found.values()) * k, max(f[4] for f in found.values()) * k
+print("gap canvas on the screen:", [round(v) for v in (left, top, right, low)], "film", W, H)
+for s in final:
+    mine = sh("ffmpeg", "-v", "error", "-i", f"{OUT}/{found[s][0]}", "-vf", f"crop={int(right-left)}:{int(low-top)}:{int(left)}:{int(box[1]+top)},scale=32:32:flags=area,format=gray", "-f", "rawvideo", "-", binary=True)
     film = sh("ffmpeg", "-v", "error", "-ss", str(max(0, s - .5)), "-t", "2.4", "-i", f"{OUT}/export.mp4", "-vf", "scale=32:32:flags=area,format=gray", "-f", "rawvideo", "-", binary=True)
     d = min(far(mine, film[i:i + 1024]) for i in range(0, len(film) - 1023, 1024))
     print("gap preview at", s, "s differs from the export by", round(d, 1))
-    if d > 16: failures.append(f"preview and export differ at {s} s: {d:.0f}")
+    if d > 14: failures.append(f"preview and export differ at {s} s: {d:.0f}")
 if crashed: failures.append("a crash")
 assert not failures, failures
 print("PHONE TEST PASSED")
