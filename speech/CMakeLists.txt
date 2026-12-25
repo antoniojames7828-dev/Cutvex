@@ -2,7 +2,9 @@
 cmake_minimum_required(VERSION 3.22)
 project(cutvex_speech LANGUAGES C CXX)
 include(FetchContent)
-cmake_policy(SET CMP0135 NEW)
+if(POLICY CMP0135)
+  cmake_policy(SET CMP0135 NEW)
+endif()
 set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 FetchContent_Declare(whisper
   URL https://github.com/ggml-org/whisper.cpp/archive/refs/tags/v1.9.6.tar.gz
