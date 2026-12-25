@@ -9,7 +9,6 @@ import '../core/look.dart';
 import '../core/media.dart';
 import '../core/server.dart';
 import '../core/smart.dart';
-import '../core/takes.dart';
 import '../core/project.dart' show clock;
 import 'look_sheet.dart';
 import 'parts.dart';
