@@ -177,7 +177,10 @@ class _StyleBrowserState extends State<StyleBrowser> with SingleTickerProviderSt
       selected: on,
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
-        onTap: () => widget.onChoose(type),
+        onTap: () {
+          FocusManager.instance.primaryFocus?.unfocus(); // the keyboard makes room
+          widget.onChoose(type);
+        },
         child: Column(children: [
           Expanded(
             child: Container(
@@ -457,7 +460,7 @@ class _LookStylePanelState extends State<LookStylePanel> with _Strips {
 
   String? _style(p.Clip? c) {
     if (c == null) return null;
-    final id = _fx ? (c.look['effect'] as Map?)?['id'] as String? : c.json['filter'] as String;
+    final id = _fx ? ((c.look['effect'] as Map?)?['id'] as String?) : (c.json['filter'] as String);
     return id == null || id.isEmpty ? null : id;
   }
 

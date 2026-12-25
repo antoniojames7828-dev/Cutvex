@@ -97,7 +97,7 @@ print("gap transition previews move by", round(far(*tiles), 1), "contrast", max(
 if far(*tiles) < .7: failures.append("the transition previews stand still")
 if [t for t, _ in nodes() if t == "None"] == []: failures.append("no None tile")
 tap("^Mix$"); time.sleep(4); seen("mix"); tap("^Done$"); time.sleep(2)
-seam(2); tap("^Iris$"); time.sleep(3); seen("iris"); tap("^Done$"); time.sleep(2)
+seam(2); pick("iris"); time.sleep(3); seen("iris"); tap("^Done$"); time.sleep(2)
 print("gap seams:", [t for t, _ in nodes() if t.startswith("Seam")])
 
 # 5 --- overlay on the first video: Screen, bigger, turned, cropped, two keyframes

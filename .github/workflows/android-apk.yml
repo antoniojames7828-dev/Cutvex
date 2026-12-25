@@ -116,7 +116,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        test: [ phone_test, feature_test ]
+        test: [ phone_test, feature_test, panels_test ]
     steps:
       - uses: actions/checkout@v7
       - uses: actions/download-artifact@v8
@@ -135,6 +135,8 @@ jobs:
           arch: x86_64
           profile: pixel_6
           disable-animations: false
+          cores: 4
+          ram-size: 4096M
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
           script: |
             command -v ffmpeg || (sudo apt-get update -q && sudo apt-get install -yq ffmpeg)

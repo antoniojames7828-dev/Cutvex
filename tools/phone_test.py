@@ -74,7 +74,7 @@ adb("shell", f"input tap {size[0]//5} {int(size[1]*.67)}"); time.sleep(1)      #
 tool("Aspect ratio"); tap("^Blurred video$"); time.sleep(3); picture("canvas-blur"); tap("^Done$"); time.sleep(1)
 to_start()
 tool("Speed"); tap("^2x$"); time.sleep(2); tap("^Curve"); time.sleep(1); tap("^Ramp up$"); time.sleep(4); shot("speed-curve"); tap("^Done$"); time.sleep(1)
-tool("Filters"); tap("^Noir$"); time.sleep(3); picture("noir"); tap("^Done$"); time.sleep(1); tool("Adjust")
+tool("Filters"); pick("noir"); tap("^Done$"); time.sleep(2); settle(); picture("noir"); tool("Adjust")
 f = f"{OUT}/{shots_now():02d}-noir.png"
 r, g, b = sh("ffmpeg", "-v", "error", "-i", f, "-vf", "crop=8:8:iw*0.1:ih*0.45,scale=1:1,format=rgb24", "-f", "rawvideo", "-", binary=True)[:3]
 print("gap noir pixel:", (r, g, b))

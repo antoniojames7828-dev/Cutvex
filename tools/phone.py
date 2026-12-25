@@ -171,6 +171,15 @@ def tool(name):
     raise SystemExit(f"FAILED: no tool {name}")
 
 
+def pick(word, name=None):
+    """Finds a filter, effect or transition with the search field and chooses it."""
+    tap("^Search (filters|effects|transitions)|^Clear search$"); time.sleep(1.5)
+    if [n for n in nodes() if n[0] == "Clear search"]: tap("^Clear search$"); time.sleep(1); tap("^Search ")
+    adb("shell", f"input text {word}"); time.sleep(2.5)
+    hit = [b for t, b in wait(f"^{name or word.capitalize()}$") if b[3] - b[1] > 60]
+    press(hit[0] if hit else wait(f"^{name or word.capitalize()}$")[0][1]); time.sleep(3)
+
+
 def small(f, w=48, h=27):
     raw = sh("ffmpeg", "-v", "error", "-i", f, "-vf", f"scale={w}:{h}:flags=area,format=gray", "-fps_mode", "passthrough", "-f", "rawvideo", "-", binary=True)
     n = w * h
