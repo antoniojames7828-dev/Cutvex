@@ -33,7 +33,7 @@ def where(): t = wait(r"^\d\d:\d\d / ")[0][0]; return int(t[3:5])
 def scroll(px, ms=900):
     a = size[0] * (.78 if px < 0 else .24)
     adb("shell", f"input swipe {int(a)} {y} {int(a + px)} {y} {ms}"); time.sleep(2); settle(12)
-def ruler(): adb("shell", f"input tap {int(size[0]*.8)} {row[1] - 45}"); time.sleep(1)
+ruler = none
 def go(s):
     """Near a second of the video."""
     ruler()

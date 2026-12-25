@@ -35,7 +35,7 @@ adb("shell", f"input swipe {cx} {cy} {cx+90} {cy} 900"); time.sleep(2); shot("tr
 after = [n[0] for n in nodes() if n[0].startswith("Clip")]
 print("before trim:", [n[0] for n in seen], "after:", after)
 # ---- Phase 2 ----
-adb("shell", f"input tap {size[0]//2 + 40} {ry}"); time.sleep(1)
+none()
 for _ in range(6):   # the first seam, clear of the buttons at both edges
     hit = [n for n in nodes() if n[0] == "Seam 1" and n[1][0] > size[0] * .18 and n[1][2] < size[0] * .85]
     if hit: press(hit[0][1]); break
@@ -70,7 +70,7 @@ def to_start():
         if hit: press(hit[0][1]); time.sleep(1.5); return
         adb("shell", f"input swipe {size[0]//5} {y + 30} {size[0]*4//5} {y + 30} 700"); time.sleep(2)
     raise SystemExit("FAILED: clip 1 cannot be reached")
-adb("shell", f"input tap {size[0]//5} {int(size[1]*.67)}"); time.sleep(1)      # ruler: nothing selected
+none()
 tool("Aspect ratio"); tap("^Blurred video$"); time.sleep(3); picture("canvas-blur"); tap("^Done$"); time.sleep(1)
 to_start()
 tool("Speed"); tap("^2x$"); time.sleep(2); tap("^Curve"); time.sleep(1); tap("^Ramp up$"); time.sleep(4); shot("speed-curve"); tap("^Done$"); time.sleep(1)

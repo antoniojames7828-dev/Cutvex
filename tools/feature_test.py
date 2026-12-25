@@ -44,7 +44,7 @@ def scroll(px, ms=1200):
     adb("shell", f"input swipe {int(a)} {y} {int(a + px)} {y} {ms}"); time.sleep(2.5); settle(16)
 
 
-def ruler(): adb("shell", f"input tap {int(size[0]*.8)} {row[1] - 45}"); time.sleep(1)
+ruler = none
 
 
 def drag(box, dx, dy, ms=900):

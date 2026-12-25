@@ -4,6 +4,7 @@ import 'dart:io';
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/painting.dart' show ImageProvider, MemoryImage;
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 
@@ -19,6 +20,7 @@ class EditorController extends ChangeNotifier {
     engine.open(app.draftPath(draftId));
     _read();
     playhead.value = project.playheadUs;
+    if (project.clips.isNotEmpty) _findPoster();
     _ticker = vsync.createTicker(_onTick);
     _events = _playerEvents.receiveBroadcastStream().listen(_onPlayer, onError: (_) {});
   }
@@ -58,6 +60,73 @@ class EditorController extends ChangeNotifier {
 
   Clip? get selected => clip(selectedId);
 
+  // ------------------------------------------------- copy and paste
+
+  /// The clips that were copied, as they were at that moment.
+  List<Map<String, dynamic>> clipboard = const [];
+
+  /// While several clips are being picked: their ids. Null otherwise.
+  Set<String>? chosen;
+
+  void startChoosing() {
+    chosen = {if (selectedId != null) selectedId!};
+    selectedId = null;
+    notifyListeners();
+  }
+
+  void choose(String id) {
+    final all = {...?chosen};
+    if (!all.remove(id)) all.add(id);
+    chosen = all;
+    notifyListeners();
+  }
+
+  void stopChoosing() {
+    chosen = null;
+    notifyListeners();
+  }
+
+  List<Clip> get _picked => chosen == null ? [if (target != null) target!] : [for (final c in project.all) if (chosen!.contains(c.id)) c];
+
+  /// Returns how many clips were copied.
+  int copy() {
+    final all = _picked;
+    if (all.isNotEmpty) clipboard = [for (final c in all) {...c.json, 'trackIndex': c.trackIndex}];
+    notifyListeners();
+    return all.length;
+  }
+
+  /// Puts the copied clips at the playhead, on tracks with room.
+  String? paste() {
+    if (clipboard.isEmpty) return 'Copy a clip first';
+    return edit('pasteClips', {'clips': clipboard, 'timeSec': playhead.value / 1e6}) ?? _pasted();
+  }
+
+  /// A clip's copy goes right after it; several keep their spacing.
+  String? duplicate() {
+    final all = _picked;
+    if (all.isEmpty) return 'Nothing to copy';
+    if (all.length > 1) return edit('copyClips', {'clipIds': [for (final c in all) c.id]}) ?? _pasted();
+    final error = edit('duplicateClip', {'clipId': all.single.id});
+    if (error == null) {
+      chosen = null;
+      select(result['clipId'] as String);
+    }
+    return error;
+  }
+
+  String? _pasted() {
+    final ids = (result['clipIds'] as List).cast<String>();
+    chosen = ids.length > 1 ? ids.toSet() : null;
+    selectedId = ids.length > 1 ? null : ids.single;
+    seek(result['startUs'] as int);
+    notifyListeners();
+    return null;
+  }
+
+  /// True when something lasts longer than the video, which leaves the end black.
+  bool get overhangs => project.clips.isNotEmpty && project.durationUs > project.clips.last.endUs + frameUs;
+
   /// What a tool acts on: the selected clip, or else the main clip under the playhead.
   Clip? get target => selected ?? mainHere;
 
@@ -73,6 +142,7 @@ class EditorController extends ChangeNotifier {
   void _read() {
     project = Project.fromJson(engine.run('getProject'));
     if (selected == null) selectedId = null;
+    chosen = chosen?.where((id) => clip(id) != null).toSet();
   }
 
   Future<void> start() async {
@@ -154,6 +224,7 @@ class EditorController extends ChangeNotifier {
 
   /// Appends files after the last clip. Returns the problems of files that could not be used.
   Future<List<String>> addMedia(List<String> uris) async {
+    if (project.clips.isEmpty && uris.isNotEmpty) unawaited(_quickPoster(uris.first));
     final (good, failed) = await _probe(uris);
     if (_closed || good.isEmpty) return failed;
     final error = edit('batch', {
@@ -519,16 +590,15 @@ class EditorController extends ChangeNotifier {
   }
 
   String? delete() {
+    if (chosen != null) {
+      final all = _picked;
+      if (all.isEmpty) return 'Nothing is chosen yet';
+      final error = edit('batch', {'commands': [for (final c in all) {'command': 'deleteClip', 'params': {'clipId': c.id}}]});
+      if (error == null) stopChoosing();
+      return error;
+    }
     final c = target;
     return c == null ? 'Nothing to delete' : edit('deleteClip', {'clipId': c.id});
-  }
-
-  String? duplicate() {
-    final c = target;
-    if (c == null) return 'Nothing to copy';
-    final error = edit('duplicateClip', {'clipId': c.id});
-    if (error == null) select(result['clipId'] as String);
-    return error;
   }
 
   String? freeze() => edit('freezeFrame', {'timeSec': playhead.value / 1e6, 'durationSec': 3});
@@ -572,6 +642,7 @@ class EditorController extends ChangeNotifier {
 
   void select(String? id) {
     selectedId = id;
+    if (id != null) chosen = null;
     notifyListeners();
   }
 
@@ -587,6 +658,49 @@ class EditorController extends ChangeNotifier {
 
   // ------------------------------------------------------------- playback
 
+  /// False until the player has drawn the first picture. The poster stands in its place until then.
+  final drawn = ValueNotifier<bool>(false);
+
+  /// A small picture of the project as it was left, or of its first file.
+  ImageProvider? poster;
+
+  void _findPoster() {
+    for (final f in [File(app.projectFile(draftId, 'last.jpg')), File(app.coverPath(draftId))]) {
+      if (f.existsSync() && f.lengthSync() > 0) {
+        // Read here: the file may be replaced later under the same name.
+        poster = MemoryImage(f.readAsBytesSync());
+        return;
+      }
+    }
+  }
+
+  /// A new project shows its first file while the files are still being read.
+  Future<void> _quickPoster(String uri) async {
+    Uint8List? b;
+    try {
+      b = await Media.galleryThumb(uri, 512);
+    } catch (_) {
+      final f = File('${app.cache.path}/poster.jpg');
+      try {
+        await Media.thumbnails(uri, [0], [f.path], 480);
+        if (f.existsSync()) b = f.readAsBytesSync();
+      } catch (_) {}
+    }
+    if (_closed || b == null || b.isEmpty || drawn.value) return;
+    poster = MemoryImage(b);
+    notifyListeners();
+  }
+
+  /// Keeps the picture at the playhead for the next time the project is opened.
+  void _keepPoster() {
+    if (project.clips.isEmpty) return;
+    final a = project.aspect, to = app.projectFile(draftId, 'last.jpg'), tmp = File('$to.part');
+    final w = a >= 1 ? (360 * a).round() : 360, h = a >= 1 ? 360 : (360 / a).round();
+    unawaited(Media.still(jsonEncode(project.json), math.max(0, math.min(playhead.value, project.durationUs - frameUs)), w, h, tmp.path)
+        .then((_) => tmp.existsSync() && Directory(File(to).parent.path).existsSync() ? tmp.renameSync(to) : null)
+        .then((_) {}, onError: (_) {}));
+  }
+
   bool _showing = false, _showAgain = false;
   Future<void> _show() async {
     if (textureId == null) return;
@@ -601,6 +715,12 @@ class EditorController extends ChangeNotifier {
       await _player.invokeMethod('setProject', {'json': jsonEncode(project.json), 'posUs': playhead.value});
     } while (_showAgain && !_closed);
     _showing = false;
+    if (!drawn.value && !_closed && project.clips.isNotEmpty && playerError == null) {
+      // The picture needs a moment from the player to the screen.
+      Timer(const Duration(milliseconds: 100), () {
+        if (!_closed) drawn.value = true;
+      });
+    }
     final l = _loop;
     if (l != null && !_closed) await _player.invokeMethod('loop', {'startUs': l.start, 'endUs': l.end});
   }
@@ -757,6 +877,7 @@ class EditorController extends ChangeNotifier {
   void dispose() {
     saveNow();
     _writeCover();
+    _keepPoster();
     _closed = true;
     _settle?.cancel();
     _sizing?.cancel();
@@ -766,6 +887,7 @@ class EditorController extends ChangeNotifier {
     unawaited(_player.invokeMethod('dispose'));
     engine.close();
     playhead.dispose();
+    drawn.dispose();
     super.dispose();
   }
 }

@@ -156,6 +156,12 @@ def choose(*names):
     tap(rf"^Add \({len(names)}\)$")
 
 
+def none():
+    """Nothing is chosen any more."""
+    back = [b for t, b in nodes() if t == "Back to all tools"]
+    if back: press(back[0]); time.sleep(1.5)
+
+
 def tool(name):
     """Goes to the right toolbar, scrolls to a button and presses it."""
     seen = nodes()

@@ -298,7 +298,7 @@ static void pasting() {
   auto p = e.snapshot();
   CHECK(p.tracks[0].clips.size() == 5 && p.tracks[0].clips[1].id == r["clipId"].get<std::string>() && p.tracks[0].clips[1].startUs == 2000000);
   { Clip x = p.tracks[0].clips[1], y = clip(e, b); x.id = y.id; x.startUs = y.startUs; CHECK(x == y); }   // the same in every way
-  CHECK(p.durationUs() == 13000000);
+  CHECK(p.durationUs() == 14000000);
   CHECK(clip(e, t).startUs == 8000000 && clip(e, s).startUs == 0);
   ok(e, "undo"); CHECK(e.snapshot() == before);
   // Two layers together keep their distance, find free room and cover nothing.

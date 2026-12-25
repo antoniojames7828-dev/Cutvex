@@ -18,6 +18,12 @@ class TimelineView extends StatefulWidget {
   final VoidCallback onAdd, onTouch, onText, onAudio;
   final ValueChanged<p.Clip> onSeam;
   final ValueChanged<String> onError;
+
+  /// Copy, paste and the like for the clip that is chosen.
+  final VoidCallback onCopy, onPaste, onDuplicate;
+
+  /// The height in which every row can be seen.
+  static double wanted(int layers) => _TimelineViewState._clipTop + _TimelineViewState._clipH + 12 + (layers + 2) * (_TimelineViewState._rowH + _TimelineViewState._rowGap) + 3;
   const TimelineView(
       {super.key,
       required this.controller,
@@ -27,16 +33,21 @@ class TimelineView extends StatefulWidget {
       required this.onText,
       required this.onAudio,
       required this.onSeam,
+      required this.onCopy,
+      required this.onPaste,
+      required this.onDuplicate,
       required this.onError});
   @override
   State<TimelineView> createState() => _TimelineViewState();
 }
 
 class _TimelineViewState extends State<TimelineView> with SingleTickerProviderStateMixin {
-  static const _clipH = 60.0, _clipTop = 34.0, _rowH = 34.0, _rowGap = 7.0, _handleW = 20.0, _tile = 50.0;
+  static const _clipH = 60.0, _clipTop = 40.0, _rowH = 34.0, _rowGap = 7.0, _handleW = 20.0, _tile = 50.0;
 
   double _pps = 60; // pixels per second
-  double _startPps = 60, _dragPos = 0, _down = 0, _seen = 0;
+  double _startPps = 60, _dragPos = 0, _down = 0;
+  bool? _upDown;   // which way the finger goes, once that is clear
+  String? _shownRow;
   late final AnimationController _fling;
 
   // A trim in progress: which edge moved and how far, before it is committed.
@@ -48,6 +59,7 @@ class _TimelineViewState extends State<TimelineView> with SingleTickerProviderSt
   p.Clip? _held;
   Offset _heldAt = Offset.zero, _heldFrom = Offset.zero;
   int _slot = 0;
+  bool _dragged = false;
 
   @override
   void initState() {
@@ -109,7 +121,7 @@ class _TimelineViewState extends State<TimelineView> with SingleTickerProviderSt
 
   void _hold(LongPressStartDetails d, double centre) {
     final c = _hit(d.localPosition, centre - _x(_c.playhead.value));
-    if (c == null || c.onMain && _c.project.clips.length < 2) return;
+    if (c == null) return;
     widget.onTouch();
     _fling.stop();
     HapticFeedback.mediumImpact();
@@ -117,14 +129,17 @@ class _TimelineViewState extends State<TimelineView> with SingleTickerProviderSt
     setState(() {
       _held = c;
       _heldAt = _heldFrom = d.localPosition;
+      _dragged = false;
       _slot = c.onMain ? _c.project.clips.indexWhere((x) => x.id == c.id) : 0;
     });
   }
 
   void _moveHeld(Offset to, double width) {
     final c = _held;
-    if (c == null) return;
+    if (c == null || !_dragged && (to - _heldFrom).distance < 12) return;
+    if (c.onMain && _c.project.clips.length < 2) return;
     setState(() {
+      _dragged = true;
       _heldAt = to;
       if (c.onMain) {
         final n = _c.project.clips.length;
@@ -159,6 +174,11 @@ class _TimelineViewState extends State<TimelineView> with SingleTickerProviderSt
     if (c == null) return;
     final start = _heldStart, slot = _slot;
     setState(() => _held = null);
+    if (!_dragged) {
+      // Held without moving: only shows what can be done with it.
+      _c.chosen == null ? _c.select(c.id) : _c.choose(c.id);
+      return;
+    }
     String? error;
     if (c.onMain) {
       if (_c.project.clips[slot].id != c.id) error = _c.edit('moveClip', {'clipId': c.id, 'index': slot});
@@ -174,9 +194,17 @@ class _TimelineViewState extends State<TimelineView> with SingleTickerProviderSt
   Widget build(BuildContext context) => LayoutBuilder(builder: (context, box) {
         final width = box.maxWidth, centre = width / 2;
         final rows = _c.project.layers.length + 2;
-        final maxDown = math.max(0.0, _top(rows) - box.maxHeight);
+        final maxDown = math.max(0.0, _top(rows) + 3 - box.maxHeight);
+        final chosen = _c.selected;
+        if (chosen?.id != _shownRow) {
+          // The row of a clip that was just chosen comes into view.
+          _shownRow = chosen?.id;
+          if (chosen != null && !chosen.onMain) {
+            final top = _top(chosen.trackIndex);
+            _down = _down.clamp(math.max(0.0, top + _rowH + 8 - box.maxHeight), math.max(0.0, top - _clipTop));
+          }
+        }
         _down = math.min(_down, maxDown);
-        _seen = box.maxHeight;
         return GestureDetector(
           behavior: HitTestBehavior.opaque,
           onTap: () => _c.select(null),
@@ -188,6 +216,7 @@ class _TimelineViewState extends State<TimelineView> with SingleTickerProviderSt
             widget.onTouch();
             _fling.stop();
             _startPps = _pps;
+            _upDown = null;
             _dragPos = _c.playhead.value.toDouble();
           },
           onScaleUpdate: (d) {
@@ -196,7 +225,8 @@ class _TimelineViewState extends State<TimelineView> with SingleTickerProviderSt
               return;
             }
             final move = d.focalPointDelta;
-            if (move.dy.abs() > move.dx.abs() && maxDown > 0) {
+            if (move.distance > 0) _upDown ??= maxDown > 0 && move.dy.abs() > move.dx.abs();
+            if (_upDown ?? false) {
               setState(() => _down = (_down - move.dy).clamp(0.0, maxDown));
               return;
             }
@@ -223,7 +253,7 @@ class _TimelineViewState extends State<TimelineView> with SingleTickerProviderSt
               valueListenable: _c.playhead,
               builder: (context, _, __) {
                 final origin = centre - _x(_c.playhead.value);
-                final sorting = _held?.onMain ?? false;
+                final sorting = _dragged && (_held?.onMain ?? false);
                 return Stack(clipBehavior: Clip.hardEdge, children: [
                   Positioned(
                     left: 0,
@@ -237,13 +267,11 @@ class _TimelineViewState extends State<TimelineView> with SingleTickerProviderSt
                       if (!sorting) ..._extra(origin, width),
                     ]),
                   ),
-                  if (!sorting) _time(),
-                  if (!sorting) _mute(),
                   if (!sorting)
                     Positioned(
                       left: centre - 1,
-                      top: 20,
-                      bottom: 8,
+                      top: 22,
+                      bottom: 4,
                       width: 2,
                       child: const IgnorePointer(child: ColoredBox(color: Colors.white)),
                     ),
@@ -266,6 +294,15 @@ class _TimelineViewState extends State<TimelineView> with SingleTickerProviderSt
                         ),
                       ),
                     ),
+                  if (maxDown > 0 && !sorting)
+                    Positioned(
+                      right: 2,
+                      top: _clipTop + (box.maxHeight - _clipTop) * _down / (maxDown + box.maxHeight),
+                      width: 3,
+                      height: (box.maxHeight - _clipTop) * box.maxHeight / (maxDown + box.maxHeight),
+                      child: IgnorePointer(child: DecoratedBox(decoration: BoxDecoration(color: Colors.white54, borderRadius: BorderRadius.circular(2)))),
+                    ),
+                  if (_c.selected != null && _held == null && _trimId == null) Positioned(left: 6, right: 6, top: 1, child: Center(child: _menu())),
                 ]);
               });
               },
@@ -296,64 +333,35 @@ class _TimelineViewState extends State<TimelineView> with SingleTickerProviderSt
     );
   }
 
-  /// Position and length, fixed at the left while the ruler runs underneath.
-  Widget _time() => Positioned(
-        left: 0,
-        top: 0,
-        height: 24,
-        child: Semantics(container: true, child: IgnorePointer(
-          child: Container(
-            padding: const EdgeInsets.only(left: 12, right: 26),
-            alignment: Alignment.centerLeft,
-            decoration: const BoxDecoration(gradient: LinearGradient(colors: [Colors.black, Colors.black, Colors.transparent], stops: [0, .8, 1])),
-            child: Text.rich(
-              TextSpan(children: [
-                TextSpan(text: p.clock(_c.playhead.value)),
-                TextSpan(text: ' / ${p.clock(_c.project.durationUs)}', style: TextStyle(color: Look.black.dim)),
-              ]),
-              maxLines: 1,
-              style: const TextStyle(fontSize: 12.5, fontFeatures: [FontFeature.tabularFigures()]),
-            ),
-          ),
-        )),
-      );
-
-  /// Silences every video at once, or lets them all sound again.
-  Widget _mute() {
-    if (_c.project.clips.isEmpty) return const SizedBox.shrink();
-    final can = _c.canMuteAll, off = _c.allMuted;
-    void tap() {
-      final error = _c.toggleMuteAll();
-      if (error != null) widget.onError(error);
-    }
-
-    return Positioned(
-      left: 8,
-      top: _clipTop + (_clipH - 48) / 2 - _down,
-      child: Semantics(
-        button: true,
-        excludeSemantics: true,
-        label: off ? 'Unmute all' : 'Mute all',
-        onTap: tap,
-        child: Material(
-          color: const Color(0xE615161C),
-          borderRadius: BorderRadius.circular(12),
+  /// What can be done with the chosen clip, in the row of the ruler so that no clip is covered.
+  Widget _menu() {
+    Widget item(String name, VoidCallback? tap) => Semantics(
+          button: true,
+          enabled: tap != null,
           child: InkWell(
-            borderRadius: BorderRadius.circular(12),
             onTap: tap,
-            child: SizedBox(
-              width: 54,
-              height: 48,
-              child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
-                Icon(off || !can ? Icons.volume_off_rounded : Icons.volume_up_rounded,
-                    size: 21, color: !can ? Look.black.dim : off ? const Color(0xFFFF6B7D) : Colors.white),
-                const SizedBox(height: 2),
-                Text(off ? 'Unmute all' : 'Mute all',
-                    textScaler: TextScaler.noScaling, style: TextStyle(fontSize: 9.5, height: 1, color: can ? Colors.white : Look.black.dim)),
-              ]),
+            borderRadius: BorderRadius.circular(18),
+            child: Container(
+              height: 36,
+              constraints: const BoxConstraints(minWidth: 48),
+              padding: const EdgeInsets.symmetric(horizontal: 11),
+              alignment: Alignment.center,
+              child: Text(name, style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: tap == null ? Look.black.dim.withAlpha(120) : Colors.white)),
             ),
           ),
-        ),
+        );
+    return FittedBox(
+      fit: BoxFit.scaleDown,
+      child: Material(
+        key: const ValueKey('clip menu'),
+        color: const Color(0xFF2A2C36),
+        borderRadius: BorderRadius.circular(18),
+        child: Row(mainAxisSize: MainAxisSize.min, children: [
+          item('Copy', widget.onCopy),
+          item('Paste', _c.clipboard.isEmpty ? null : widget.onPaste),
+          item('Duplicate', widget.onDuplicate),
+          item('Select more', _c.startChoosing),
+        ]),
       ),
     );
   }
@@ -416,10 +424,14 @@ class _TimelineViewState extends State<TimelineView> with SingleTickerProviderSt
                   ? 'Clip ${i + 1}, ${p.clock(c.durationUs + change, tenths: true)}'
                   : 'Layer ${layer.index} clip ${i + 1}, ${p.clock(c.durationUs + change, tenths: true)}',
               button: true,
-              selected: c.id == _c.selectedId,
+              selected: c.id == _c.selectedId || (_c.chosen?.contains(c.id) ?? false),
               child: GestureDetector(
                 onTap: () {
                   widget.onTouch();
+                  if (_c.chosen != null) {
+                    _c.choose(c.id);
+                    return;
+                  }
                   _c.select(c.id == _c.selectedId ? null : c.id);
                 },
                 child: Opacity(
@@ -433,9 +445,26 @@ class _TimelineViewState extends State<TimelineView> with SingleTickerProviderSt
         if (main && i + 1 < layer.clips.length && _trimId == null) {
           final next = layer.clips[i + 1];
           // The trimming handles of a selected clip need this place.
-          if (c.id != _c.selectedId && next.id != _c.selectedId) {
+          if (c.id != _c.selectedId && next.id != _c.selectedId && _c.chosen == null) {
             seams.addAll(_seam(c, i, origin + _x(c.seamUs), math.min(_x(c.durationUs), _x(next.durationUs))));
           }
+        }
+        if (_c.chosen != null && _held == null && left + w >= 0 && left <= width) {
+          final on = _c.chosen!.contains(c.id);
+          over.add(Positioned(
+            left: left,
+            top: top,
+            width: w,
+            height: h,
+            child: IgnorePointer(
+              child: Container(
+                alignment: Alignment.topLeft,
+                padding: const EdgeInsets.all(3),
+                decoration: BoxDecoration(color: on ? const Color(0x334F8CFF) : null, border: Border.all(color: on ? kBlue : Colors.white24, width: on ? 3 : 1), borderRadius: BorderRadius.circular(main ? 0 : 6)),
+                child: w < 26 ? null : Icon(on ? Icons.check_circle_rounded : Icons.circle_outlined, size: 17, color: on ? kBlue : Colors.white, shadows: const [Shadow(blurRadius: 4)]),
+              ),
+            ),
+          ));
         }
         if (c.id == _c.selectedId && _held == null) {
           over.addAll(_selection(c, left, w, top, h, c.durationUs + change));
@@ -563,7 +592,7 @@ class _TimelineViewState extends State<TimelineView> with SingleTickerProviderSt
                 child: GestureDetector(
                   behavior: HitTestBehavior.opaque,
                   onTap: () => _c.seek(c.startUs + t),
-child: Center(child: KeyframeIcon(filled: true, size: t == here ? 20 : 15, color: t == here ? kBlue : const Color(0xFFFFD60A))),
+child: Center(child: KeyframeIcon(filled: true, size: t == here ? 20 : 13, color: t == here ? kBlue : Colors.white, edge: true)),
                 ),
               ),
             ),
@@ -653,8 +682,7 @@ child: Center(child: KeyframeIcon(filled: true, size: t == here ? 20 : 15, color
   }
 
   Widget _row(String name, IconData icon, double top, double origin, double width, VoidCallback onTap) {
-    // The AI button stands at the bottom left; the label moves aside.
-    final left = math.max(top + _rowH - _down > _seen - 58 ? 72.0 : 8.0, origin);
+    final left = math.max(8.0, origin);
     return Positioned(
       left: left,
       top: top,

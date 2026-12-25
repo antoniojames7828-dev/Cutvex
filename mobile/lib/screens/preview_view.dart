@@ -376,6 +376,12 @@ class _PreviewViewState extends State<PreviewView> {
               child: Stack(fit: StackFit.expand, clipBehavior: Clip.none, children: [
                 const ColoredBox(color: Colors.black),
                 if (_c.project.clips.isNotEmpty && _c.textureId != null) Texture(textureId: _c.textureId!),
+                ValueListenableBuilder<bool>(
+                  valueListenable: _c.drawn,
+                  builder: (_, drawn, __) => drawn || _c.poster == null
+                      ? const SizedBox.shrink()
+                      : IgnorePointer(child: ColoredBox(color: Colors.black, child: Image(image: _c.poster!, fit: BoxFit.contain, gaplessPlayback: true))),
+                ),
                 if (_c.importing)
                   const Center(
                       child: SizedBox.square(dimension: 26, child: CircularProgressIndicator(strokeWidth: 2.5))),

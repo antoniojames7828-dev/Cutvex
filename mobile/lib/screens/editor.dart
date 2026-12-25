@@ -399,19 +399,25 @@ class _EditorScreenState extends State<EditorScreen>
             else ...[
             _controls(c),
             SizedBox(
-              height: 236,
-              child: Stack(fit: StackFit.expand, children: [
-                TimelineView(
-                controller: c,
-                thumbs: _thumbs,
-                onAdd: _pickMore,
-                onTouch: _glide.stop,
-                onSeam: _seam,
-                onText: _addText,
-                onAudio: _addAudio,
-                onError: (m) => toast(context, m, above: kEditorPanel),
-              ),
-                Positioned(left: 12, bottom: 6, child: _agentButton()),
+              // As high as its rows, but the video keeps most of the screen; more rows scroll.
+              height: TimelineView.wanted(c.project.layers.length - 1).clamp(236.0, math.max(236.0, box.maxHeight * .38)),
+              child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                _side(c),
+                Expanded(
+                  child: TimelineView(
+                    controller: c,
+                    thumbs: _thumbs,
+                    onAdd: _pickMore,
+                    onTouch: _glide.stop,
+                    onSeam: _seam,
+                    onText: _addText,
+                    onAudio: _addAudio,
+                    onCopy: _copy,
+                    onPaste: _paste,
+                    onDuplicate: _duplicate,
+                    onError: (m) => toast(context, m, above: kEditorPanel),
+                  ),
+                ),
               ]),
             ),
             _toolbar(c),
@@ -450,6 +456,91 @@ class _EditorScreenState extends State<EditorScreen>
         ]),
       );
 
+  void _copy() {
+    final n = _c!.copy();
+    _say(n == 0 ? 'Choose a clip first' : '${n == 1 ? 'Copied' : '$n clips copied'}. Move the timeline to a place, then tap Paste.');
+  }
+
+  void _paste() {
+    if (_c!.playing) _c!.pause();
+    final before = _c!.overhangs;
+    _run(_c!.paste);
+    if (!before && _c!.overhangs) _say('The copy lasts longer than your video. Shorten it, or the end will be black.');
+  }
+
+  void _duplicate() {
+    if (_c!.playing) _c!.pause();
+    _run(_c!.duplicate);
+  }
+
+  /// A column of its own for what belongs to the whole video, so that it never lies over a clip.
+  Widget _side(EditorController c) => GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: () => c.select(null),
+        child: Container(
+          width: 64,
+          decoration: BoxDecoration(border: Border(right: BorderSide(color: Look.black.line))),
+          child: Column(children: [
+            const SizedBox(height: 44),
+            if (c.project.clips.isNotEmpty) _muteButton(c),
+            const Spacer(),
+            _agentButton(),
+            const SizedBox(height: 8),
+          ]),
+        ),
+      );
+
+  /// Silences every video at once, or lets them all sound again.
+  Widget _muteButton(EditorController c) {
+    final can = c.canMuteAll, off = c.allMuted;
+    void tap() => _run(c.toggleMuteAll);
+    return Semantics(
+      button: true,
+      excludeSemantics: true,
+      label: off ? 'Unmute all' : 'Mute all',
+      onTap: tap,
+      child: Material(
+        color: Look.black.card,
+        borderRadius: BorderRadius.circular(12),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(12),
+          onTap: tap,
+          child: SizedBox(
+            width: 56,
+            height: 52,
+            child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
+              Icon(off || !can ? Icons.volume_off_rounded : Icons.volume_up_rounded,
+                  size: 21, color: !can ? Look.black.dim : off ? const Color(0xFFFF6B7D) : Colors.white),
+              const SizedBox(height: 2),
+              Text(off ? 'Unmute all' : 'Mute all',
+                  textScaler: TextScaler.noScaling, maxLines: 1, style: TextStyle(fontSize: 9.5, height: 1, color: can ? Colors.white : Look.black.dim)),
+            ]),
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// Where the playhead is and how long the video lasts.
+  Widget _time(EditorController c) => ValueListenableBuilder<int>(
+        valueListenable: c.playhead,
+        builder: (_, us, __) => Semantics(
+          container: true,
+          child: FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: Alignment.centerLeft,
+            child: Text.rich(
+              TextSpan(children: [
+                TextSpan(text: p.clock(us)),
+                TextSpan(text: ' / ${p.clock(c.project.durationUs)}', style: TextStyle(color: Look.black.dim)),
+              ]),
+              maxLines: 1,
+              style: const TextStyle(fontSize: 12.5, fontFeatures: [FontFeature.tabularFigures()]),
+            ),
+          ),
+        ),
+      );
+
   /// The way to the AI Agent, always in the same place on the left.
   Widget _agentButton() => Semantics(
         button: true,
@@ -480,9 +571,8 @@ class _EditorScreenState extends State<EditorScreen>
         child: Row(children: [
           SizedBox(
             width: 144,
-            child: Align(
-              alignment: Alignment.centerLeft,
-              child: Padding(
+            child: Row(children: [
+              Padding(
                 padding: const EdgeInsets.only(left: 4),
                 child: IconButton(
                     onPressed: () {
@@ -492,7 +582,8 @@ class _EditorScreenState extends State<EditorScreen>
                     icon: Icon(_full ? Icons.close_fullscreen_rounded : Icons.open_in_full_rounded,
                         size: 21, semanticLabel: _full ? 'Leave full screen' : 'Full screen')),
               ),
-            ),
+              Expanded(child: _time(c)),
+            ]),
           ),
           Expanded(
             child: Center(
@@ -518,11 +609,13 @@ class _EditorScreenState extends State<EditorScreen>
                 ValueListenableBuilder<int>(
                   valueListenable: c.playhead,
                   builder: (_, __, ___) {
-                    final t = c.target, here = t != null && _picture(t) && c.keyframeHere(t) != null;
+                    final t = c.selected, can = t != null && _picture(t), here = can && c.keyframeHere(t) != null;
                     return IconButton(
-                      onPressed: c.project.clips.isEmpty ? null : _keyframe,
+                      onPressed: c.project.clips.isEmpty ? null : () => can ? _keyframe() : _say('Tap a clip in the timeline first'),
+                      constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
+                      padding: const EdgeInsets.all(8),
                       icon: KeyframeIcon(
-                          size: 27, pair: true, filled: here, mark: here ? '-' : '+', color: here ? kBlue : c.project.clips.isEmpty ? Look.black.dim : Colors.white,
+                          size: 31, pair: true, mark: here ? '-' : '+', color: can ? Colors.white : Look.black.dim.withAlpha(130),
                           label: here ? 'Remove keyframe' : 'Add keyframe'),
                     );
                   },
@@ -542,11 +635,20 @@ class _EditorScreenState extends State<EditorScreen>
 
   /// With nothing selected: what can be added to the video. With a clip selected: what can be done to it.
   Widget _toolbar(EditorController c) {
-    final has = c.project.clips.isNotEmpty, k = c.selected;
-    final tools = k == null
+    final has = c.project.clips.isNotEmpty, k = c.selected, many = c.chosen;
+    final tools = many != null
+        ? [
+            _button('Copy', Icons.copy_rounded, many.isEmpty ? null : _copy),
+            _button('Paste', Icons.content_paste_rounded, c.clipboard.isEmpty ? null : _paste),
+            _button('Duplicate', Icons.control_point_duplicate_rounded, many.isEmpty ? null : _duplicate),
+            _button('Delete', Icons.delete_outline_rounded, many.isEmpty ? null : () => _run(c.delete)),
+            Center(child: Padding(padding: const EdgeInsets.symmetric(horizontal: 10), child: Text(many.isEmpty ? 'Tap the clips you want' : '${many.length} chosen', style: TextStyle(color: Look.black.dim)))),
+          ]
+        : k == null
         ? [
             _button('Edit', Icons.content_cut_rounded, has ? () => c.select(c.target!.id) : null),
             _button('Split', Icons.vertical_split_rounded, has ? _split : null),
+            if (c.clipboard.isNotEmpty) _button('Paste', Icons.content_paste_rounded, _paste),
             _button('Audio', Icons.music_note_rounded, has ? _addAudio : null),
             _button('Text', Icons.title_rounded, has ? _addText : null),
             _button('Overlay', Icons.photo_size_select_large_rounded, has ? _overlay : null, tile: true),
@@ -593,7 +695,9 @@ class _EditorScreenState extends State<EditorScreen>
             if (_picture(k)) _button('Motion', Icons.animation_rounded, () => _open('motion', (id) => MotionSheet(controller: c, clipId: id))),
             if (!k.isAdjust && !k.isText)
               _button('Smart', Icons.auto_fix_high_rounded, () => _open('smart', (id) => SmartSheet(controller: c, clipId: id), fits: (_) => true)),
-            _button('Duplicate', Icons.copy_rounded, () => _run(c.duplicate)),
+            _button('Copy', Icons.copy_rounded, _copy),
+            if (c.clipboard.isNotEmpty) _button('Paste', Icons.content_paste_rounded, _paste),
+            _button('Duplicate', Icons.control_point_duplicate_rounded, _duplicate),
             if (k.isVideo) _button('Reverse', Icons.fast_rewind_rounded, () => _run(c.reverse)),
             if (k.onMain) _button('Freeze', Icons.ac_unit_rounded, () => _run(c.freeze)),
             if (k.isVideo && k.hasAudio)
@@ -606,12 +710,12 @@ class _EditorScreenState extends State<EditorScreen>
       height: 74,
       decoration: BoxDecoration(border: Border(top: BorderSide(color: Look.black.line))),
       child: Row(children: [
-        if (k != null)
+        if (k != null || many != null)
           Semantics(
             button: true,
             label: 'Back to all tools',
             child: InkWell(
-              onTap: () => c.select(null),
+              onTap: () => many != null ? c.stopChoosing() : c.select(null),
               child: Container(
                 width: 36,
                 margin: const EdgeInsets.fromLTRB(6, 11, 2, 11),
@@ -622,7 +726,7 @@ class _EditorScreenState extends State<EditorScreen>
           ),
         Expanded(
           child: ListView(
-              key: ValueKey(k == null ? 'all tools' : 'clip tools ${k.type}'),
+              key: ValueKey(many != null ? 'chosen' : k == null ? 'all tools' : 'clip tools ${k.type}'),
               scrollDirection: Axis.horizontal,
               padding: const EdgeInsets.symmetric(horizontal: 4),
               children: tools),

@@ -185,60 +185,63 @@ class Colors2 extends StatelessWidget {
       );
 }
 
-/// Cutvex's sign for a keyframe: a square on its corner, with a second one behind it on buttons.
+/// Cutvex's sign for a keyframe: a square on its corner. On buttons a second, faded edge stands behind it on the right,
+/// and a plus or minus at the top left tells what a tap will do.
 class KeyframeIcon extends StatelessWidget {
   final double size;
   final Color color;
   final bool filled, pair;
 
-  /// A plus or minus in the middle.
+  /// A thin dark line around it, so that it can be seen on any picture.
+  final bool edge;
+
+  /// '+' or '-', or nothing.
   final String mark;
   final String? label;
-  const KeyframeIcon({super.key, this.size = 24, this.color = Colors.white, this.filled = false, this.pair = false, this.mark = '', this.label});
+  const KeyframeIcon(
+      {super.key, this.size = 24, this.color = Colors.white, this.filled = false, this.pair = false, this.edge = false, this.mark = '', this.label});
   @override
   Widget build(BuildContext context) =>
-      Semantics(label: label, child: CustomPaint(size: Size.square(size), painter: _KeyframePainter(color, filled, pair, mark)));
+      Semantics(label: label, child: CustomPaint(size: Size.square(size), painter: _KeyframePainter(color, filled, pair, edge, mark)));
 }
 
 class _KeyframePainter extends CustomPainter {
   final Color color;
-  final bool filled, pair;
+  final bool filled, pair, edge;
   final String mark;
-  const _KeyframePainter(this.color, this.filled, this.pair, this.mark);
+  const _KeyframePainter(this.color, this.filled, this.pair, this.edge, this.mark);
 
   @override
   void paint(Canvas canvas, Size s) {
-    final line = Paint()
-      ..color = color
+    final u = s.width;
+    Paint line(Color c, [double wide = .08]) => Paint()
+      ..color = c
       ..style = PaintingStyle.stroke
       ..strokeJoin = StrokeJoin.round
       ..strokeCap = StrokeCap.round
-      ..strokeWidth = s.width * .085;
-    Path square(double x, double r) => Path()
-      ..moveTo(x, s.height / 2 - r)
-      ..lineTo(x + r, s.height / 2)
-      ..lineTo(x, s.height / 2 + r)
-      ..lineTo(x - r, s.height / 2)
+      ..strokeWidth = u * wide;
+    // On buttons it stands a little lower and to the right, which leaves the corner for the sign.
+    final r = u * (pair ? .3 : .4), x = u * (pair ? .5 : .5), y = u * (pair ? .58 : .5);
+    final square = Path()
+      ..moveTo(x, y - r)
+      ..lineTo(x + r, y)
+      ..lineTo(x, y + r)
+      ..lineTo(x - r, y)
       ..close();
-    final r = s.width * (pair ? .34 : .42), x = s.width * (pair ? .4 : .5);
     if (pair) {
-      // Only the right side of the one behind can be seen.
-      final b = x + s.width * .22;
+      final b = x + u * .17;
       canvas.drawPath(
           Path()
-            ..moveTo(b, s.height / 2 - r)
-            ..lineTo(b + r, s.height / 2)
-            ..lineTo(b, s.height / 2 + r),
-          line);
+            ..moveTo(b, y - r)
+            ..lineTo(b + r, y)
+            ..lineTo(b, y + r),
+          line(color.withAlpha(110)));
     }
-    if (filled) canvas.drawPath(square(x, r), Paint()..color = color);
-    canvas.drawPath(square(x, r), line);
+    if (edge) canvas.drawPath(square, line(Colors.black87, .3));
+    if (filled) canvas.drawPath(square, Paint()..color = color);
+    canvas.drawPath(square, line(color));
     if (mark.isEmpty) return;
-    final sign = Paint()
-      ..color = filled ? Colors.black : color
-      ..strokeCap = StrokeCap.round
-      ..strokeWidth = s.width * .085;
-    final m = r * .42, c = Offset(x, s.height / 2);
+    final m = u * .125, c = Offset(u * .16, u * .2), sign = line(color, .09);
     canvas.drawLine(c.translate(-m, 0), c.translate(m, 0), sign);
     if (mark == '+') canvas.drawLine(c.translate(0, -m), c.translate(0, m), sign);
   }

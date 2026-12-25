@@ -43,7 +43,22 @@ class _ExportScreenState extends State<ExportScreen> {
   @override
   void initState() {
     super.initState();
+    unawaited(_first());
     _sub = _events.receiveBroadcastStream().listen(_onEvent, onError: (_) {});
+  }
+
+  Uint8List? _frame;
+
+  /// The start of the finished video with everything on it. Until it is drawn, the live picture of the editor is shown.
+  Future<void> _first() async {
+    if (_c.project.clips.isEmpty) return;
+    final a = _c.project.aspect, f = File('${_c.app.cache.path}/export_first.jpg');
+    try {
+      await Media.still(jsonEncode(_c.project.json), math.min(400000, _c.project.durationUs ~/ 4), a >= 1 ? (480 * a).round() : 480, a >= 1 ? 480 : (480 / a).round(), f.path);
+      if (mounted && f.existsSync()) setState(() => _frame = f.readAsBytesSync());
+    } on PlatformException catch (_) {
+      // The live picture stays.
+    }
   }
 
   @override
@@ -187,9 +202,12 @@ class _ExportScreenState extends State<ExportScreen> {
             child: ColoredBox(
               color: Look.black.card,
               child: Stack(fit: StackFit.expand, children: [
-                Image.file(File(_c.app.coverPath(_c.draftId)),
-                    key: ValueKey(_coverTime),
-                    fit: BoxFit.contain, errorBuilder: (_, __, ___) => const SizedBox.shrink()),
+                if (_c.poster != null) Image(image: _c.poster!, fit: BoxFit.contain),
+                if (_c.textureId != null) Texture(textureId: _c.textureId!),
+                if (_frame != null) Image.memory(_frame!, fit: BoxFit.contain, gaplessPlayback: true),
+                if (_c.app.ownCover(_c.draftId).existsSync())
+                  Image.file(File(_c.app.coverPath(_c.draftId)),
+                      key: ValueKey(_coverTime), fit: BoxFit.contain, errorBuilder: (_, __, ___) => const SizedBox.shrink()),
                 if (_stage == _Stage.working || _stage == _Stage.saved)
                   ColoredBox(
                     color: Colors.black54,

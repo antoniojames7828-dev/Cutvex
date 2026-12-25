@@ -228,10 +228,17 @@ void main() {
     await settle(t);
     await t.drag(find.byKey(const ValueKey('toolbar')), const Offset(2000, 0));
     await settle(t);
-    await t.scrollUntilVisible(find.text(name), 60,
+    final button = find.descendant(of: find.byKey(const ValueKey('toolbar')), matching: find.text(name));
+    await t.scrollUntilVisible(button, 60,
         scrollable: find.descendant(of: find.byKey(const ValueKey('toolbar')), matching: find.byType(Scrollable)));
     await settle(t);
-    await t.tap(find.text(name));
+    await t.tap(button);
+    await settle(t);
+  }
+
+  /// A button of the row that is shown now.
+  Future<void> tool2(WidgetTester t, String name) async {
+    await t.tap(find.descendant(of: find.byKey(const ValueKey('toolbar')), matching: find.text(name)));
     await settle(t);
   }
 
@@ -312,8 +319,10 @@ void main() {
     }
     final g = await t.startGesture(Offset(170, t.getRect(last).center.dy));
     await t.pump(const Duration(milliseconds: 700));
+    await g.moveBy(const Offset(-30, 0));
+    await t.pump(const Duration(milliseconds: 100));
     expect(find.textContaining('Drag to a new place'), findsOneWidget);
-    await g.moveTo(const Offset(5, 620));
+    await g.moveTo(const Offset(68, 620));
     await t.pump(const Duration(milliseconds: 200));
     await g.up();
     await settle(t);
@@ -643,6 +652,60 @@ void main() {
     await t.tap(find.bySemanticsLabel('Remove keyframe'));
     await settle(t);
     expect(o().keyframeTimes, hasLength(1));
+    await close(t);
+  });
+
+  testWidgets('copy, paste, duplicate and several clips at once', (t) async {
+    await start(t);
+    await t.timedDragFrom(const Offset(90, 760), const Offset(280, 0), const Duration(seconds: 2));
+    await settle(t);
+    final menu = find.byKey(const ValueKey('clip menu'));
+    Finder item(String n) => find.descendant(of: menu, matching: find.text(n));
+    expect(menu, findsNothing);
+    // Held without moving shows the menu, just like a tap.
+    await t.longPress(find.bySemanticsLabel(RegExp('^Clip 1')));
+    await settle(t);
+    expect(item('Paste'), findsOneWidget);
+    // The menu, the AI button and Mute all cover no clip.
+    final clips = [for (final e in find.bySemanticsLabel(RegExp('^(Clip|Layer) ')).evaluate()) t.getRect(find.byWidget(e.widget))];
+    for (final n in ['AI Agent', 'Mute all']) {
+      final r = t.getRect(find.bySemanticsLabel(n));
+      expect(r.right, lessThanOrEqualTo(64));
+      expect(r.bottom, lessThanOrEqualTo(t.getRect(find.byKey(const ValueKey('toolbar'))).top));
+    }
+    expect(clips.every((r) => r.top >= t.getRect(menu).bottom), isTrue);
+    await t.tap(item('Copy'));
+    await settle(t);
+    final before = saved();
+    await t.tap(item('Paste'));
+    await settle(t);
+    var p = saved();
+    // Pasted in the middle of a clip: that one is cut there, nothing is lost.
+    expect(p.durationUs, before.durationUs + before.clips.first.durationUs);
+    expect(p.clips.length, before.clips.length + 2);
+    await t.tap(find.byTooltip('Undo')); // one step
+    await settle(t);
+    expect(saved().clips.length, before.clips.length);
+
+    await tool(t, 'Stickers');
+    await t.tap(find.text('😂'));
+    await settle(t);
+    await tool(t, 'Audio');
+    await t.tap(find.text('Sunny walk'));
+    await settle(t);
+    await t.tap(item('Select more'));
+    await settle(t);
+    await t.tap(find.bySemanticsLabel(RegExp('^Layer 1 clip 1')));
+    await settle(t);
+    expect(find.text('2 chosen'), findsOneWidget);
+    await tool2(t, 'Copy');
+    await tool2(t, 'Paste');
+    p = saved();
+    final emoji = [for (final c in p.all) if (c.isSticker) c.startUs]..sort(), music = [for (final c in p.all) if (c.isAudio) c.startUs]..sort();
+    expect((emoji.length, music.length), (2, 2));
+    expect(emoji.last - music.last, emoji.first - music.first); // the same distance
+    await tool2(t, 'Delete');
+    expect(saved().all.where((c) => c.isSticker || c.isAudio), hasLength(2));
     await close(t);
   });
 
