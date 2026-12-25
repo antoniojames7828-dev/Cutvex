@@ -709,6 +709,8 @@ void main() {
     expect(lines()[2].startUs, greaterThanOrEqualTo(lines()[1].endUs));
     await t.tap(find.text('domani andiamo'));
     await settle(t);
+    await t.ensureVisible(find.text('Join with next'));
+    await settle(t);
     await t.tap(find.text('Join with next'));
     await settle(t);
     expect([for (final c in lines()) c.text], ['Ciao a tutti,', 'domani andiamo al mare']);
@@ -742,9 +744,10 @@ void main() {
     await t.tap(find.text('Apply to all'));
     await settle(t);
     expect([for (final c in saved().clips) fx(c)], ['vhs', 'vhs', 'vhs']);
-    await t.timedDragFrom(t.getCenter(find.byType(Slider)), const Offset(-15, 0), const Duration(milliseconds: 500));
+    // Test letters are very wide and leave no room to drag, so the slider is told directly.
+    t.widget<Slider>(find.byType(Slider)).onChangeEnd!(.4);
     await settle(t);
-    expect((saved().clips.first.look['effect'] as Map)['mix'] as num, inInclusiveRange(.1, .6));
+    expect([for (final c in saved().clips) (c.look['effect'] as Map)['mix']], [.4, .4, .4]);
     await t.tap(find.bySemanticsLabel('Done'));
     await settle(t);
     await t.tap(find.byTooltip('Undo')); // the whole panel is one step
