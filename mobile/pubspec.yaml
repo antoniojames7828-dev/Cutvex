@@ -25,6 +25,7 @@ flutter:
     - assets/sounds/
     - assets/fonts/LICENSES.txt
     - assets/brand/
+    - assets/samples/
   fonts:
     - family: Poppins
       fonts:

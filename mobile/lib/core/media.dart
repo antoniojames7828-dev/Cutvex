@@ -154,6 +154,10 @@ class Media {
 
   static Future<void> share(String uri, String mime) => _channel.invokeMethod('share', {'uri': uri, 'mime': mime});
 
+  /// Several moments of a project side by side in one file.
+  static Future<void> filmstrip(String json, List<int> timesUs, int width, int height, String path) =>
+      _channel.invokeMethod('filmstrip', {'json': json, 'timesUs': timesUs, 'width': width, 'height': height, 'path': path});
+
   static Future<void> still(String json, int posUs, int width, int height, String path) =>
       _channel.invokeMethod('still', {'json': json, 'posUs': posUs, 'width': width, 'height': height, 'path': path});
 }

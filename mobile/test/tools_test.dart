@@ -1,10 +1,18 @@
+import 'dart:convert';
+import 'dart:io';
 import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kineo_studio/core/snap.dart';
 import 'package:kineo_studio/core/smart.dart';
+import 'package:kineo_studio/core/agent.dart';
+import 'package:kineo_studio/core/engine.dart';
+import 'package:kineo_studio/core/project.dart';
+import 'package:kineo_studio/core/server.dart';
 import 'package:kineo_studio/core/takes.dart';
+import 'package:kineo_studio/core/template_kit.dart';
+import 'package:kineo_studio/core/templates.dart';
 
 /// Tools that only calculate.
 void main() {
@@ -74,5 +82,79 @@ void main() {
     expect(transitionFor(party, [.35, .4, .5, .2, .3], 1), 'zoom');
     expect(lookFor(.08, .09, .14, .1, .06).$1, 'cinema');
     expect(lookFor(.6, .45, .3, .2, .3).$1, 'sunset');
+  });
+
+  test('all 20 templates build on the real engine, for one file and for many', () {
+    expect(kTemplates, hasLength(20));
+    expect({for (final t in kTemplates) t.id}, hasLength(20));
+    expect(kTemplates.where((t) => t.premium), hasLength(5));
+    final dir = Directory.systemTemp.createTempSync('cutvex_templates');
+    const kinds = [
+      Footage('video', 'a.mp4', 1920, 1080, seconds: 9, hasAudio: true), Footage('image', 'b.jpg', 3000, 4000),
+      Footage('video', 'c.mp4', 1080, 1920, seconds: 1.2, hasAudio: true), Footage('image', 'd.jpg', 1000, 1000),
+      Footage('video', 'e.mp4', 720, 1280, seconds: 30, from: 4, to: 12),
+    ];
+    final designs = <String>{};
+    for (final t in kTemplates) {
+      for (final n in [1, 2, 5, 13]) {
+        final media = [for (var i = 0; i < n; i++) Footage(kinds[i % 5].type, '$i${kinds[i % 5].source}', kinds[i % 5].width, kinds[i % 5].height, seconds: kinds[i % 5].seconds, from: kinds[i % 5].from, to: kinds[i % 5].to, hasAudio: kinds[i % 5].hasAudio)];
+        final e = CutvexEngine()..open('${dir.path}/${t.id}$n.json');
+        // On top of a project that is already there.
+        e.run('addClip', {'type': 'video', 'source': 'old', 'width': 9, 'height': 16, 'sourceDurationSec': 5});
+        final old = e.run('addClip', {'type': 'text', 'text': 'old', 'startSec': 0, 'durationSec': 2})['clipId'];
+        final Map<String, dynamic> result;
+        try {
+          result = e.run('batch', {
+            'commands': [...t.commands(media, texts: ['First'], layers: 2), for (final id in ['c1', old]) {'command': 'deleteClip', 'params': {'clipId': id}}]
+          });
+        } on EngineException catch (x) {
+          fail('${t.id} with $n files: ${x.message}');
+        }
+        expect(result['results'], isNotEmpty);
+        final p = Project.fromJson(e.run('getProject'));
+        expect(p.ratio, t.ratio, reason: t.id);
+        for (final m in media) {
+          expect(p.all.any((c) => c.source == m.source), isTrue, reason: '${t.id}: ${m.source} is not seen');
+        }
+        expect(p.all.any((c) => c.source == 'old' || c.text == 'old'), isFalse);
+        // Nothing lasts longer than the pictures, which would leave black at the end.
+        expect(p.durationUs, lessThanOrEqualTo(p.clips.last.endUs + 34000), reason: '${t.id} with $n');
+        expect(p.durationUs, greaterThan(3000000), reason: '${t.id} with $n');
+        expect(p.all.where((c) => c.isText).any((c) => c.text == 'First'), isTrue, reason: t.id);
+        if (n == 5) {
+          final texts = {for (final c in p.all) if (c.isText) c.text};
+          expect(t.words.skip(1).where((w) => !texts.contains(w)), isEmpty, reason: '${t.id}: a text is missing');
+          final fonts = {for (final c in p.all) if (c.isText) c.style['font']}, seams = {for (final c in p.clips) c.transition}, song = t.song;
+          designs.add('${p.json['background']}$fonts$seams$song');
+        }
+        e.close();
+      }
+    }
+    expect(designs, hasLength(20)); // no two share the same colours, fonts and transitions
+    dir.deleteSync(recursive: true);
+  });
+
+  test('the models of the app and of the server are the same', () {
+    final server = File('../backend/models.py').readAsStringSync();
+    final there = {for (final m in RegExp(r'dict\(id="([^"]+)", kind="(\w+)", tier="(\w+)"').allMatches(server)) m[1]: '${m[2]} ${m[3]}'};
+    expect({for (final m in kModels) m.id: '${m.kind} ${m.free ? 'free' : 'paid'}'}, there);
+    for (final m in kModels) {
+      expect(server, contains('usd=${m.usd == 0 ? '0' : m.usd.toString().replaceFirst('0.', '.')},'), reason: m.id);
+      expect(server, contains(m.note), reason: m.id);
+    }
+  });
+
+  test('every tool of the agent has a schema the AI services accept', () {
+    final names = <String>{};
+    for (final t in agentTools().cast<Map<dynamic, dynamic>>()) {
+      expect(names.add(t['name'] as String), isTrue);
+      final schema = jsonDecode(jsonEncode(t['input_schema'])) as Map;
+      expect(schema['type'], 'object');
+      for (final n in schema['required'] as List) {
+        expect((schema['properties'] as Map).containsKey(n), isTrue, reason: '${t['name']} $n');
+      }
+    }
+    expect(names, containsAll(['splitClip', 'trimClip', 'copyClips', 'setSpeed', 'setKeyframe', 'setTransition', 'setCanvas', 'appAddMusic', 'appVoiceOver', 'appMakeCaptions', 'appSetExport', 'appUseTemplate']));
+    expect(names.contains('pasteClips') || names.contains('undo'), isFalse);
   });
 }

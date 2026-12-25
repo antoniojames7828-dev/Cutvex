@@ -43,6 +43,11 @@ class _ExportScreenState extends State<ExportScreen> {
   @override
   void initState() {
     super.initState();
+    final want = _c.exportChoice;
+    if (_supported(want['resolution']! as String)) _resolution = want['resolution']! as String;
+    _fps = want['fps']! as int;
+    _hevc = want['codec'] == 'hevc' && _c.app.hevc;
+    _format = want['format']! as String;
     unawaited(_first());
     _sub = _events.receiveBroadcastStream().listen(_onEvent, onError: (_) {});
   }
@@ -90,6 +95,7 @@ class _ExportScreenState extends State<ExportScreen> {
 
   Future<void> _start() async {
     final plan = _plan;
+    _c.exportChoice = {'resolution': _resolution, 'fps': _fps, 'codec': _hevc ? 'hevc' : 'h264', 'format': _format};
     if (_format == 'gif' && _c.project.durationUs > 30000000) {
       toast(context, 'A GIF can be at most 30 seconds long. Shorten the video first.', above: 92);
       return;

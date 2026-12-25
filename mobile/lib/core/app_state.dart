@@ -9,6 +9,7 @@ import 'package:path_provider/path_provider.dart';
 import 'engine.dart';
 import 'media.dart';
 import 'project.dart';
+import 'server.dart';
 
 class Draft {
   final String id;
@@ -39,6 +40,7 @@ class AppState extends ChangeNotifier {
         white = m['white'] == true;
         server = m['server'] as String? ?? '';
         password = m['password'] as String? ?? '';
+        chosen = ((m['models'] as Map?) ?? const {}).cast<String, String>();
       } catch (_) {}
     }
     try {
@@ -62,9 +64,44 @@ class AppState extends ChangeNotifier {
     _saveSettings();
   }
 
+  StudioServer get studio => StudioServer(server, password);
+
+  /// The models of the server, once it has answered.
+  List<AiModel>? models;
+  String? modelsError;
+
+  /// The model chosen for text, image and video.
+  Map<String, String> chosen = {};
+
+  Future<void> loadModels() async {
+    modelsError = null;
+    if (!studio.isSet) {
+      models = null;
+      return;
+    }
+    try {
+      models = await studio.status();
+    } on ServerException catch (e) {
+      models = null;
+      modelsError = e.message;
+    }
+    notifyListeners();
+  }
+
+  /// The chosen model of a kind, or else the first that is ready, free ones first.
+  AiModel model(String kind) {
+    final all = [for (final m in models ?? kModels) if (m.kind == kind) m];
+    return all.where((m) => m.id == chosen[kind]).firstOrNull ?? all.where((m) => m.ready).firstOrNull ?? all.first;
+  }
+
+  void chooseModel(AiModel m) {
+    chosen = {...chosen, m.kind: m.id};
+    _saveSettings();
+  }
+
   void _saveSettings() {
     File('${root.path}/settings.json').writeAsStringSync(
-        jsonEncode({'white': white, if (server.isNotEmpty) 'server': server, if (password.isNotEmpty) 'password': password}));
+        jsonEncode({'white': white, if (server.isNotEmpty) 'server': server, if (password.isNotEmpty) 'password': password, if (chosen.isNotEmpty) 'models': chosen}));
     notifyListeners();
   }
 
@@ -107,7 +144,7 @@ class AppState extends ChangeNotifier {
           if (!file.existsSync()) continue;
           try {
             final p = Project.fromJson(jsonDecode(file.readAsStringSync()) as Map<String, dynamic>);
-            if (p.clips.isNotEmpty) found.add(Draft(id, p, file.lastModifiedSync(), coverPath(id)));
+            if (p.clips.isNotEmpty || File(projectFile(id, 'creation.json')).existsSync()) found.add(Draft(id, p, file.lastModifiedSync(), coverPath(id)));
             break;
           } catch (_) {
             // Damaged: try the backup copy next.
@@ -143,6 +180,17 @@ class AppState extends ChangeNotifier {
     if (!f.existsSync()) {
       f.parent.createSync(recursive: true);
       final data = await rootBundle.load('assets/sounds/$name.m4a');
+      f.writeAsBytesSync(data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes));
+    }
+    return Uri.file(f.path).toString();
+  }
+
+  /// Any other file packed inside the app, for the renderer.
+  Future<String> assetFile(String name) async {
+    final f = File('${cache.path}/assets/$name');
+    if (!f.existsSync()) {
+      f.parent.createSync(recursive: true);
+      final data = await rootBundle.load('assets/$name');
       f.writeAsBytesSync(data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes));
     }
     return Uri.file(f.path).toString();

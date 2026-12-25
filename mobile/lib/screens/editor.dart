@@ -5,12 +5,17 @@ import 'dart:ui' show FrameTiming;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../core/agent.dart';
 import '../core/app_state.dart';
+import '../core/creation.dart';
 import '../core/editor_controller.dart';
 import '../core/engine.dart';
+import '../core/features.dart';
 import '../core/look.dart';
 import '../core/project.dart' as p;
+import '../core/template_kit.dart';
 import '../core/thumbs.dart';
+import 'agent_panel.dart';
 import 'audio_sheet.dart';
 import 'caption_panel.dart';
 import 'cutout_panels.dart';
@@ -22,6 +27,7 @@ import 'smart_sheet.dart';
 import 'sticker_sheet.dart';
 import 'style_panels.dart';
 import 'look_sheet.dart';
+import 'templates_screen.dart';
 import 'text_sheet.dart';
 import 'timeline_view.dart';
 import 'tool_sheets.dart';
@@ -35,8 +41,14 @@ class EditorScreen extends StatefulWidget {
 
   /// Opens with the AI Agent drawer.
   final bool agent;
+
+  /// Opens with the drawer for videos from an idea; no files are needed.
+  final bool create;
+
+  /// Fills this template with the files of [importUris].
+  final VideoTemplate? template;
   const EditorScreen(
-      {super.key, required this.state, required this.draftId, this.importUris = const [], this.hint, this.agent = false});
+      {super.key, required this.state, required this.draftId, this.importUris = const [], this.hint, this.agent = false, this.create = false, this.template});
   @override
   State<EditorScreen> createState() => _EditorScreenState();
 }
@@ -82,7 +94,13 @@ class _EditorScreenState extends State<EditorScreen>
   Future<void> _begin() async {
     final c = _c!;
     await c.start();
-    if (widget.importUris.isNotEmpty) await _add(widget.importUris);
+    if (widget.template != null) {
+      await _fill(widget.template!, widget.importUris);
+    } else if (widget.importUris.isNotEmpty) {
+      await _add(widget.importUris);
+    }
+    // A video that was being made when the project was closed goes on.
+    if (mounted && (widget.create || _creation.shots.isNotEmpty && !_creation.placed)) unawaited(_agent(1));
     if (mounted && widget.agent && c.project.clips.isNotEmpty) await _agent();
     if (mounted && widget.hint != null && c.project.clips.isNotEmpty) toast(context, widget.hint!, above: kEditorPanel);
   }
@@ -115,6 +133,48 @@ class _EditorScreenState extends State<EditorScreen>
       curve.removeListener(step);
       curve.dispose();
     }
+  }
+
+  late final _chat = AgentChat(_c!);
+  late final _creation = Creation(_c!);
+
+  /// Puts new files into a template, then plays it from the start.
+  Future<void> _fill(VideoTemplate t, List<String> uris) async {
+    final c = _c!;
+    unawaited(c.showFirst(uris.first));
+    setState(() => c.importing = true);
+    final (media, failed) = await c.readFootage(uris);
+    if (!mounted) return;
+    c.importing = false;
+    final error = media.isEmpty ? failed.firstOrNull ?? 'No photo or video was chosen' : await c.asOne(() => c.useTemplate(t, media: media));
+    if (!mounted) return;
+    if (error != null) {
+      toast(context, error, above: kEditorPanel);
+      if (c.project.clips.isEmpty) Navigator.of(context).pop();
+      return;
+    }
+    if (failed.isNotEmpty) toast(context, failed.length == 1 ? '1 file could not be used: ${failed.first}' : '${failed.length} files could not be used', above: kEditorPanel);
+    _afterTemplate();
+  }
+
+  void _afterTemplate() {
+    final c = _c!;
+    c.seek(0);
+    c.cover();
+    if (!c.playing) c.togglePlay();
+    _texts();
+  }
+
+  void _texts() => _show<void>('texts', () => TextsPanel(controller: _c!), share: .42);
+
+  Future<void> _templates() async {
+    final c = _c!;
+    if (c.playing) c.pause();
+    final t = await TemplatesScreen.open(context, widget.state, inProject: true);
+    if (t == null || !mounted) return;
+    final error = await c.asOne(() => c.useTemplate(t));
+    if (!mounted) return;
+    error == null ? _afterTemplate() : _say(error);
   }
 
   Future<void> _pickMore() async {
@@ -261,9 +321,9 @@ class _EditorScreenState extends State<EditorScreen>
     await _open('adjust', (id) => LookSheet(controller: _c!, clipId: id), fits: (k) => k.isAdjust);
   }
 
-  Future<void> _agent() async {
+  Future<void> _agent([int start = 0]) async {
     if (_c!.playing) _c!.pause();
-    await _show<void>('agent', () => AgentSheet(controller: _c!), share: .5);
+    await _show<void>('agent', () => AgentPanel(key: ValueKey('agent $start'), controller: _c!, chat: _chat, creation: _creation, start: start), share: .56);
   }
 
   Future<void> _sticker() async {
@@ -296,6 +356,10 @@ class _EditorScreenState extends State<EditorScreen>
     WidgetsBinding.instance.removeTimingsCallback(_timed);
     _report();
     _glide.dispose();
+    if (_c != null) {
+      _chat.dispose();
+      _creation.dispose();
+    }
     _c?.dispose();
     _thumbs.dispose();
     super.dispose();
@@ -338,7 +402,9 @@ class _EditorScreenState extends State<EditorScreen>
       },
       child: Scaffold(
       backgroundColor: Colors.black,
-      body: SafeArea(
+      body: AbsorbPointer(
+        absorbing: c.working, // a plan is changing the timeline
+        child: SafeArea(
         child: LayoutBuilder(builder: (context, box) => Column(children: [
             if (!_full && !typing) _top(c),
             Expanded(
@@ -425,6 +491,7 @@ class _EditorScreenState extends State<EditorScreen>
           ])),
       ),
       ),
+      ),
     );
     });
   }
@@ -446,7 +513,7 @@ class _EditorScreenState extends State<EditorScreen>
               icon: const Icon(Icons.close_rounded, semanticLabel: 'Close project')),
           const Spacer(),
           FilledButton(
-            onPressed: c.project.clips.isEmpty || c.importing ? null : _export,
+            onPressed: c.project.clips.isEmpty || c.importing || c.working ? null : _export,
             style: FilledButton.styleFrom(
                 backgroundColor: kBlue,
                 foregroundColor: Colors.black,
@@ -546,7 +613,7 @@ class _EditorScreenState extends State<EditorScreen>
         button: true,
         label: 'AI Agent',
         excludeSemantics: true,
-        onTap: _agent,
+        onTap: () => _agent(),
         child: Material(
           elevation: 6,
           shape: const CircleBorder(),
@@ -556,7 +623,7 @@ class _EditorScreenState extends State<EditorScreen>
             height: 52,
             decoration: const BoxDecoration(gradient: kBrand),
             child: InkWell(
-              onTap: _agent,
+              onTap: () => _agent(),
               child: const Column(mainAxisAlignment: MainAxisAlignment.center, children: [
                 Icon(Icons.auto_awesome_rounded, size: 21, color: Colors.white),
                 Text('AI', textScaler: TextScaler.noScaling, style: TextStyle(fontSize: 11, height: 1.1, fontWeight: FontWeight.w800, color: Colors.white)),
@@ -656,6 +723,8 @@ class _EditorScreenState extends State<EditorScreen>
             _button('Keyframe', Icons.diamond_outlined, has ? _keyframes : null, tile: true),
             _button('Remove BG', Icons.person_off_outlined, has ? _removeBg : null, tile: true),
             _button('Captions', Icons.closed_caption_rounded, has ? _captions : null),
+            _button('Templates', Icons.dashboard_customize_rounded, has ? _templates : null),
+            if (c.texts.length > 1) _button('Edit texts', Icons.edit_note_rounded, _texts),
             _button('Effects', Icons.auto_awesome_rounded, has ? () => _styles(effects: true) : null),
             _button('Filters', Icons.filter_vintage_outlined, has ? () => _styles(effects: false) : null),
             _button('Stickers', Icons.emoji_emotions_outlined, has ? _sticker : null),
@@ -737,6 +806,8 @@ class _EditorScreenState extends State<EditorScreen>
 
   /// [tile] lifts a button out of the row.
   Widget _button(String name, IconData icon, VoidCallback? onTap, {bool tile = false}) {
+    final id = kButtonFeature[name];
+    if (id != null && Feature.of(id).isLocked) onTap = () => _say('${Feature.of(id).name} is locked');
     final color = onTap == null ? Look.black.dim : Colors.white;
     return Padding(
       padding: tile ? const EdgeInsets.symmetric(horizontal: 3, vertical: 7) : EdgeInsets.zero,

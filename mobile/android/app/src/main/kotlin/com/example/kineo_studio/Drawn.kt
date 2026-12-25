@@ -117,6 +117,74 @@ object Drawn {
         return b
     }
 
+    /** Drawn shapes for templates: frames, bars, confetti and small signs. Sizes in the style are parts of the shorter side. */
+    fun shape(name: String, s: JSONObject, w: Int, h: Int): Bitmap {
+        val b = Bitmap.createBitmap(w.coerceAtLeast(2), h.coerceAtLeast(2), Bitmap.Config.ARGB_8888)
+        val c = Canvas(b); val fw = b.width.toFloat(); val fh = b.height.toFloat(); val u = minOf(fw, fh)
+        val a = color(s, "color", Color.WHITE); val z = color(s, "color2", 0)
+        val p = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = a }
+        if (z != 0 && !s.optBoolean("mixed")) p.shader = if (s.optBoolean("across")) android.graphics.LinearGradient(0f, 0f, fw, 0f, a, z, android.graphics.Shader.TileMode.CLAMP)
+            else android.graphics.LinearGradient(0f, 0f, 0f, fh, a, z, android.graphics.Shader.TileMode.CLAMP)
+        val line = s.optDouble("stroke", .02).toFloat() * u
+        fun pen(k: Float = line) = Paint(p).apply { style = Paint.Style.STROKE; strokeWidth = k; strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND }
+        val chance = java.util.Random(s.optLong("seed", 7)); val n = s.optInt("count", 24)
+        val all = s.optJSONArray("colors")?.let { l -> (0 until l.length()).map { Color.parseColor(l.getString(it)) } } ?: listOf(a, if (z != 0) z else a)
+        fun star(x: Float, y: Float, r: Float, inner: Float, points: Int, turn: Float = 0f) = Path().apply {
+            for (i in 0 until points * 2) { val q = (i * PI / points - PI / 2 + turn).toFloat(); val k = if (i % 2 == 0) r else r * inner
+                val px = x + k * kotlin.math.cos(q); val py = y + k * sin(q); if (i == 0) moveTo(px, py) else lineTo(px, py) }
+            close()
+        }
+        fun heart(x: Float, y: Float, r: Float) = Path().apply {
+            moveTo(x, y + r * .9f); cubicTo(x - r * 1.7f, y - r * .25f, x - r * .75f, y - r * 1.25f, x, y - r * .45f)
+            cubicTo(x + r * .75f, y - r * 1.25f, x + r * 1.7f, y - r * .25f, x, y + r * .9f); close()
+        }
+        when (name) {
+            "rect" -> { val r = s.optDouble("radius", 0.0).toFloat() * u; c.drawRoundRect(RectF(0f, 0f, fw, fh), r, r, p) }
+            "outline" -> { val r = s.optDouble("radius", 0.0).toFloat() * u; c.drawRoundRect(RectF(line, line, fw - line, fh - line), r, r, pen()) }
+            "circle" -> c.drawOval(RectF(0f, 0f, fw, fh), p)
+            "ring" -> c.drawOval(RectF(line, line, fw - line, fh - line), pen())
+            "corners" -> { val l = u * s.optDouble("length", .16).toFloat(); val m = line * 1.2f; val q = pen()
+                for ((x, dx) in listOf(m to 1f, fw - m to -1f)) for ((y, dy) in listOf(m to 1f, fh - m to -1f)) c.drawPath(Path().apply { moveTo(x + dx * l, y); lineTo(x, y); lineTo(x, y + dy * l) }, q) }
+            "triangle" -> c.drawPath(Path().apply { moveTo(0f, fh); lineTo(fw, fh); lineTo(if (s.optBoolean("right")) fw else 0f, 0f); close() }, p)
+            "slant" -> { val d = fh * s.optDouble("lean", .3).toFloat(); c.drawPath(Path().apply { moveTo(d, 0f); lineTo(fw, 0f); lineTo(fw - d, fh); lineTo(0f, fh); close() }, p) }
+            "wave" -> c.drawPath(Path().apply { moveTo(0f, fh); var x = 0f; while (x <= fw) { lineTo(x, fh * (.45f + .32f * sin(x / fw * s.optDouble("waves", 2.0).toFloat() * 2 * PI.toFloat()))); x += 3f }; lineTo(fw, fh); close() }, p)
+            "heart" -> c.drawPath(heart(fw / 2, fh / 2, u * .42f), p)
+            "star" -> c.drawPath(star(fw / 2, fh / 2, u * .48f, .42f, 5), p)
+            "badge" -> c.drawPath(star(fw / 2, fh / 2, u * .49f, .86f, 18), p)
+            "cross" -> { val t = u * .11f; c.drawRoundRect(RectF(fw / 2 - t, fh * .04f, fw / 2 + t, fh * .96f), t * .3f, t * .3f, p); c.drawRoundRect(RectF(fw * .5f - u * .3f, fh * .28f, fw * .5f + u * .3f, fh * .28f + t * 2), t * .3f, t * .3f, p) }
+            "house" -> { c.drawPath(Path().apply { moveTo(fw * .5f, fh * .1f); lineTo(fw * .95f, fh * .5f); lineTo(fw * .82f, fh * .5f); lineTo(fw * .82f, fh * .92f); lineTo(fw * .58f, fh * .92f); lineTo(fw * .58f, fh * .66f)
+                lineTo(fw * .42f, fh * .66f); lineTo(fw * .42f, fh * .92f); lineTo(fw * .18f, fh * .92f); lineTo(fw * .18f, fh * .5f); lineTo(fw * .05f, fh * .5f); close() }, p) }
+            "burst" -> for (i in 0 until n) { val q = (i * 2 * PI / n).toFloat(); val k = (PI / n * .5).toFloat(); val r = fw + fh
+                c.drawPath(Path().apply { moveTo(fw / 2, fh / 2); lineTo(fw / 2 + r * kotlin.math.cos(q - k), fh / 2 + r * sin(q - k)); lineTo(fw / 2 + r * kotlin.math.cos(q + k), fh / 2 + r * sin(q + k)); close() }, p) }
+            "dots" -> { val g = u * s.optDouble("gap", .08).toFloat(); val r = g * s.optDouble("dot", .2).toFloat(); var y = g / 2; while (y < fh) { var x = g / 2; while (x < fw) { c.drawCircle(x, y, r, p); x += g }; y += g } }
+            "grid" -> { val g = u * s.optDouble("gap", .12).toFloat(); val q = pen(maxOf(1f, line * .3f)); var y = 0f; while (y < fh) { c.drawLine(0f, y, fw, y, q); y += g }; var x = 0f; while (x < fw) { c.drawLine(x, 0f, x, fh, q); x += g } }
+            "stripes" -> { val g = u * s.optDouble("gap", .1).toFloat(); var x = -fh; while (x < fw) { c.drawPath(Path().apply { moveTo(x, fh); lineTo(x + g / 2, fh); lineTo(x + g / 2 + fh, 0f); lineTo(x + fh, 0f); close() }, p); x += g } }
+            "confetti" -> repeat(n) { i -> val q = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = all[i % all.size] }; val x = chance.nextFloat() * fw; val y = chance.nextFloat() * fh; val r = u * (.012f + .016f * chance.nextFloat())
+                c.save(); c.rotate(chance.nextFloat() * 360, x, y); when (i % 3) { 0 -> c.drawRect(x - r, y - r * .5f, x + r, y + r * .5f, q); 1 -> c.drawCircle(x, y, r * .6f, q); else -> c.drawPath(Path().apply { moveTo(x - r, y); quadTo(x - r * .4f, y - r * 1.6f, x, y); quadTo(x + r * .4f, y + r * 1.6f, x + r, y) }, Paint(q).apply { style = Paint.Style.STROKE; strokeWidth = r * .5f }) }; c.restore() }
+            "hearts" -> repeat(n) { i -> c.drawPath(heart(chance.nextFloat() * fw, chance.nextFloat() * fh, u * (.012f + .025f * chance.nextFloat())), Paint(Paint.ANTI_ALIAS_FLAG).apply { color = all[i % all.size]; alpha = 110 + chance.nextInt(145) }) }
+            "stars" -> repeat(n) { i -> c.drawPath(star(chance.nextFloat() * fw, chance.nextFloat() * fh, u * (.01f + .025f * chance.nextFloat()), .22f, 4), Paint(Paint.ANTI_ALIAS_FLAG).apply { color = all[i % all.size]; alpha = 120 + chance.nextInt(135) }) }
+            "petals" -> repeat(n) { i -> val q = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = all[i % all.size]; alpha = 130 + chance.nextInt(120) }; val x = chance.nextFloat() * fw; val y = chance.nextFloat() * fh; val r = u * (.015f + .02f * chance.nextFloat())
+                c.save(); c.rotate(chance.nextFloat() * 360, x, y); c.drawPath(Path().apply { moveTo(x, y - r); quadTo(x + r * .9f, y - r * .2f, x, y + r); quadTo(x - r * .9f, y - r * .2f, x, y - r); close() }, q); c.restore() }
+            "snow" -> repeat(n) { val x = chance.nextFloat() * fw; val y = chance.nextFloat() * fh; val r = u * (.012f + .022f * chance.nextFloat()); val q = pen(r * .16f).apply { alpha = 150 + chance.nextInt(105) }
+                for (k in 0 until 6) { val t = (k * PI / 3).toFloat(); val ex = x + r * kotlin.math.cos(t); val ey = y + r * sin(t); c.drawLine(x, y, ex, ey, q)
+                    for (v in listOf(-.6f, .6f)) c.drawLine(x + r * .6f * kotlin.math.cos(t), y + r * .6f * sin(t), x + r * .6f * kotlin.math.cos(t) + r * .3f * kotlin.math.cos(t + v), y + r * .6f * sin(t) + r * .3f * sin(t + v), q) } }
+            "film" -> { c.drawRect(0f, 0f, fw, fh, p); val e = Paint(Paint.ANTI_ALIAS_FLAG).apply { xfermode = android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.CLEAR) }
+                if (fh > fw) { val g = fw * .9f; var y = g * .3f; while (y < fh) { c.drawRoundRect(RectF(fw * .25f, y, fw * .75f, y + g * .5f), fw * .1f, fw * .1f, e); y += g } }
+                else { val g = fh * .9f; var x = g * .3f; while (x < fw) { c.drawRoundRect(RectF(x, fh * .25f, x + g * .5f, fh * .75f), fh * .1f, fh * .1f, e); x += g } } }
+            "brush" -> { val lines = 26; for (i in 0 until lines) { val y = fh * (.12f + .76f * i / (lines - 1)); val l = fw * .09f * chance.nextFloat(); val r = fw * (1 - .10f * chance.nextFloat())
+                c.drawLine(l + fh * .06f, y, r - fh * .06f, y + fh * .03f * (chance.nextFloat() - .5f), pen(fh * (.045f + .03f * chance.nextFloat()))) } }
+            "torn" -> c.drawPath(Path().apply { moveTo(0f, fh); lineTo(0f, fh * .4f); var x = 0f; while (x < fw) { x += u * (.05f + .1f * chance.nextFloat()); lineTo(minOf(x, fw), fh * (.15f + .4f * chance.nextFloat())) }; lineTo(fw, fh); close() }, p)
+            "tape" -> { p.alpha = 190; c.drawPath(Path().apply { moveTo(0f, 0f); lineTo(fw, 0f); var y = 0f; var o = 0; while (y < fh) { y += fh / 8; lineTo(if (o++ % 2 == 0) fw * .96f else fw, minOf(y, fh)) }; lineTo(0f, fh); y = fh; while (y > 0) { y -= fh / 8; lineTo(if (o++ % 2 == 0) fw * .04f else 0f, maxOf(y, 0f)) }; close() }, p) }
+            "bars" -> { val g = fw / n; for (i in 0 until n) { val k = .2f + .8f * kotlin.math.abs(sin(i * 1.7f) * kotlin.math.cos(i * .6f)); c.drawRoundRect(RectF(i * g + g * .18f, fh / 2 - fh / 2 * k, i * g + g * .82f, fh / 2 + fh / 2 * k), g * .3f, g * .3f, p) } }
+            "leaves" -> { val q = pen(u * .006f); for (side in 0..1) { c.save(); if (side == 1) c.scale(-1f, 1f, fw / 2, 0f); c.drawPath(Path().apply { moveTo(fw * .02f, fh * .98f); quadTo(fw * .02f, fh * .4f, fw * .44f, fh * .06f) }, q)
+                for (i in 1..9) { val t = i / 10f; val x = (1 - t) * (1 - t) * fw * .02f + 2 * (1 - t) * t * fw * .02f + t * t * fw * .44f; val y = (1 - t) * (1 - t) * fh * .98f + 2 * (1 - t) * t * fh * .4f + t * t * fh * .06f; val r = u * .13f * (1.15f - t * .6f)
+                    for (v in listOf(-1f, 1f)) { c.save(); c.rotate(-70 + 60 * t + v * 48, x, y); c.drawPath(Path().apply { moveTo(x, y); quadTo(x + r * .5f, y - r * .34f, x + r, y); quadTo(x + r * .5f, y + r * .34f, x, y) }, p); c.restore() } }; c.restore() } }
+            "vignette" -> c.drawRect(0f, 0f, fw, fh, Paint().apply { shader = android.graphics.RadialGradient(fw / 2, fh / 2, kotlin.math.hypot(fw, fh) / 2, intArrayOf(0, 0, a), floatArrayOf(0f, .45f, 1f), android.graphics.Shader.TileMode.CLAMP) })
+            else -> return b
+        }
+        return b
+    }
+
     fun emoji(symbol: String): Bitmap {
         val b = Bitmap.createBitmap(512, 512, Bitmap.Config.ARGB_8888)
         val p = Paint(Paint.ANTI_ALIAS_FLAG).apply { textSize = 400f; textAlign = Paint.Align.CENTER }

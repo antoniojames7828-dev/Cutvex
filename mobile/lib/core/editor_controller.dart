@@ -178,6 +178,44 @@ class EditorController extends ChangeNotifier {
     return null;
   }
 
+  /// How the export screen starts. The agent can change it; it is not part of undo.
+  Map<String, Object?> exportChoice = {'resolution': '1080p', 'fps': 30, 'codec': 'h264', 'format': 'mp4'};
+
+  /// True while a plan or a template is at work: the timeline must not be changed from elsewhere.
+  bool working = false;
+
+  /// Everything [work] does is one step back. When it returns an error, all of it is taken back.
+  Future<String?> asOne(Future<String?> Function() work) async {
+    if (working) return 'Something else is still at work';
+    if (playing) pause();
+    final group = Object(), before = _content(), place = playhead.value;
+    working = true;
+    holding = group;
+    notifyListeners();
+    String? error;
+    try {
+      error = await work();
+    } on EngineException catch (e) {
+      error = e.message;
+    } on PlatformException catch (e) {
+      error = e.message ?? 'this did not work on this phone';
+    } finally {
+      holding = null;
+      working = false;
+    }
+    if (_closed) return error;
+    _joined = null;
+    if (error != null && _content() != before) undo();
+    selectedId = null;
+    chosen = null;
+    seek(math.min(place, project.durationUs));
+    notifyListeners();
+    return error;
+  }
+
+  /// Everything but the place of the playhead, which is no edit.
+  String _content() => ({...engine.run('getProject')}..remove('playheadUs')).toString();
+
   void undo() => _history('undo');
   void redo() => _history('redo');
   void _history(String which) {
@@ -224,7 +262,7 @@ class EditorController extends ChangeNotifier {
 
   /// Appends files after the last clip. Returns the problems of files that could not be used.
   Future<List<String>> addMedia(List<String> uris) async {
-    if (project.clips.isEmpty && uris.isNotEmpty) unawaited(_quickPoster(uris.first));
+    if (project.clips.isEmpty && uris.isNotEmpty) unawaited(showFirst(uris.first));
     final (good, failed) = await _probe(uris);
     if (_closed || good.isEmpty) return failed;
     final error = edit('batch', {
@@ -312,6 +350,29 @@ class EditorController extends ChangeNotifier {
     }
     return error;
   }
+
+  /// Puts something over the video at a time, on a layer with room, never longer than the video.
+  String? floatAt(Map<String, Object?> what, String kind, int atUs, int lengthUs, Map<String, Object?> props) {
+    final total = project.durationUs, from = _wholeFrame(math.max<int>(0, math.min<int>(atUs, total - 300000)));
+    final length = math.max<int>(frameUs * 2, math.min<int>(lengthUs, total - from));
+    final error = edit('batch', {
+      'commands': [
+        {
+          'command': 'addClip',
+          'params': {
+            ...what, 'startSec': from / 1e6, 'durationSec': length / 1e6,
+            'trackIndex': project.layerWithRoom(kind, from - frameUs, from + length + frameUs),
+          }
+        },
+        if (props.isNotEmpty) {'command': 'setClipProperties', 'params': {'clipId': r'$0.clipId', ...props}},
+      ]
+    });
+    if (error == null) selectedId = ((result['results'] as List).first as Map)['clipId'] as String;
+    return error;
+  }
+
+  String? addTextAt(String text, int atUs, int lengthUs, Map<String, Object?> style, {double x = 0, double y = 0}) =>
+      floatAt({'type': 'text', 'text': text, 'style': style}, 'text', atUs, lengthUs, {'x': x, 'y': y});
 
   String? addText(String text, Map<String, Object?> style, {Map<String, Object?> props = const {}}) =>
       _float({'type': 'text', 'text': text, 'style': style}, 'text', props: props);
@@ -675,7 +736,7 @@ class EditorController extends ChangeNotifier {
   }
 
   /// A new project shows its first file while the files are still being read.
-  Future<void> _quickPoster(String uri) async {
+  Future<void> showFirst(String uri) async {
     Uint8List? b;
     try {
       b = await Media.galleryThumb(uri, 512);
@@ -854,6 +915,9 @@ class EditorController extends ChangeNotifier {
   }
 
   // ------------------------------------------------------------- closing
+
+  /// The project looks different now: its picture on the home screen is made anew.
+  void cover() => _writeCover();
 
   String? _coverKey;
   void _writeCover() {

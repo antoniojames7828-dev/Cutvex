@@ -7,8 +7,11 @@ import '../core/app_state.dart';
 import '../core/look.dart';
 import '../core/media.dart';
 import '../core/project.dart' as p;
+import '../core/template_kit.dart';
 import 'editor.dart';
 import 'gallery.dart';
+import 'templates_screen.dart';
+import 'tools_screen.dart';
 
 class HomeScreen extends StatefulWidget {
   final AppState state;
@@ -36,9 +39,26 @@ class _HomeScreenState extends State<HomeScreen> {
     }
   }
 
-  Future<void> _open(String id, {List<String> uris = const [], String? hint, bool agent = false}) async {
+  /// Template first, then the files, then the editor.
+  Future<void> _template() async {
+    if (_picking) return;
+    _picking = true;
+    try {
+      final t = await TemplatesScreen.open(context, _s);
+      if (t == null || !mounted) return;
+      final uris = await GalleryScreen.open(context);
+      if (uris.isEmpty || !mounted) return;
+      await _open(_s.newDraftId(), uris: uris, template: t);
+    } on PlatformException catch (e) {
+      if (mounted) toast(context, e.message ?? 'The gallery could not be opened');
+    } finally {
+      _picking = false;
+    }
+  }
+
+  Future<void> _open(String id, {List<String> uris = const [], String? hint, bool agent = false, bool create = false, VideoTemplate? template}) async {
     await Navigator.of(context).push(MaterialPageRoute<void>(
-        builder: (_) => EditorScreen(state: _s, draftId: id, importUris: uris, hint: hint, agent: agent)));
+        builder: (_) => EditorScreen(state: _s, draftId: id, importUris: uris, hint: hint, agent: agent, create: create, template: template)));
     // Nothing could be imported: leave no empty project behind.
     _s.reload();
     if (!_s.drafts.any((d) => d.id == id)) _s.delete(id);
@@ -116,8 +136,19 @@ class _HomeScreenState extends State<HomeScreen> {
             ),
           ),
         ]),
+        const SizedBox(height: 12),
+        Row(children: [
+          Expanded(child: _wide('Templates', '20 designs to fill', Icons.dashboard_customize_rounded, k, _template)),
+          const SizedBox(width: 12),
+          Expanded(child: _wide('AI video', 'From an idea', Icons.movie_filter_rounded, k, () => _open(_s.newDraftId(), create: true))),
+        ]),
         const SizedBox(height: 26),
-        _title('Quick tools', k),
+        Row(children: [
+          Expanded(child: _title('Quick tools', k)),
+          TextButton(
+              onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const ToolsScreen())),
+              child: const Text('All 100 tools')),
+        ]),
         const SizedBox(height: 12),
         GridView.count(
           crossAxisCount: 3,
@@ -149,6 +180,28 @@ class _HomeScreenState extends State<HomeScreen> {
         else
           _draftGrid(_s.drafts.take(4).toList(), k),
       ]);
+
+  Widget _wide(String name, String about, IconData icon, Look k, VoidCallback onTap) => Material(
+        color: k.card,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18), side: BorderSide(color: k.line)),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(14, 13, 10, 13),
+            child: Row(children: [
+              Icon(icon, color: kPink, size: 25),
+              const SizedBox(width: 11),
+              Expanded(
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text(name, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontWeight: FontWeight.w700, color: k.text)),
+                  Text(about, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12, color: k.dim)),
+                ]),
+              ),
+            ]),
+          ),
+        ),
+      );
 
   Widget _title(String t, Look k) =>
       Text(t, style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700, color: k.text));

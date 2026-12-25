@@ -5,7 +5,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kineo_studio/core/app_state.dart';
+import 'package:kineo_studio/core/features.dart';
 import 'package:kineo_studio/core/project.dart';
+import 'package:kineo_studio/core/server.dart';
 import 'package:kineo_studio/main.dart';
 import 'package:kineo_studio/screens/look_sheet.dart';
 import 'package:kineo_studio/screens/sticker_sheet.dart';
@@ -51,7 +53,7 @@ void main() {
           final uri = (c.arguments as Map)['uri'] as String;
           if (uri.contains('broken')) throw PlatformException(code: 'MEDIA', message: 'cannot be read');
           final video = uri.endsWith('mp4');
-          if (uri.endsWith('m4a')) {
+          if (uri.endsWith('m4a') || uri.endsWith('wav')) {
             return {'type': 'audio', 'name': uri, 'durationUs': 9000000, 'width': 0, 'height': 0, 'hasAudio': true};
           }
           return {
@@ -66,6 +68,7 @@ void main() {
       if (c.method == 'colors') return <double>[.4, .4, .4, .2, .2];
       if (c.method == 'faces') return '[{"t":0,"b":[[0.5,0.4,0.1,0.1]]}]';
       if (c.method == 'peaks') return Uint8List(200);
+      if (c.method == 'speak') return <int>[0, 3, 100000, 4, 8, 500000];
       if (c.method == 'beats') return <double>[1, 1.5, 2, 2.5, 3];
       return true;
     });
@@ -79,7 +82,10 @@ void main() {
       m.setMockStreamHandler(EventChannel(e), MockStreamHandler.inline(onListen: (_, __) {}));
     }
   });
-  tearDown(() => dir.deleteSync(recursive: true));
+  tearDown(() {
+    StudioServer.stand = null;
+    dir.deleteSync(recursive: true);
+  });
 
   Future<void> settle(WidgetTester t) async {
     for (var i = 0; i < 30; i++) {
@@ -487,13 +493,7 @@ void main() {
     await settle(t);
     await choose(t);
     await settle(t);
-    await t.scrollUntilVisible(find.text('Ask the AI Agent'), 60,
-        scrollable: find.ancestor(of: find.text('Ask for a change'), matching: find.byType(Scrollable)).first);
-    expect(find.textContaining('Connect your server first'), findsWidgets);
-    await t.scrollUntilVisible(find.text('Polish the whole video'), -60,
-        scrollable: find.ancestor(of: find.text('Ask for a change'), matching: find.byType(Scrollable)).first);
-    await t.ensureVisible(find.text('Polish the whole video'));
-    await settle(t);
+    expect(find.text('Connect your server first'), findsOneWidget);
     await t.tap(find.text('Polish the whole video'));
     await settle(t);
     expect(saved().clips.first.transition, isNotNull);
@@ -896,7 +896,7 @@ void main() {
     await settle(t);
     await t.tap(find.text('Make a password'));
     await settle(t);
-    for (var i = 0; i < 4; i++) {
+    for (var i = 0; i < 5; i++) {
       await t.tap(find.textContaining('Next'));
       await settle(t);
     }
@@ -911,6 +911,237 @@ void main() {
     await settle(t);
     expect(find.textContaining('secret key of an AI company'), findsOneWidget);
     expect(File('${dir.path}/settings.json').existsSync() && File('${dir.path}/settings.json').readAsStringSync().contains('sk-'), isFalse);
+    await close(t);
+  });
+
+  /// A server that is set up, without any network.
+  void connected(Future<Map<String, dynamic>> Function(String path, Map<String, dynamic> body) answer) {
+    File('${dir.path}/settings.json').writeAsStringSync('{"white":false,"server":"https://x.example","password":"p"}');
+    StudioServer.pause = const Duration(milliseconds: 10);
+    StudioServer.stand = (method, path, json) async => path == 'status'
+        ? {
+            'models': [
+              for (final m in kModels)
+                {
+                  'id': m.id, 'kind': m.kind, 'tier': m.free ? 'free' : 'paid', 'name': m.name, 'company': m.company, 'unit': m.unit, 'usd': m.usd, 'note': m.note,
+                  'still': m.still, 'character': m.character, 'ready': m.id != 'openai', 'missing': m.id == 'openai' ? ['OPENAI_API_KEY'] : const <String>[],
+                }
+            ]
+          }
+        : answer(path, (jsonDecode(jsonEncode(json ?? const <String, dynamic>{})) as Map).cast<String, dynamic>());
+  }
+
+  testWidgets('agent: plan, cancel, apply, one undo, and honest failures', (t) async {
+    final heardByAi = <Map<String, dynamic>>[];
+    final answers = <Map<String, dynamic>>[
+      {
+        'message': 'I will reorder the clips and add a title.',
+        'commands': [
+          {'command': 'moveClip', 'params': {'clipId': 'c2', 'index': 0.0, 'trackIndex': null}},
+          {'command': 'setSpeed', 'params': {'clipId': 'c1', 'speed': 2}},
+          {'command': 'duplicateClip', 'params': {'clipId': 'c2'}},
+          {'command': 'setClipProperties', 'params': {'clipId': r'$2.clipId', 'rotation': 10}},
+          {'command': 'appAddText', 'params': {'text': 'Hello', 'atSec': 1, 'seconds': 2, 'look': 'headline'}},
+          {'command': 'appAddMusic', 'params': {'song': 'big_energy'}},
+          {'command': 'appSetExport', 'params': {'resolution': '720p', 'fps': 60}},
+        ]
+      },
+      {'message': 'Which clip do you mean?', 'commands': <Map<String, dynamic>>[]},
+      // Two plans that cannot work: the second one is the corrected first one.
+      {'message': 'Sure.', 'commands': [{'command': 'splitClip', 'params': {'timeSec': 900}}]},
+      {'message': 'Sure.', 'commands': [{'command': 'deleteClip', 'params': {'clipId': 'nope'}}]},
+      // Passes the check, but fails on the phone: everything is put back.
+      {'message': 'I will do it.', 'commands': [{'command': 'setSpeed', 'params': {'clipId': 'c1', 'speed': 4}}, {'command': 'appMatchColours', 'params': <String, dynamic>{}}, {'command': 'appCutSilence', 'params': <String, dynamic>{}}]},
+    ];
+    connected((path, body) async {
+      expect(path, 'agent');
+      heardByAi.add(body);
+      return answers.removeAt(0);
+    });
+    await start(t);
+    await t.tap(find.bySemanticsLabel('AI Agent'));
+    await settle(t);
+    Future<void> say(String s) async {
+      await t.enterText(find.byType(TextField), s);
+      await t.tap(find.bySemanticsLabel('Send'));
+      await settle(t);
+    }
+
+    final before = saved();
+    await say('Put the last clip first, faster, with music');
+    expect(find.text('Plan, 7 steps'), findsOneWidget);
+    expect(find.text('1. Move clip 2 to place 1'), findsOneWidget);
+    expect(find.text('6. Add the song "Big energy"'), findsOneWidget);
+    expect(jsonEncode(saved().json['tracks']), jsonEncode(before.json['tracks'])); // nothing yet
+    await t.ensureVisible(find.text('Apply'));
+    await settle(t);
+    await t.tap(find.text('Apply'));
+    await settle(t);
+    await settle(t);
+    expect(find.textContaining('Undo takes all of it back'), findsOneWidget);
+    var p = saved();
+    expect([for (final c in p.clips) c.id].take(2), ['c2', isNot('c1')]);
+    expect(p.clips.last.speed, 2);
+    expect(p.clips[1].prop('rotation'), 10); // "$2.clipId" was filled in
+    expect(p.all.where((c) => c.isText).single.text, 'Hello');
+    expect(p.all.where((c) => c.isAudio).single.source, contains('music_big_energy'));
+    await t.tap(find.byTooltip('Undo')); // one step for the whole plan
+    await settle(t);
+    expect(jsonEncode(saved().json['tracks']), jsonEncode(before.json['tracks']));
+
+    await say('Make it nicer');
+    expect(find.text('Which clip do you mean?'), findsOneWidget);
+    expect([for (final m in heardByAi.last['messages'] as List) (m as Map)['role']], ['user', 'assistant', 'user']);
+    expect(((heardByAi.last['messages'] as List)[1] as Map)['text'], contains('The user applied it'));
+
+    await say('Split it at fifteen minutes');
+    expect(((heardByAi.last['messages'] as List).last as Map)['text'], contains('Automatic check'));
+    expect(find.textContaining('nothing was changed. The problem was'), findsOneWidget);
+    expect(find.text('Apply'), findsNothing);
+
+    await say('Do three things');
+    await t.ensureVisible(find.text('Apply'));
+    await settle(t);
+    await t.tap(find.text('Apply'));
+    await settle(t);
+    await settle(t);
+    expect(find.textContaining('That did not work, so nothing was changed'), findsOneWidget);
+    expect(jsonEncode(saved().json['tracks']), jsonEncode(before.json['tracks']));
+    await t.tap(find.bySemanticsLabel('Done'));
+    await settle(t);
+    await t.tap(find.text('Export'));
+    await settle(t);
+    await t.tap(find.textContaining('about'));
+    await settle(t);
+    expect((exports.last['width'], exports.last['fps']), (720, 60)); // chosen by the agent
+    await t.tap(find.text('Cancel export'));
+    await settle(t);
+    await close(t);
+  });
+
+  testWidgets('video from an idea: scenes, cost first, one failed clip, editable timeline', (t) async {
+    var starts = 0, storyboards = 0;
+    connected((path, body) async {
+      if (path == 'storyboard') {
+        storyboards++;
+        expect((body['seconds'], body['ratio']), (15, '9:16'));
+        return {
+          'title': 'Leo dances', 'character': 'a boy of eight in a red shirt', 'style': 'warm light', 'music': 'big_energy', 'language': 'en',
+          'scenes': [
+            {'seconds': 8, 'title': 'Morning', 'picture': 'The main character wakes up', 'voice': 'Leo wakes'},
+            {'seconds': 7, 'title': 'Stage', 'picture': 'An empty stage', 'voice': 'Big night'},
+          ]
+        };
+      }
+      if (path == 'image') return {'url': 'https://x/boy.jpg'};
+      if (path == 'video') {
+        starts++;
+        expect(body['character'], (body['prompt'] as String).contains('main character') ? 'https://x/boy.jpg' : isNull);
+        if (starts == 2) throw const ServerException('The AI service did not answer: it refused this description.');
+        return {'id': 't1234567$starts'};
+      }
+      return {'ready': true, 'url': 'https://x/$path.mp4'};
+    });
+    await launch(t);
+    await t.tap(find.text('AI video'));
+    await settle(t);
+    await t.enterText(find.byType(TextField).first, 'a boy who loves to dance');
+    await t.tap(find.text('15 s'));
+    await settle(t);
+    await t.ensureVisible(find.text('Write the scene list'));
+    await t.tap(find.text('Write the scene list'));
+    await settle(t);
+    expect((storyboards, starts), (1, 0));
+    final list = find.ancestor(of: find.text('Leo dances'), matching: find.byType(Scrollable)).first;
+    await t.scrollUntilVisible(find.text('Paid'), 80, scrollable: list);
+    await settle(t);
+    await t.tap(find.text('Paid'));
+    await settle(t);
+    await t.scrollUntilVisible(find.textContaining('same character'), 60, scrollable: list);
+    await settle(t);
+    await t.tap(find.textContaining('same character'));
+    await settle(t);
+    await t.scrollUntilVisible(find.textContaining('Yes, make it for'), 80, scrollable: list);
+    // 8 s with the character, 7 s without, and one picture.
+    expect(find.text(r'Yes, make it for $0.92'), findsOneWidget);
+    expect(find.textContaining('Clips: 2'), findsOneWidget);
+    expect(starts, 0); // still nothing made
+    await settle(t);
+    await t.tap(find.textContaining('Yes, make it for'));
+    await settle(t);
+    await t.scrollUntilVisible(find.text('Try again'), -80, scrollable: list);
+    expect(find.textContaining('refused this description'), findsOneWidget);
+    await settle(t);
+    await t.tap(find.text('Try again'));
+    await settle(t);
+    expect(starts, 3); // the good clip was not made twice
+    await t.scrollUntilVisible(find.text('Put it on the timeline'), 80, scrollable: list);
+    await settle(t);
+    await t.tap(find.text('Put it on the timeline'));
+    await settle(t);
+    await settle(t);
+    final p = saved();
+    expect(p.clips, hasLength(2));
+    expect(p.clips.first.transition, 'dissolve');
+    expect(p.clips.first.prop('volume'), .3);
+    expect(p.all.where((c) => c.isText && c.style['caption'] == true).map((c) => c.text), ['Leo wake', 'Big nigh']);
+    expect(p.all.where((c) => c.isAudio && c.source.contains('voice_')), hasLength(2));
+    expect(p.all.where((c) => c.isAudio && c.source.contains('music_big_energy')), hasLength(1));
+    await close(t);
+  });
+
+  testWidgets('templates: choose, fill, edit the texts, change to another one', (t) async {
+    gallery = ['content://a.mp4', 'content://b.jpg'];
+    await launch(t);
+    await t.tap(find.text('Templates'));
+    await settle(t);
+    expect(find.bySemanticsLabel('Birthday'), findsOneWidget);
+    expect(find.bySemanticsLabel('Wedding, Premium'), findsOneWidget);
+    await t.tap(find.bySemanticsLabel('Birthday'));
+    await settle(t);
+    await t.tap(find.text('Choose photos and videos'));
+    await settle(t);
+    await choose(t);
+    await settle(t);
+    var p = saved();
+    expect(p.name, 'Birthday');
+    expect(p.clips.length, greaterThanOrEqualTo(5));
+    expect({for (final c in p.clips) c.source}, {'content://a.mp4', 'content://b.jpg'});
+    expect(find.text('Edit texts'), findsOneWidget);
+    await t.enterText(find.widgetWithText(TextField, 'Name'), 'Sofia');
+    await settle(t);
+    expect(saved().all.any((c) => c.text == 'Sofia'), isTrue);
+    await t.tap(find.bySemanticsLabel('Done'));
+    await settle(t);
+    final birthday = saved();
+    await tool(t, 'Templates');
+    await t.scrollUntilVisible(find.bySemanticsLabel('News Style'), 200, scrollable: find.byType(Scrollable).last);
+    await settle(t);
+    await t.tap(find.bySemanticsLabel('News Style'));
+    await settle(t);
+    await t.tap(find.text('Use it for this video'));
+    await settle(t);
+    await settle(t);
+    p = saved();
+    expect((p.name, p.ratio), ('News Style', '16:9'));
+    expect(p.all.any((c) => c.text == 'Sofia'), isFalse);
+    expect(p.all.where((c) => c.isAudio), hasLength(1));
+    await t.tap(find.bySemanticsLabel('Done'));
+    await settle(t);
+    await t.tap(find.byTooltip('Undo')); // one step
+    await settle(t);
+    expect(jsonEncode(saved().json['tracks']), jsonEncode(birthday.json['tracks']));
+    await close(t);
+  });
+
+  testWidgets('the list of all tools is complete and nothing is locked', (t) async {
+    expect(kFeatures, hasLength(100));
+    expect([for (final f in kFeatures) f.id], [for (var i = 1; i <= 100; i++) i]);
+    expect(kFeatures.any((f) => f.isLocked), isFalse);
+    await launch(t);
+    await t.tap(find.text('All 100 tools'));
+    await settle(t);
+    expect(find.text('Ready'), findsWidgets);
     await close(t);
   });
 }

@@ -66,6 +66,7 @@ class MediaLibrary(var activity: Activity, messenger: BinaryMessenger) {
                 "translate" -> translate(call, result)
                 "publish" -> background(result) { publish(File(call.argument<String>("path")!!), call.argument<String>("mime")!!) }
                 "share" -> { share(call); result.success(null) }
+                "filmstrip" -> background(result) { filmstrip(call) }
                 "still" -> background(result) { still(call) }
                 "openDocument" -> open(call, result)
                 "saveDocument" -> save(call, result)
@@ -382,6 +383,25 @@ class MediaLibrary(var activity: Activity, messenger: BinaryMessenger) {
     }
 
     /** One finished picture of the project, for covers. */
+    /** Several moments of a project side by side in one small file: the moving preview of a template. */
+    private fun filmstrip(call: MethodCall): Boolean {
+        val w = call.argument<Int>("width")!!; val h = call.argument<Int>("height")!!; val times = call.argument<List<Number>>("timesUs")!!.map { it.toLong() }
+        val egl = Egl(); val t = NativeTimeline(call.argument<String>("json")!!); val c = Compositor(activity); val canvas = Tex(w, h)
+        val all = Bitmap.createBitmap(w * times.size, h, Bitmap.Config.ARGB_8888); val sheet = android.graphics.Canvas(all)
+        try {
+            val px = java.nio.ByteBuffer.allocateDirect(w * h * 4); val one = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+            for ((i, us) in times.withIndex()) {
+                c.draw(t, us, w, h, canvas); canvas.target(clear = false)
+                px.position(0)
+                android.opengl.GLES30.glReadPixels(0, 0, w, h, android.opengl.GLES30.GL_RGBA, android.opengl.GLES30.GL_UNSIGNED_BYTE, px)
+                px.position(0); one.copyPixelsFromBuffer(px)
+                sheet.drawBitmap(one, Matrix().apply { postScale(1f, -1f); postTranslate(i * w.toFloat(), h.toFloat()) }, null)
+            }
+            write(all, call.argument<String>("path")!!)
+        } finally { canvas.release(); c.release(); t.release(); egl.release() }
+        return true
+    }
+
     private fun still(call: MethodCall): Boolean {
         val w = call.argument<Int>("width")!!; val h = call.argument<Int>("height")!!
         val egl = Egl(); val t = NativeTimeline(call.argument<String>("json")!!); val c = Compositor(activity); val canvas = Tex(w, h)

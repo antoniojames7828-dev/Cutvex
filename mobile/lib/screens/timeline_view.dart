@@ -563,7 +563,7 @@ class _TimelineViewState extends State<TimelineView> with SingleTickerProviderSt
             : Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 8),
                 child: Text(
-                    c.isText ? c.text.replaceAll('\n', ' ') : c.isDoodle ? 'Drawing' : c.isAdjust ? 'Adjustment' : c.source.replaceFirst('emoji:', ''),
+                    c.isText ? c.text.replaceAll('\n', ' ') : c.isDoodle ? 'Drawing' : c.source.startsWith('shape:') ? 'Shape' : c.isAdjust ? 'Adjustment' : c.source.replaceFirst('emoji:', ''),
                     maxLines: 1,
                     overflow: TextOverflow.clip,
                     softWrap: false,

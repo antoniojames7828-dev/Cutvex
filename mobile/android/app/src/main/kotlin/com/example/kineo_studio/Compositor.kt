@@ -174,6 +174,11 @@ class Compositor(private val context: Context, private val exporting: Boolean = 
         } else if (source.startsWith("emoji:")) {
             key = source
             make = { Drawn.emoji(source.removePrefix("emoji:")) }
+        } else if (source.startsWith("shape:")) {
+            // As sharp as the canvas, whatever its size there.
+            val sw = (l.getDouble("w") * canvas.width).toInt().coerceIn(2, 2160); val sh = (l.getDouble("h") * canvas.height).toInt().coerceIn(2, 3840)
+            key = "$source|$style|${sw}x$sh"
+            make = { Drawn.shape(source.removePrefix("shape:"), style, sw, sh) }
         } else if (source.startsWith("doodle:")) {
             val sec = style.optDouble("drawSec", 0.0)
             val k = if (sec <= 0) 1.0 else (l.getLong("localUs") / 1e6 / sec).coerceIn(0.0, 1.0)
@@ -184,7 +189,7 @@ class Compositor(private val context: Context, private val exporting: Boolean = 
         drawn[key]?.let { return it }
         val t = Tex.of(make())
         drawn[key] = t
-        while (drawn.size > 24) { val old = drawn.keys.first(); drawn.remove(old)!!.release() }
+        while (drawn.size > 32) { val old = drawn.keys.first(); drawn.remove(old)!!.release() }
         return t
     }
 
