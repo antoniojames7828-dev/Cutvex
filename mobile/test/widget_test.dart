@@ -742,7 +742,7 @@ void main() {
     await t.tap(find.text('Apply to all'));
     await settle(t);
     expect([for (final c in saved().clips) fx(c)], ['vhs', 'vhs', 'vhs']);
-    await t.timedDragFrom(t.getCenter(find.byType(Slider)), const Offset(-40, 0), const Duration(milliseconds: 500));
+    await t.timedDragFrom(t.getCenter(find.byType(Slider)), const Offset(-15, 0), const Duration(milliseconds: 500));
     await settle(t);
     expect((saved().clips.first.look['effect'] as Map)['mix'] as num, inInclusiveRange(.1, .6));
     await t.tap(find.bySemanticsLabel('Done'));

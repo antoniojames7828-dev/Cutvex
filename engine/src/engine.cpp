@@ -516,6 +516,8 @@ const std::vector<Command>& commands() {
     {"setClipProperties", "Set position, look, sound or text. Position is a fraction of the canvas from its centre. A fixed value removes that property's keyframes.", Kind::Edit,
      {id, {"x", "number", "Horizontal offset"}, {"y", "number", "Vertical offset"}, {"scale", "number", "1 fits the canvas"},
       {"rotation", "number", "Degrees"}, {"opacity", "number", "0 to 1"}, {"volume", "number", "0 to 4, 1 is unchanged"},
+      {"maskX", "number", "Mask centre, a fraction of the clip's width from its middle"}, {"maskY", "number", "The same downwards"},
+      {"maskSize", "number", "Mask size, 1 is unchanged"}, {"maskRotation", "number", "Degrees"},
       {"muted", "boolean", "Silence the clip"}, {"blendMode", "string", "How it mixes with layers below", false, 0, 0, kBlends},
       {"filter", "string", "Filter id, empty for none"}, {"filterIntensity", "number", "0 to 1", false, 0, 1},
       {"fadeInSec", "number", "Fade in", false, 0, 60}, {"fadeOutSec", "number", "Fade out", false, 0, 60},

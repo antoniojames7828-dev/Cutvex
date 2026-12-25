@@ -80,8 +80,14 @@ class StyleBrowser extends StatefulWidget {
 }
 
 class _StyleBrowserState extends State<StyleBrowser> with SingleTickerProviderStateMixin {
-  late final _clock = AnimationController(vsync: this, duration: const Duration(milliseconds: 1900))..repeat();
+  late final AnimationController _clock;
   final _search = TextEditingController();
+
+  @override
+  void initState() {
+    super.initState();
+    _clock = AnimationController(vsync: this, duration: const Duration(milliseconds: 1900))..repeat();
+  }
 
   @override
   void dispose() {
@@ -264,13 +270,16 @@ class StyleHeader extends StatelessWidget {
           ),
         ),
         Expanded(
-          child: Slider(
-            value: value.clamp(min, max),
-            min: min,
-            max: max,
-            semanticFormatterCallback: (_) => '$name $text',
-            onChanged: onSet == null ? null : onMove,
-            onChangeEnd: onSet,
+          child: SliderTheme(
+            data: const SliderThemeData(overlayShape: RoundSliderOverlayShape(overlayRadius: 13)), // more way for the finger
+            child: Slider(
+              value: value.clamp(min, max),
+              min: min,
+              max: max,
+              semanticFormatterCallback: (_) => '$name $text',
+              onChanged: onSet == null ? null : onMove,
+              onChangeEnd: onSet,
+            ),
           ),
         ),
         SizedBox(width: 38, child: Text(text, textAlign: TextAlign.end, style: TextStyle(fontSize: 12.5, color: onSet == null ? Look.black.dim : Colors.white))),

@@ -190,7 +190,8 @@ class _CaptionPanelState extends State<CaptionPanel> with SingleTickerProviderSt
   Widget _form(bool again) => SheetFrame(
         title: 'Automatic captions',
         onDone: () => again ? setState(() => _again = false) : PanelHost.close(context),
-        child: ListView(padding: const EdgeInsets.fromLTRB(16, 0, 16, 16), children: [
+        child: Column(children: [
+          Expanded(child: ListView(padding: const EdgeInsets.fromLTRB(16, 0, 16, 16), children: [
           if (_note != null) Padding(padding: const EdgeInsets.only(bottom: 8), child: Text(_note!, style: const TextStyle(color: Color(0xFFFFB4A9)))),
           Row(children: [
             const SizedBox(width: 92, child: Text('Language')),
@@ -210,17 +211,24 @@ class _CaptionPanelState extends State<CaptionPanel> with SingleTickerProviderSt
           const Label('Words in one line'),
           Choices(
               options: const {'14': 'Few', '24': 'Normal', '38': 'Many'}, value: '$_letters', onChanged: (v) => setState(() => _letters = int.parse(v))),
-          const SizedBox(height: 10),
-          FilledButton.icon(
-              onPressed: _make,
-              icon: const Icon(Icons.closed_caption_rounded),
-              label: Text(again ? 'Make the captions again' : 'Create captions')),
-          const SizedBox(height: 6),
+          const SizedBox(height: 8),
           Text(
               again
                   ? 'This replaces the captions you have, with your corrections. Undo brings them back.'
                   : 'Works on your phone, without internet, account or cost. A long video takes a while.',
               style: TextStyle(color: Look.black.dim, fontSize: 12.5)),
+          ])),
+          // Always in reach, whatever the height.
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 4, 16, 10),
+            child: SizedBox(
+              width: double.infinity,
+              child: FilledButton.icon(
+                  onPressed: _make,
+                  icon: const Icon(Icons.closed_caption_rounded),
+                  label: Text(again ? 'Make the captions again' : 'Create captions')),
+            ),
+          ),
         ]),
       );
 

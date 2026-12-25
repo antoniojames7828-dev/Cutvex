@@ -273,6 +273,9 @@ static void panels() {
   const auto k = e.snapshot().tracks[0].clips[0].keyframes; CHECK(k.at("x")[0].ease == "hold" && k.at("x")[1].ease == "linear");
   ok(e, "removeKeyframe", {{"clipId", a}, {"clipTimeSec", 2}, {"mask", true}});
   auto s = e.snapshot().tracks[0].clips[0]; CHECK(s.keyframes.at("maskX").size() == 1 && s.keyframes.at("x").size() == 2);
+  ok(e, "setClipProperties", {{"clipId", a}, {"maskX", .2}, {"maskSize", 1.5}});
+  CHECK(std::abs(ok(e, "getFrame", {{"timeSec", 1}})["layers"][0].value("maskPose", json::array({.2}))[0].get<double>() - .2) < 1e-9);
+  CHECK(std::abs(e.snapshot().tracks[0].clips[0].props.at("maskX") - .2) < 1e-9);
   CHECK(call(e, "setEase", {{"clipId", a}, {"clipTimeSec", 1}, {"ease", "hold"}})["ok"] == false);
 }
 static void timing(const fs::path& dir) {
