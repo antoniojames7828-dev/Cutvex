@@ -107,7 +107,7 @@ adb("logcat", "-c"); tap("^Play$"); time.sleep(5); view("cut-playing"); tap("^Pa
 tap("^Mute all$"); time.sleep(1); shot("muted")
 if not [t for t, _ in nodes() if t == "Unmute all"]: failures.append("mute all does not show")
 tap("^Unmute all$"); time.sleep(1); ruler()
-final = {}
+final = {}; box = region()   # the screen changes when the export opens
 for s in (1, 4, 8, 13, 16, 20): go(s); time.sleep(2); final[s] = view(f"final-{s}")
 adb("logcat", "-c")
 tap("^Export$"); wait("Frame rate"); time.sleep(1); shot("export"); began = time.time(); tap("about .*B")
@@ -118,9 +118,6 @@ adb("pull", adb("shell", "find /sdcard/ -name 'Cutvex_*.mp4'").split()[-1], f"{O
 ffmpeg("-i", f"{OUT}/export.mp4", "-vf", "fps=1.2,scale=-2:300,tile=14x2", "-frames:v", "1", f"{OUT}/export-frames.png")
 info = json.loads(sh("ffprobe", "-v", "error", "-show_streams", "-show_format", "-of", "json", f"{OUT}/export.mp4"))
 print("stream:", [(s["codec_name"], s.get("profile"), s.get("width"), s.get("height"), s["duration"], s.get("bit_rate")) for s in info["streams"]])
-v = info["streams"][0] if info["streams"][0]["codec_type"] == "video" else info["streams"][1]
-W, H = int(v["width"]), int(v["height"])
-box = region(); k = min(box[2] / W, box[3] / H) if False else None
 crashed = crashes(); print("crashes:", crashed)
 print("\n".join(l[-170:] for l in adb("logcat", "-d", "-s", "Cutvex", check=False).splitlines()[-30:]))
 # The preview fills its area in one direction; find the same picture in the film.
