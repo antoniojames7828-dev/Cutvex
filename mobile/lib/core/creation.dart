@@ -4,11 +4,9 @@ import 'dart:io';
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
-import 'package:flutter/services.dart';
 
 import 'editor_controller.dart';
 import 'media.dart';
-import 'project.dart';
 import 'server.dart';
 import 'smart.dart';
 

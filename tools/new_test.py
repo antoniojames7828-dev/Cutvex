@@ -1,0 +1,105 @@
+"""What was added on 25 December: templates, copy and paste, the AI Agent, a video from an idea, first pictures at once.
+The AI companies are replaced by tools/fake_ai.py; app and server are the real ones. Footage: github.com/intel-iot-devkit/sample-videos (CC BY 4.0)."""
+import base64, socket, urllib.request
+from phone import *
+here = os.path.dirname(os.path.abspath(__file__)); root = os.path.dirname(here); os.makedirs("files", exist_ok=True)
+FOOTAGE = "https://raw.githubusercontent.com/intel-iot-devkit/sample-videos/master/"
+for n in ("face-demographics-walking", "head-pose-face-detection-female", "car-detection"): urllib.request.urlretrieve(FOOTAGE + n + ".mp4", f"files/{n}.mp4")
+for name, src, at in (("walk.mp4", "face-demographics-walking", 4), ("face.mp4", "head-pose-face-detection-female", 20), ("cars.mp4", "car-detection", 3)):
+    ffmpeg("-ss", str(at), "-t", "6", "-i", f"files/{src}.mp4", "-f", "lavfi", "-t", "6", "-i", "sine=330", "-vf", "fps=30,scale=1280:720", "-pix_fmt", "yuv420p", "-c:v", "libx264", "-c:a", "aac", "-shortest", name)
+for i, src in enumerate(("walk.mp4", "cars.mp4", "face.mp4")): ffmpeg("-i", src, "-t", "5.2", "-vf", "crop=405:720,scale=768:1366,setsar=1", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", f"files/gen{i}.mp4")
+sh("cp", f"{here}/person.jpg", "person.jpg"); sh("cp", f"{here}/person.jpg", "files/boy.jpg")
+# The real server with stand-ins behind it
+env = {**os.environ, "APP_TOKEN": "testpassword1", "GEMINI_API_KEY": "x", "FAL_KEY": "x", "CLOUDFLARE_ACCOUNT_ID": "a", "CLOUDFLARE_API_TOKEN": "x",
+       "GEMINI_URL": "http://127.0.0.1:9001/openai", "FAL_URL": "http://127.0.0.1:9001/fal", "FAL_QUEUE_URL": "http://127.0.0.1:9001/queue", "CLOUDFLARE_URL": "http://127.0.0.1:9001"}
+ai = subprocess.Popen([sys.executable, f"{here}/fake_ai.py", "files"], stdout=open("ai.log", "w"))
+server = subprocess.Popen([sys.executable, "-m", "uvicorn", "main:app", "--host", "0.0.0.0", "--port", "8000"], cwd=f"{root}/backend", env=env, stdout=open("server.log", "w"), stderr=subprocess.STDOUT)
+for _ in range(60):
+    try: socket.create_connection(("127.0.0.1", 8000), 1).close(); break
+    except OSError: time.sleep(1)
+install("walk.mp4", "face.mp4", "cars.mp4", "person.jpg")
+adb("shell", f"am start -W -n {APP}/.MainActivity"); wait("New Video", 60); shot("home")
+tap("^All 100 tools$"); time.sleep(2); shot("all-tools"); tap("^Close list$"); time.sleep(1)
+
+# 1 --- templates: the previews, then one with real footage
+tap("^Templates"); wait("^Birthday$"); began = time.time()
+for k in range(5):
+    time.sleep(9); shot(f"templates-{k}")
+    adb("shell", f"input swipe {size[0]//2} {int(size[1]*.84)} {size[0]//2} {int(size[1]*.30)} 900"); time.sleep(1.5)
+print("gap seeing all previews took", round(time.time() - began), "s")
+adb("root", check=False); time.sleep(4)
+where_ = f"/data/data/{APP}/cache/templates2"
+got = adb("shell", f"ls {where_}", check=False).split(); print("gap previews made:", len(got), got)
+if len([g for g in got if g.endswith(".jpg")]) < 20: failures.append(f"only {len(got)} of 20 previews were made")
+for k in range(0, len(got), 5):   # 8 moments of each, to look at
+    for g in got[k:k + 5]: adb("pull", f"{where_}/{g}", f"strip-{g}", check=False)
+    part = [g for g in got[k:k + 5] if os.path.exists(f"strip-{g}")]
+    if len(part) < 2: continue
+    ffmpeg(*sum((["-i", f"strip-{g}"] for g in part), []), "-filter_complex", "".join(f"[{i}]scale=2400:-2,pad=2400:290:0:0[s{i}];" for i in range(len(part))) + "".join(f"[s{i}]" for i in range(len(part))) + f"vstack=inputs={len(part)}", "-q:v", "5", f"sheet{k}.jpg")
+    print(f"SHEET strips{k//5} " + base64.b64encode(open(f"sheet{k}.jpg", "rb").read()).decode()); print("gap strips", k // 5, part, flush=True)
+for _ in range(4): adb("shell", f"input swipe {size[0]//2} {int(size[1]*.3)} {size[0]//2} {int(size[1]*.88)} 300")
+time.sleep(2); tap("^Birthday$"); time.sleep(3); shot("template-page"); tap("^Choose photos and videos$"); choose("walk.mp4", "face.mp4", "person.jpg", "cars.mp4")
+wait("^Edit texts$", 120); time.sleep(3); view("template-filled"); time.sleep(3); view("template-playing")
+adb("shell", "input keyevent 111", check=False); tap("^Done$"); time.sleep(1); shot("template-timeline"); line_up("^(Clip|Layer) "); 
+if [t for t, _ in nodes() if t == "Pause"]: tap("^Pause$")
+print("gap template layers:", len([t for t, _ in nodes() if t.startswith("Layer")]))
+f = export("template"); ffmpeg("-i", f, "-vf", "fps=1.5,scale=-2:300,tile=12x2", "-frames:v", "1", f"{OUT}/91-template-film.png")
+tap("^Close project$"); wait("Recent projects"); time.sleep(3); shot("home-after-template")
+
+# 2 --- opening a project: the first picture is there at once, also on the export screen
+tap("^Open project"); time.sleep(.7); first = view("opened-at-once", (0, int(size[1] * .14), size[0], int(size[1] * .4)))
+line_up("^(Clip|Layer) "); time.sleep(6); tap("^Export$"); time.sleep(.6); view("export-at-once", (0, int(size[1] * .12), size[0], int(size[1] * .4))); wait("Frame rate"); tap("^Back to editor$"); time.sleep(1)
+tap("^Close project$"); wait("Recent projects"); time.sleep(1)
+
+# 3 --- copy, paste, duplicate, several at once
+tap("New Video"); choose("walk.mp4", "cars.mp4"); line_up("^Clip 2"); time.sleep(4); go(3)
+def clips(): return [t for t, _ in nodes() if re.match("Clip|Layer", t)]
+hit = [b for t, b in nodes() if t.startswith("Clip 1")][0]; cx, cy = (max(hit[0], size[0] * .2) + size[0] * .5) / 2, (hit[1] + hit[3]) // 2
+adb("shell", f"input swipe {int(cx)} {cy} {int(cx)} {cy} 900"); time.sleep(1.5); shot("held")
+wait("^Select more$"); tap("^Duplicate$"); time.sleep(3); a = where(); shot("duplicated"); tap("^Undo$"); time.sleep(2)
+tool("Speed"); tap("^2x$"); time.sleep(2); tap("^Done$"); time.sleep(1); tool("Filters"); pick("noir"); tap("^Done$"); time.sleep(1)
+tap("^Copy$"); time.sleep(1); none(); total = wait(r"^\d\d:\d\d / ")[0][0][-5:]; scroll(-size[0] * .4); at = where(); before = view("before-paste"); tap("^Paste$"); time.sleep(4); settle(12); after = view("pasted")
+longer = wait(r"^\d\d:\d\d / ")[0][0][-5:]; print("gap paste at", at, "s: length", total, "->", longer, clips())
+if longer <= total or far(before, after) < 3: failures.append("paste did not add the clip at the playhead")
+adb("shell", "input keyevent 111", check=False); tap("^Undo$"); time.sleep(2)
+if wait(r"^\d\d:\d\d / ")[0][0][-5:] != total: failures.append("one undo does not take the paste back")
+go(1); tool("Stickers"); tap("🔥|😀"); time.sleep(3); tool("Overlay"); choose("person.jpg"); time.sleep(6); tap("^Select more$"); time.sleep(1); tap("^Layer 1 clip 1"); time.sleep(1); shot("several"); wait("^2 chosen$")
+tap("^Copy$"); time.sleep(1); tap("^Back to all tools$"); time.sleep(1); scroll(-size[0] * .4); tap("^Paste$"); time.sleep(4); shot("several-pasted")
+n = len([t for t in clips() if t.startswith("Layer")]); print("gap layers after pasting two:", n)
+if n < 4: failures.append("two layers were not pasted together")
+tap("^Back to all tools$"); time.sleep(1); shot("many-rows")
+
+# 4 --- the server and the agent
+tap("^AI Agent$"); wait("^Connect your server first$"); shot("agent-no-server"); tap("^Show me how$"); time.sleep(2); shot("guide-cost"); tap("^Start$"); time.sleep(1)
+for _ in range(5): tap("^Next"); time.sleep(1)
+shot("guide-connect")
+def fill(k, text):
+    b = [q for t, q in nodes() if t.startswith("FIELD")][k]; press(b); time.sleep(1.5); adb("shell", f"input text '{text}'"); time.sleep(1.5); adb("shell", "input keyevent 111", check=False); time.sleep(1.5)
+fill(0, "http://10.0.2.2:8000"); fill(1, "testpassword1"); press(reach("^Connect$")); time.sleep(4); shot("models")
+wait("^Free$", 30); tap("^Agent\\n"); time.sleep(1.5); shot("agent-ready")
+def ask(text):
+    b = [q for t, q in nodes() if t.startswith("FIELD")][-1]; press(b); time.sleep(2); adb("shell", f"input text '{text.replace(' ', '%s')}'"); time.sleep(1.5); shot("agent-typing"); tap("^Send$")
+before = clips(); ask("Put the last clip first"); wait("^Apply$", 60); time.sleep(1); shot("agent-plan"); tap("^Apply$"); wait("^Applied", 90); time.sleep(1); shot("agent-applied")
+ask("Do something impossible"); wait("nothing was changed", 60); shot("agent-honest"); tap("^Done$"); time.sleep(3); view("agent-result"); now = clips(); print("gap agent: before", before, "after", now, [t for t, _ in nodes() if t.startswith("Seam")])
+tap("^Undo$"); time.sleep(3); back = clips(); print("gap agent undone:", back)
+if len(back) != len(before): failures.append("one undo does not take the plan of the agent back")
+tap("^Close project$"); wait("Recent projects"); time.sleep(1)
+
+# 5 --- a video from an idea
+tap("^AI video"); time.sleep(3); b = [q for t, q in nodes() if t.startswith("FIELD")][0]; press(b); time.sleep(1.5); adb("shell", "input text 'a%sboy%swho%sloves%sto%sdance'"); time.sleep(1); adb("shell", "input keyevent 111", check=False); time.sleep(1.5)
+press(reach("^15 s$")); time.sleep(1); press(reach("^Write the scene list$")); wait("^Leo dances$", 60); time.sleep(1); shot("scenes")
+press(reach("^Paid$", 14)); time.sleep(1.5); press(reach("same character")); time.sleep(1); b = reach("^Yes, make it for"); shot("cost")
+print("gap cost shown:", [t for t, _ in nodes() if "Estimated" in t or t.startswith("Yes")]); press(b); time.sleep(6); shot("making")
+press(reach("^Try again$", 14)); time.sleep(3); shot("retrying"); wait(r"^3 of 3", 90); print("gap jobs:", open("ai.log").read().split("\n"))
+press(reach("^Put it on the timeline$", 14)); time.sleep(4); done = wait("It is on your timeline|voice|speech|did not", 180); shot("placed"); print("gap placed:", done[0][0])
+if "It is on" not in done[0][0]:
+    press(reach("^Voice over", 8, down=False)); time.sleep(1); press(reach("^Put it on the timeline")); wait("It is on your timeline", 120); print("gap this emulator has no voice; tried without")
+tap("^Done$"); time.sleep(3); line_up("^(Clip|Layer) "); print("gap idea on the timeline:", clips(), [t for t, _ in nodes() if t.startswith("Seam")])
+go(1); view("idea-1"); go(6); view("idea-6"); go(11); view("idea-11")
+f = export("idea"); ffmpeg("-i", f, "-vf", "fps=1,scale=-2:300,tile=14x1", "-frames:v", "1", f"{OUT}/92-idea-film.png")
+info = json.loads(sh("ffprobe", "-v", "error", "-show_streams", "-of", "json", f)); print("stream idea:", [(s["codec_name"], s.get("width"), s.get("height"), s["duration"]) for s in info["streams"]])
+log = open("server.log").read(); assert "testpassword1" not in log, "the server writes its password into its log"
+server.kill(); ai.kill()
+crashed = crashes(); print("crashes:", crashed); print("\n".join(l[-170:] for l in adb("logcat", "-d", "-s", "Cutvex", check=False).splitlines()[-25:]))
+assert not crashed and not failures, failures
+print("PHONE TEST PASSED")

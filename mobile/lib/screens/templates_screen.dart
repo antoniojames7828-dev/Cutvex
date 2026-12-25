@@ -62,7 +62,8 @@ class TemplatePreviews {
       } finally {
         engine.close();
       }
-      final (w, h) = size(t), long = project['durationUs'] as int;
+      final (w, h) = size(t);
+      final long = project['durationUs'] as int;
       await Media.filmstrip(jsonEncode(project), [for (var i = 0; i < frames; i++) ((i + .5) * long / frames).round()], w, h, file.path);
       return file.existsSync() ? file : null;
     } on EngineException {

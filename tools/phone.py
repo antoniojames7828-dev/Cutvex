@@ -201,3 +201,65 @@ def crashes():
     log = adb("logcat", "-d", "-s", "Cutvex", check=False).splitlines()
     print("gap refused shaders:", [l for l in log if "does not work" in l or "ERROR" in l][:12])
     return [l for l in adb("logcat", "-d", check=False).splitlines() if "FATAL EXCEPTION" in l or ("flutter" in l and "Exception" in l)]
+
+
+# ---- moving along the timeline by time ----
+line_y = 0
+def line_up(name="^Clip 1"):
+    """Remembers how high the main track lies on the screen."""
+    global line_y
+    b = wait(name, 90)[0][1]; line_y = b[1] + 25
+    return b
+
+
+def where(): t = wait(r"^\d\d:\d\d / ")[0][0]; return int(t[:2]) * 60 + int(t[3:5])
+
+
+def scroll(px, ms=900):
+    a = size[0] * (.80 if px < 0 else .26)
+    adb("shell", f"input swipe {int(a)} {line_y} {int(a + px)} {line_y} {ms}"); time.sleep(2); settle(12)
+
+
+def go(s):
+    """Near a second of the video."""
+    none()
+    for _ in range(24):
+        d = s - where()
+        if d == 0: return
+        scroll(-max(-.5, min(.5, d * .13)) * size[0])
+    print("gap could not reach", s, "now at", where())
+
+
+def region():
+    """The part of the screen between the top and the buttons, where the video is."""
+    b = [q[1] for t, q in nodes() if t in ("Play", "Pause", "Done")]
+    return 0, int(size[1] * .115), size[0], min(b) - 12 - int(size[1] * .115)
+
+
+def view(name, box=None):
+    shot(name); x, t, w, h = box or region()
+    raw = sh("ffmpeg", "-v", "error", "-i", f"{OUT}/{shots_now():02d}-{name}.png", "-vf", f"crop={w}:{h}:{x}:{t},scale=36:36:flags=area,format=gray", "-f", "rawvideo", "-", binary=True)
+    if max(raw) < 50: failures.append(f"{name}: the video is black")
+    return raw
+
+
+def reach(pattern, tries=10, down=True):
+    """Scrolls an open drawer until something can be pressed."""
+    for _ in range(tries):
+        hit = [b for t, b in nodes() if re.search(pattern, t, re.S) and b[3] < size[1] * .97 and b[3] > b[1]]
+        if hit: return hit[0]
+        a, b = (.90, .70) if down else (.70, .90)
+        adb("shell", f"input swipe {size[0]//2} {int(size[1]*a)} {size[0]//2} {int(size[1]*b)} 500"); time.sleep(1.2)
+    shot("missing"); print("ON SCREEN:", [n[0] for n in nodes() if n[0]])
+    raise SystemExit(f"FAILED: never reached {pattern!r}")
+
+
+def export(name="export"):
+    """Exports the open project and brings the file here."""
+    tap("^Export$"); wait("Frame rate"); time.sleep(1); began = time.time(); tap("about .*B")
+    done = wait(r"Saved to your gallery|did not finish", 1500)
+    if "did not" in done[0][0]: diagnose(); raise SystemExit("FAILED: export")
+    newest = adb("shell", "ls -t $(find /sdcard/ -name 'Cutvex_*.mp4')").split()[0]
+    adb("pull", newest, f"{OUT}/{name}.mp4"); print("gap", name, "took", round(time.time() - began), "s")
+    tap("^Back to editor$"); time.sleep(2)
+    return f"{OUT}/{name}.mp4"

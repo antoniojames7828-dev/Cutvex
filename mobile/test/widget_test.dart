@@ -928,7 +928,7 @@ void main() {
                 }
             ]
           }
-        : answer(path, (jsonDecode(jsonEncode(json ?? const <String, dynamic>{})) as Map).cast<String, dynamic>());
+        : await answer(path, (jsonDecode(jsonEncode(json ?? const <String, dynamic>{})) as Map).cast<String, dynamic>());
   }
 
   testWidgets('agent: plan, cancel, apply, one undo, and honest failures', (t) async {
