@@ -300,6 +300,84 @@ json freezeFrame(Ctx& c) {
   return placed(p, id);
 }
 
+// Puts copies of clips at a time. Copies for the main track go in between: a clip under that time is cut there, and texts
+// and overlays that come later move along. Copies for other tracks look for free room, so nothing is ever covered on its track.
+json place(Project& p, std::vector<std::pair<size_t, Clip>> items, Us at) {
+  if (items.empty()) fail("BAD_PARAM", "nothing to paste");
+  at = p.snap(at);
+  std::stable_sort(items.begin(), items.end(), [](auto& a, auto& b) { return a.second.startUs < b.second.startUs; });
+  const Us base = items.front().second.startUs;
+  auto& m = p.tracks[0].clips;
+  json ids = json::array();
+  std::vector<Clip> main;                       // the copies, in order
+  std::vector<std::pair<Us, Us>> was;           // where their originals were
+  std::map<std::string, std::string> renamed;
+  for (auto& [t, k] : items) {
+    const auto old = k.id; k.id = newId(p); renamed[old] = k.id;
+    if (t == 0) { main.push_back(k); was.push_back({k.startUs, k.endUs()}); }
+  }
+  size_t first = 0;
+  if (!main.empty()) {
+    for (size_t i = 0; i < main.size(); ++i) {   // a transition stays when both of its clips were copied
+      auto& tr = main[i].transition; auto it = renamed.find(tr.nextId);
+      if (tr.type.empty() || it == renamed.end() || i + 1 == main.size() || main[i + 1].id != it->second) tr = {};
+      else tr.nextId = it->second;
+    }
+    const Us before = p.tracks[0].clips.empty() ? 0 : m.back().endUs();
+    first = m.size();
+    for (size_t i = m.size(); i-- > 0;) {
+      const Us local = at - m[i].startUs, dur = m[i].durationUs();
+      if (local < 0 || local >= dur) continue;
+      if (local < kMinClipUs) first = i;
+      else if (dur - local < kMinClipUs) first = i + 1;
+      else {
+        Clip left = m[i].slice(0, local), right = m[i].slice(local, dur);
+        right.id = newId(p); m[i] = left; insertAt(m, i + 1, right); first = i + 1;
+      }
+      break;
+    }
+    for (size_t i = 0; i < main.size(); ++i) insertAt(m, first + i, main[i]);
+    p.relayout();
+    const Us grew = m.back().endUs() - before;
+    for (auto& t : p.tracks) if (t.kind == "overlay" || t.kind == "text")
+      for (auto& x : t.clips) if (x.startUs >= at) x.startUs += grew;
+  }
+  for (auto& [t, k] : items) {
+    ids.push_back(k.id);
+    if (t == 0) continue;
+    // A layer keeps its distance to the copied clip it lay on, or else to the first copy.
+    Us start = at + k.startUs - base;
+    for (size_t i = 0; i < was.size(); ++i)
+      if (k.startUs >= was[i].first && k.startUs < was[i].second) { start = m[first + i].startUs + k.startUs - was[i].first; break; }
+    k.startUs = p.snap(start); k.transition = {};
+    const auto kind = kindFor(k.type);
+    size_t to = t < p.tracks.size() && p.tracks[t].kind == kind && isFree(p.tracks[t], k.startUs, k.endUs()) ? t : 1;
+    while (to < p.tracks.size() && !(p.tracks[to].kind == kind && isFree(p.tracks[to], k.startUs, k.endUs()))) ++to;
+    if (to == p.tracks.size()) p.tracks.push_back({kind, false, false, {}});
+    p.tracks[to].clips.push_back(k);
+  }
+  p.relayout();
+  const auto r = find(p, ids[0].get<std::string>());
+  return {{"clipIds", ids}, {"clipId", ids[0]}, {"startUs", r.clip.startUs}};
+}
+
+json pasteClips(Ctx& c) {
+  std::vector<std::pair<size_t, Clip>> items;
+  try { for (auto& x : c.a["clips"]) items.push_back({x.at("trackIndex").get<size_t>(), clipFromJson(x)}); }
+  catch (const json::exception& e) { fail("BAD_PARAM", std::string("a clip cannot be read: ") + e.what()); }
+  for (auto& [t, k] : items) if (t == 0 && k.type != "video" && k.type != "image") fail("BAD_PARAM", "only videos and photos go on the main track");
+  return place(c.p, items, c.a.contains("timeSec") ? toUs(c.a["timeSec"]) : c.p.playheadUs);
+}
+
+json copyClips(Ctx& c) {
+  std::vector<std::pair<size_t, Clip>> items; Us last = 0;
+  for (auto& x : c.a["clipIds"]) {
+    if (!x.is_string()) fail("BAD_PARAM", "clipIds must be a list of ids");
+    auto r = find(c.p, x); items.push_back({r.track, r.clip}); last = std::max(last, r.clip.endUs());
+  }
+  return place(c.p, items, c.a.contains("timeSec") ? toUs(c.a["timeSec"]) : last);
+}
+
 json setTransition(Ctx& c) {
   auto& p = c.p;
   auto r = clipArg(c);
@@ -495,6 +573,10 @@ const std::vector<Command>& commands() {
        auto& t = c.p.tracks[r.track]; const auto nid = k.id;
        if (r.track && !isFree(t, k.startUs, k.endUs())) k.startUs = t.clips.back().endUs();
        insertAt(t.clips, r.index + 1, k); return placed(c.p, nid); }},
+    {"copyClips", "Copy clips with everything on them and paste the copies at a time, keeping their spacing. Nothing is overwritten: on the main track what follows moves back.", Kind::Edit,
+     {{"clipIds", "array", "Ids of the clips to copy", true}, {"timeSec", "number", "Where the first copy starts. Default: right after the last of them", false, 0, kMaxSeconds}}, copyClips},
+    {"pasteClips", "For the app's own clipboard: paste clips that were read earlier with getProject.", Kind::Edit,
+     {{"clips", "array", "Whole clips, each with its trackIndex", true}, time}, pasteClips},
     {"cutRanges", "Remove several parts of one main-track clip at once, such as silences or bad takes. Captions and overlays shift with the picture; music does not.", Kind::Edit,
      {id, {"ranges", "array", "List of {startSec, endSec} in SOURCE file time", true}}, cutRanges},
     {"freezeFrame", "Hold the frame at a time on the main track.", Kind::Edit, {time, {"durationSec", "number", "Length of the hold", false, .1, 60}}, freezeFrame},
@@ -758,6 +840,8 @@ json CutvexEngine::toolSchema() {
       json s{{"type", p.type}, {"description", p.desc}};
       if (!p.options.empty()) s["enum"] = p.options;
       else if (p.max < 1e9) { s["minimum"] = p.min; s["maximum"] = p.max; }
+      if (p.name == "clipIds") s["items"] = {{"type", "string"}};
+      if (p.name == "clips") s["items"] = {{"type", "object"}};
       if (p.name == "eq" || p.name == "timesSec") s["items"] = {{"type", "number"}};
       if (p.name == "points") s["items"] = {{"type", "object"}, {"required", {"at", "speed"}}, {"properties", {{"at", {{"type", "number"}}}, {"speed", {{"type", "number"}}}}}};
       if (p.name == "ranges") s["items"] = {{"type", "object"}, {"required", {"startSec", "endSec"}},

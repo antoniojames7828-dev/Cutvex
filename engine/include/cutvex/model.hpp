@@ -91,4 +91,5 @@ double ratioValue(const std::string& ratio);
 json toJson(const Project&);
 Project projectFromJson(const json&);  // validates; throws Error
 json clipToJson(const Clip&);
+Clip clipFromJson(const json&);        // throws json::exception when a field is missing
 } // namespace cutvex

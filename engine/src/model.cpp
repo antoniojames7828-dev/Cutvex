@@ -209,6 +209,31 @@ json toJson(const Project& p) {
           {"durationUs", p.durationUs()}, {"tracks", tracks}};
 }
 
+Clip clipFromJson(const json& x) {
+  Clip c;
+  c.id = x.at("id"); c.type = x.at("type"); c.source = x.at("source"); c.text = x.at("text");
+  c.width = x.at("width"); c.height = x.at("height"); c.hasAudio = x.at("hasAudio");
+  c.sourceDurationUs = x.at("sourceDurationUs"); c.sourceInUs = x.at("sourceInUs");
+  c.sourceOutUs = x.at("sourceOutUs"); c.startUs = x.at("startUs"); c.freezeAtUs = x.at("freezeAtUs");
+  c.speed = x.at("speed"); c.reversed = x.at("reversed"); c.muted = x.at("muted");
+  c.props = x.at("props").get<std::map<std::string, double>>();
+  c.adjustments = x.at("adjustments").get<std::map<std::string, double>>();
+  for (auto& [prop, ks] : x.at("keyframes").items())
+    for (auto& k : ks) c.keyframes[prop].push_back({k.at("tUs"), k.at("v"), k.at("ease")});
+  c.filter = x.at("filter"); c.filterIntensity = x.at("filterIntensity");
+  c.blendMode = x.at("blendMode"); c.fadeInUs = x.at("fadeInUs"); c.fadeOutUs = x.at("fadeOutUs");
+  c.style = x.at("style");
+  c.sound = x.value("sound", json::object());
+  c.look = x.value("look", json::object());
+  c.curve = x.value("curve", std::vector<std::pair<Us, double>>{});
+  c.markers = x.value("markers", std::vector<Us>{});
+  if (x.contains("transition")) {
+    auto& tr = x["transition"];
+    c.transition = {tr.at("type"), tr.at("durationUs"), tr.at("nextId"), tr.value("strength", 1.0)};
+  }
+  return c;
+}
+
 Project projectFromJson(const json& j) {
   try {
     if (j.at("schemaVersion").get<int>() != 1) throw Error{"UNSUPPORTED_VERSION", "project was saved by a newer version"};
@@ -219,28 +244,7 @@ Project projectFromJson(const json& j) {
     for (auto& jt : j.at("tracks")) {
       Track t; t.kind = jt.at("kind"); t.muted = jt.at("muted"); t.hidden = jt.at("hidden");
       for (auto& x : jt.at("clips")) {
-        Clip c;
-        c.id = x.at("id"); c.type = x.at("type"); c.source = x.at("source"); c.text = x.at("text");
-        c.width = x.at("width"); c.height = x.at("height"); c.hasAudio = x.at("hasAudio");
-        c.sourceDurationUs = x.at("sourceDurationUs"); c.sourceInUs = x.at("sourceInUs");
-        c.sourceOutUs = x.at("sourceOutUs"); c.startUs = x.at("startUs"); c.freezeAtUs = x.at("freezeAtUs");
-        c.speed = x.at("speed"); c.reversed = x.at("reversed"); c.muted = x.at("muted");
-        c.props = x.at("props").get<std::map<std::string, double>>();
-        c.adjustments = x.at("adjustments").get<std::map<std::string, double>>();
-        for (auto& [prop, ks] : x.at("keyframes").items())
-          for (auto& k : ks) c.keyframes[prop].push_back({k.at("tUs"), k.at("v"), k.at("ease")});
-        c.filter = x.at("filter"); c.filterIntensity = x.at("filterIntensity");
-        c.blendMode = x.at("blendMode"); c.fadeInUs = x.at("fadeInUs"); c.fadeOutUs = x.at("fadeOutUs");
-        c.style = x.at("style");
-        c.sound = x.value("sound", json::object());
-        c.look = x.value("look", json::object());
-        c.curve = x.value("curve", std::vector<std::pair<Us, double>>{});
-        c.markers = x.value("markers", std::vector<Us>{});
-        if (x.contains("transition")) {
-          auto& tr = x["transition"];
-          c.transition = {tr.at("type"), tr.at("durationUs"), tr.at("nextId"), tr.value("strength", 1.0)};
-        }
-        t.clips.push_back(std::move(c));
+        t.clips.push_back(clipFromJson(x));
       }
       p.tracks.push_back(std::move(t));
     }

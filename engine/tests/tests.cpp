@@ -278,6 +278,44 @@ static void panels() {
   CHECK(std::abs(e.snapshot().tracks[0].clips[0].props.at("maskX") - .2) < 1e-9);
   CHECK(call(e, "setEase", {{"clipId", a}, {"clipTimeSec", 1}, {"ease", "hold"}})["ok"] == false);
 }
+static void pasting() {
+  CutvexEngine e;
+  const auto a = video(e, 4), b = video(e, 4), d = video(e, 4);   // 0-4, 4-8, 8-12
+  const auto t = ok(e, "addClip", {{"type", "text"}, {"text", "hi"}, {"startSec", 5}, {"durationSec", 2}})["clipId"].get<std::string>();
+  const auto s = ok(e, "addClip", {{"type", "audio"}, {"source", "m"}, {"sourceDurationSec", 30}, {"startSec", 0}, {"durationSec", 12}})["clipId"].get<std::string>();
+  ok(e, "setSpeed", {{"clipId", b}, {"speed", 2}});
+  ok(e, "setSpeed", {{"clipId", b}, {"speed", 1}});
+  ok(e, "trimClip", {{"clipId", b}, {"sourceInSec", 1}});          // b is 3 s long: 4-7, d 7-10
+  ok(e, "setClipProperties", {{"clipId", b}, {"volume", .3}, {"filter", "noir"}, {"rotation", 12}});
+  ok(e, "setLook", {{"clipId", b}, {"look", {{"effect", {{"id", "vhs"}}}}}});
+  ok(e, "setKeyframe", {{"clipId", b}, {"property", "x"}, {"value", .2}, {"clipTimeSec", 1}});
+  auto grab = [&](std::vector<std::string> ids) { json l = json::array(); const auto p = e.snapshot();
+    for (size_t i = 0; i < p.tracks.size(); ++i) for (auto& c : p.tracks[i].clips)
+      if (std::count(ids.begin(), ids.end(), c.id)) { json j = clipToJson(c); j["trackIndex"] = i; l.push_back(j); } return l; };
+  const auto before = e.snapshot();
+  // In the middle of the first clip: it is cut there, the text later on moves along, the music stays.
+  auto r = ok(e, "pasteClips", {{"clips", grab({b})}, {"timeSec", 2}});
+  auto p = e.snapshot();
+  CHECK(p.tracks[0].clips.size() == 5 && p.tracks[0].clips[1].id == r["clipId"].get<std::string>() && p.tracks[0].clips[1].startUs == 2000000);
+  { Clip x = p.tracks[0].clips[1], y = clip(e, b); x.id = y.id; x.startUs = y.startUs; CHECK(x == y); }   // the same in every way
+  CHECK(p.durationUs() == 13000000);
+  CHECK(clip(e, t).startUs == 8000000 && clip(e, s).startUs == 0);
+  ok(e, "undo"); CHECK(e.snapshot() == before);
+  // Two layers together keep their distance, find free room and cover nothing.
+  const auto t2 = ok(e, "addClip", {{"type", "sticker"}, {"source", "emoji:x"}, {"startSec", 6}, {"durationSec", 1}})["clipId"].get<std::string>();
+  r = ok(e, "pasteClips", {{"clips", grab({t, t2, s})}, {"timeSec", 1}});
+  p = e.snapshot(); CHECK(r["clipIds"].size() == 3);
+  std::vector<Us> at; for (auto& id : r["clipIds"]) at.push_back(clip(e, id).startUs);
+  CHECK((at == std::vector<Us>{1000000, 6000000, 7000000}));        // music 0, text 5, sticker 6
+  size_t audio = 0; for (auto& x : p.tracks) audio += x.kind == "audio"; CHECK(audio == 2);
+  // Main clips with a transition and the text over one of them, copied as a group to the end.
+  ok(e, "setTransition", {{"clipId", a}, {"type", "zoom"}, {"durationSec", 1}});
+  r = ok(e, "copyClips", {{"clipIds", {a, b, t}}, {"timeSec", 10}});
+  p = e.snapshot(); CHECK(p.tracks[0].clips.back().transition.type.empty() && p.tracks[0].clips[p.tracks[0].clips.size() - 2].transition.type == "zoom");
+  CHECK(clip(e, r["clipIds"][2]).startUs - clip(e, r["clipIds"][1]).startUs == clip(e, t).startUs - clip(e, b).startUs);
+  CHECK(err(e, "pasteClips", {{"clips", {{{"id", "x"}}}}}) == "BAD_PARAM" && err(e, "copyClips", {{"clipIds", json::array()}}) == "BAD_PARAM");
+  (void)d;
+}
 static void timing(const fs::path& dir) {
   using C = std::chrono::steady_clock;
   CutvexEngine e; e.open((dir / "big.json").string());
@@ -296,7 +334,7 @@ static void timing(const fs::path& dir) {
 }
 int main(int argc, char** argv) {
   char t[] = "/tmp/cutvexXXXXXX"; fs::path dir = mkdtemp(t);
-  timeline(); speedReverseKeyframes(); transitions(); removingKeyframes(); panels(); overlaysAndCuts(); sound(); looks(); agent(); persistence(dir);
+  timeline(); speedReverseKeyframes(); transitions(); removingKeyframes(); panels(); pasting(); overlaysAndCuts(); sound(); looks(); agent(); persistence(dir);
   random(argc > 1 ? unsigned(std::atoi(argv[1])) : 200); timing(dir);
   fs::remove_all(dir);
   std::printf("%d checks, %d failures\n", checks, failures);
