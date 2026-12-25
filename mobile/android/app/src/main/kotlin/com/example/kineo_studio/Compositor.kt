@@ -377,7 +377,8 @@ class Compositor(private val context: Context, private val exporting: Boolean = 
         val look = l.optJSONObject("look")
         val smooth = look?.optBoolean("smoothSlow") ?: false; val blur = (look?.optDouble("motionBlur", 0.0) ?: 0.0).toFloat()
         if (hurry && p is VideoPicture && !back) return p.near(us)
-        if (p !is VideoPicture || !smooth && blur <= 0f) return p.at(us, back)
+        // Working out movement is too slow for playback on many phones: paused pictures and exports have it.
+        if (p !is VideoPicture || live || !smooth && blur <= 0f) return p.at(us, back)
         return p.between(us, back)?.let { motion.apply(key, us, it, smooth, blur * 1.5f) }
     }
 

@@ -87,7 +87,7 @@ something is missing, or it has not been checked with real footage. The preview 
 | 50 | On-device AI Face & skin retouching | 5 | Partly done | Built, not checked with real faces |
 | 51 | AI Body & posture reshape | 5 | Not done |  |
 | 52 | AI Relight studio (virtual 3D directional lighting) | 5 | Partly done | One virtual lamp that follows brightness, not true 3D |
-| 53 | AI Motion blur generator | 5 | Partly done | Built on the phone and measured on test pictures; not checked on real footage |
+| 53 | AI Motion blur generator | 5 | Partly done | Built on the phone and measured on test pictures; not checked on real footage. Seen when paused and in the export, not while playing |
 | 54 | AI Flicker remover | 5 | Partly done | Evens out the whole picture; not rolling bands. Not checked on real footage |
 | 55 | Curated GPU shader filter library | 4 | Done | 16 filters with moving previews, strength and Apply to all; 38 video effects in the same kind of panel |
 | 56 | Basic exposure suite (brightness, contrast, saturation, vibrance, highlights, shadows) | 4 | Done |  |

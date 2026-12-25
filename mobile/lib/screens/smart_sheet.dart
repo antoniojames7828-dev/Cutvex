@@ -80,7 +80,7 @@ class _SmartSheetState extends State<SmartSheet> with ClipEditing {
         SwitchListTile(
             contentPadding: EdgeInsets.zero,
             title: const Text('Smooth slow motion'),
-            subtitle: const Text('Draws the missing frames. The preview may stutter, the export does not'),
+            subtitle: const Text('Draws the missing frames. You see it when paused and in the export; playback leaves it out to stay smooth'),
             value: l['smoothSlow'] == true,
             onChanged: (v) => look({'smoothSlow': v ? true : null})),
         Setting('Motion blur', (l['motionBlur'] as num?)?.toDouble() ?? 0, 0, 1, (v) => look({'motionBlur': v < .03 ? null : v}), percent: true),
