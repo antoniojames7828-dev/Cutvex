@@ -1,11 +1,18 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
 import 'dart:math' as math;
+import 'dart:ui' as ui;
 
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../core/editor_controller.dart';
 import '../core/fonts.dart';
+import '../core/media.dart';
 import '../core/project.dart' as p;
+import '../core/snap.dart';
 import 'cutout_panels.dart';
 import 'sticker_sheet.dart';
 
@@ -102,6 +109,27 @@ class _PreviewViewState extends State<PreviewView> {
       _turn = 0;
     });
     _c.pose(c, {'x': x, 'y': y, 'scale': scale, 'rotation': turn});
+  }
+
+  // --------------------------------------------------------------- lasso
+
+  /// Lays the line that was just drawn onto the edges of the picture.
+  Future<void> _snapLine(Pen pen) async {
+    final stroke = pen.strokes.last, a = _c.project.aspect, f = File('${_c.app.cache.path}/lasso.jpg');
+    final w = a >= 1 ? (480 * a).round() : 480, h = a >= 1 ? 480 : (480 / a).round();
+    try {
+      await Media.still(jsonEncode(_c.project.json), _c.playhead.value, w, h, f.path);
+      if (!f.existsSync()) return;
+      final codec = await ui.instantiateImageCodec(f.readAsBytesSync()), frame = await codec.getNextFrame();
+      final px = await frame.image.toByteData();
+      final iw = frame.image.width, ih = frame.image.height;
+      frame.image.dispose();
+      if (px == null || !mounted || !pen.strokes.contains(stroke)) return;
+      stroke['points'] = snapToEdges((stroke['points']! as List<double>), px.buffer.asUint8List(), iw, ih);
+      widget.onPen();
+    } on PlatformException catch (_) {
+      // The line stays as it was drawn.
+    }
   }
 
   // ---------------------------------------------------------------- mask
@@ -355,6 +383,9 @@ class _PreviewViewState extends State<PreviewView> {
                     (at.dy / size.height * 1000).round() / 1000,
                   ]);
                   widget.onPen();
+                },
+                onPanEnd: (_) {
+                  if (mask && pen.tool == 'lasso' && pen.snap) unawaited(_snapLine(pen));
                 },
                 child: Stack(fit: StackFit.expand, children: [
                   if (_c.textureId != null) Texture(textureId: _c.textureId!),

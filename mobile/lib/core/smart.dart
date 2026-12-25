@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'editor_controller.dart';
 import 'media.dart';
 import 'project.dart';
+import 'takes.dart';
 
 /// Quiet stretches of a sound in seconds of the file. [peaks] holds 25 values a second.
 List<({double start, double end})> findSilence(List<int> peaks, {double from = 0, double? to, double shortest = .45}) {
@@ -70,6 +71,30 @@ List<double> calmLight(List<double> v) {
       ..add(double.parse(math.exp(sum / total - logs[i]).clamp(.6, 1.6).toStringAsFixed(3)));
   }
   return out;
+}
+
+/// A filter and its strength for a picture with these average colours, contrast and colourfulness.
+(String, double) lookFor(double r, double g, double b, double contrast, double colour) {
+  final light = .2126 * r + .7152 * g + .0722 * b, warm = (r - b) / math.max(.05, light);
+  if (light < .22) return ('cinema', .45);     // dark: deeper, not brighter
+  if (colour < .10) return ('film', .6);       // nearly grey
+  if (contrast < .13) return ('vivid', .55);   // flat and misty
+  if (warm > .35) return ('sunset', .4);
+  if (warm < -.15) return ('cool', .4);
+  if (g > r && g > b && colour > .16) return ('forest', .4);
+  return ('warm', .35);
+}
+
+/// The transition that suits two pictures, judged by their light and colour. Lists are as from [Media.colors].
+String transitionFor(List<double> a, List<double> b, int turn) {
+  double light(List<double> c) => .2126 * c[0] + .7152 * c[1] + .0722 * c[2];
+  final jump = light(b) - light(a);
+  final far = [for (var i = 0; i < 3; i++) (a[i] - b[i]).abs()].reduce(math.max);
+  if (jump < -.25) return 'fadeBlack';
+  if (jump > .25) return 'lightLeak';
+  if (far < .05 && (a[4] - b[4]).abs() < .05) return 'dissolve';   // the same place
+  if (a[4] + b[4] > .5) return const ['whipPan', 'zoom', 'spin'][turn % 3];
+  return const ['slide', 'blur', 'zoom', 'push'][turn % 4];
 }
 
 /// How new captions look.
@@ -151,13 +176,66 @@ extension SmartTools on EditorController {
         return edit('setLook', {'clipId': c.id, 'look': {'faces': faces, ...look}});
       });
 
+  /// Finds the person once; the sliders then bend the picture around the body.
+  Future<String?> findBody(Clip c) => _guard(() async {
+        final track = await Media.body(c);
+        if (track.isEmpty) return 'No person was found. Shoulders and hips must be in the picture';
+        return edit('setLook', {'clipId': c.id, 'look': {'body': {'track': track, 'waist': .4}}});
+      });
+
+  /// Listens to the video and finds sentences that were started again, and "um".
+  Future<({List<BadTake> takes, String? error})> badTakes(void Function(double) onProgress) async {
+    final r = await hear('videos', 'auto', onProgress);
+    if (r.error != null || r.words == null) return (takes: const <BadTake>[], error: r.error ?? 'Stopped');
+    return (takes: findBadTakes(r.words!), error: null);
+  }
+
+  /// Takes stretches of the timeline out of the main clips, as one step.
+  String? cutOut(List<BadTake> takes) {
+    final commands = <Map<String, Object?>>[];
+    for (final c in project.clips) {
+      if (!c.isVideo || c.frozen) continue;
+      final ranges = [
+        for (final t in takes)
+          if (t.start * 1e6 < c.endUs && t.end * 1e6 > c.startUs)
+            () {
+              final a = c.sourceSecond((t.start * 1e6 - c.startUs).clamp(0, c.durationUs).round());
+              final b = c.sourceSecond((t.end * 1e6 - c.startUs).clamp(0, c.durationUs).round());
+              return {'startSec': math.min(a, b), 'endSec': math.max(a, b)};
+            }()
+      ]..removeWhere((r) => r['endSec']! - r['startSec']! < .03);
+      if (ranges.isNotEmpty) commands.add({'command': 'cutRanges', 'params': {'clipId': c.id, 'ranges': ranges}});
+    }
+    return commands.isEmpty ? 'There is nothing to cut' : edit('batch', {'commands': commands});
+  }
+
+  /// A gentle filter that suits the light and the colours of the first clips, the same for all of them.
+  Future<String?> chooseLook() => _guard(() async {
+        final some = [for (final c in project.clips) if (c.isVideo || c.isImage) c].take(3).toList();
+        if (some.isEmpty) return 'Add a video first';
+        final all = [for (final c in some) await Media.colors(c)];
+        double mean(int i) => all.fold(0.0, (s, v) => s + v[i]) / all.length;
+        final (id, much) = lookFor(mean(0), mean(1), mean(2), mean(3), mean(4));
+        return onEveryPicture((c) => [
+              {'command': 'setClipProperties', 'params': {'clipId': c.id, 'filter': id, 'filterIntensity': much}}
+            ]);
+      });
+
   Future<String?> stabilise(Clip c) => _guard(() async {
-        final path = await Media.steady(c);
-        if (path.length < 9) return 'This clip is too short to steady';
+        final v = await Media.steady(c);
+        if (v.length < 12) return 'This clip is too short to steady';
+        double r(double x) => double.parse(x.toStringAsFixed(5));
         return edit('setLook', {
           'clipId': c.id,
-          'look': {'steady': {'path': [for (final (i, v) in path.indexed) i % 3 == 0 ? v.round() : double.parse(v.toStringAsFixed(5))]}}
+          'look': {
+            'steady': {
+              'path': [for (var i = 0; i + 3 < v.length; i += 4) ...[v[i].round(), r(v[i + 1]), r(v[i + 2])]],
+              // Read like the path: the tilt stands where x would be.
+              'turn': [for (var i = 0; i + 3 < v.length; i += 4) ...[v[i].round(), r(v[i + 3]), 0]],
+            }
+          }
         });
+      });
       });
 
   Future<String?> removeFlicker(Clip c) => _guard(() async {
@@ -226,18 +304,21 @@ extension SmartTools on EditorController {
         final canvas = project.aspect, a = m.shownAspect, local = us - m.startUs, k = m.valueAt('scale', local);
         final w = (a >= canvas ? 1.0 : a / canvas) * k, h = (a >= canvas ? canvas / a : 1.0) * k;
         final at = (us - item.startUs).clamp(0, item.durationUs).toInt();
-        final x0 = item.valueAt('x', at), y0 = item.valueAt('y', at);
+        final x0 = item.valueAt('x', at), y0 = item.valueAt('y', at), size0 = item.valueAt('scale', at), turn0 = item.valueAt('rotation', at);
         final fx = (x0 - m.valueAt('x', local)) / w + .5, fy = (y0 - m.valueAt('y', local)) / h + .5;
         if (fx < 0 || fx > 1 || fy < 0 || fy > 1) return 'Place it on the thing it should follow';
         if (m.reversed) return 'Tracking works on clips that play forwards';
         final end = math.min(math.min(item.endUs, m.endUs), us + 15000000);
         final path = await Media.track(m, (m.sourceSecond(local) * 1e6).round(), (m.sourceSecond(end - m.startUs) * 1e6).round(), fx, fy, .16);
-        if (path.length < 9) return 'There is nothing clear enough to follow here';
+        if (path.length < 15) return 'There is nothing clear enough to follow here';
         return edit('batch', {
           'commands': [
-            for (final n in const ['x', 'y']) {'command': 'clearKeyframes', 'params': {'clipId': item.id, 'property': n}},
-            for (var i = 0; i + 2 < path.length; i += 3)
-              for (final (n, v) in [('x', x0 + (path[i + 1] - path[1]) * w), ('y', y0 + (path[i + 2] - path[2]) * h)])
+            for (final n in const ['x', 'y', 'scale', 'rotation']) {'command': 'clearKeyframes', 'params': {'clipId': item.id, 'property': n}},
+            for (var i = 0; i + 4 < path.length; i += 5)
+              for (final (n, v) in [
+                ('x', x0 + (path[i + 1] - path[1]) * w), ('y', y0 + (path[i + 2] - path[2]) * h),
+                ('scale', (size0 * path[i + 3]).clamp(.01, 100.0)), ('rotation', turn0 + path[i + 4]),
+              ])
                 {
                   'command': 'setKeyframe',
                   'params': {
@@ -426,35 +507,45 @@ extension SmartTools on EditorController {
         });
       });
 
-  /// Different transitions for hard cuts, calm ones for short clips.
-  String? placeTransitions() {
-    final m = project.clips;
-    if (m.length < 2) return 'Add at least two clips first';
-    const lively = ['whipPan', 'zoom', 'dissolve', 'lightLeak', 'slide', 'blur', 'spin'];
-    var n = 0;
-    final commands = [
-      for (var i = 0; i + 1 < m.length; i++)
-        if (m[i].transition == null && math.min(m[i].durationUs, m[i + 1].durationUs) >= 700000 && m[i].source != m[i + 1].source)
-          {
-            'command': 'setTransition',
-            'params': {
-              'clipId': m[i].id,
-              'type': math.min(m[i].durationUs, m[i + 1].durationUs) < 1500000 ? 'dissolve' : lively[n++ % lively.length],
-              'durationSec': .5,
-            }
-          }
-    ];
-    return commands.isEmpty ? 'Every suitable seam already has a transition' : edit('batch', {'commands': commands});
-  }
+  /// A transition for every seam without one, chosen by what the two pictures look like.
+  Future<String?> placeTransitions() => _guard(() async {
+        final m = project.clips;
+        if (m.length < 2) return 'Add at least two clips first';
+        final seams = [
+          for (var i = 0; i + 1 < m.length; i++)
+            if (m[i].transition == null && math.min(m[i].durationUs, m[i + 1].durationUs) >= 700000 && m[i].source != m[i + 1].source) i
+        ];
+        if (seams.isEmpty) return 'Every suitable seam already has a transition';
+        final looks = <String, List<double>>{};
+        for (final i in {for (final s in seams) ...[s, s + 1]}) {
+          looks[m[i].source] ??= await Media.colors(m[i]);
+        }
+        return edit('batch', {
+          'commands': [
+            for (final (n, i) in seams.indexed)
+              {
+                'command': 'setTransition',
+                'params': {
+                  'clipId': m[i].id,
+                  'type': math.min(m[i].durationUs, m[i + 1].durationUs) < 1500000 ? 'dissolve' : transitionFor(looks[m[i].source]!, looks[m[i + 1].source]!, n),
+                  'durationSec': .5,
+                }
+              }
+          ]
+        });
+      });
 
-  /// Silence out, colours matched, transitions in, music under it. Returns what was done.
-  Future<List<String>> polish() async {
+  /// Silence out, colours matched, a gentle look, transitions, captions when somebody speaks, and music under it.
+  /// Returns what was done. [onStep] hears what is being worked on.
+  Future<List<String>> polish([void Function(String)? onStep]) async {
     final done = <String>[];
+    onStep?.call('Cutting silence');
     for (final id in [for (final c in project.clips) if (c.isVideo && c.hasAudio && !c.muted) c.id]) {
       final c = clip(id);
       final before = project.durationUs;
       if (c != null && await removeSilence(c) == null) done.add('Cut ${((before - project.durationUs) / 1e6).toStringAsFixed(1)} s of silence');
     }
+    onStep?.call('Matching colours');
     final seen = <String>{};
     final others = [for (final c in project.clips.skip(1)) if (c.source != project.clips.first.source && seen.add(c.source)) c.id];
     var matched = 0;
@@ -463,7 +554,14 @@ extension SmartTools on EditorController {
       if (c != null && await matchTo(c, project.clips.first) == null) matched++;
     }
     if (matched > 0) done.add('Matched the colours of $matched clip${matched == 1 ? '' : 's'}');
-    if (placeTransitions() == null) done.add('Added transitions');
+    if (project.clips.every((c) => c.json['filter'] == '') && await chooseLook() == null) done.add('Added a gentle filter');
+    onStep?.call('Choosing transitions');
+    if (await placeTransitions() == null) done.add('Added transitions');
+    if (captions.isEmpty && project.all.any((c) => c.hasAudio && !c.muted)) {
+      onStep?.call('Listening for speech');
+      final r = await hear('videos', 'auto', (v) => onStep?.call('Listening for speech, ${(v * 100).round()}%'));
+      if (r.words != null && r.words!.length > 3 && addCaptions(r.words!) == null) done.add('Added captions');
+    }
     if (!project.all.any((c) => c.isAudio)) {
       if (await addSound(await app.soundFile('music_sunny_walk'), music: true) == null) {
         edit('setSound', {'clipId': selectedId, 'duck': true});

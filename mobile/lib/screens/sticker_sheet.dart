@@ -39,6 +39,9 @@ class Pen {
   /// Set when a mask is drawn for this clip instead of a drawing.
   String? maskFor;
   String tool = 'keep'; // keep | erase | lasso | pen
+
+  /// The lasso looks for the edge of the thing it was drawn around.
+  bool snap = true;
 }
 
 class MaskBar extends StatelessWidget {
@@ -57,6 +60,9 @@ class MaskBar extends StatelessWidget {
           Choices(options: const {'keep': 'Brush', 'erase': 'Eraser', 'lasso': 'Lasso', 'pen': 'Pen'}, value: pen.tool, onChanged: (v) { pen.tool = v; onChanged(); }),
           if (pen.tool == 'keep' || pen.tool == 'erase')
             Setting('Brush size', pen.width, .02, .3, (v) { pen.width = v; onChanged(); }, percent: true),
+          if (pen.tool == 'lasso')
+            SwitchListTile(
+                contentPadding: EdgeInsets.zero, dense: true, title: const Text('Snap to edges'), value: pen.snap, onChanged: (v) { pen.snap = v; onChanged(); }),
           ActionChip(label: const Text('Undo last'), onPressed: pen.strokes.isEmpty ? null : () { pen.strokes.removeLast(); onChanged(); }),
           const SizedBox(height: 8),
           Row(children: [

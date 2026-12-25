@@ -9,6 +9,8 @@ import '../core/look.dart';
 import '../core/media.dart';
 import '../core/server.dart';
 import '../core/smart.dart';
+import '../core/takes.dart';
+import '../core/project.dart' show clock;
 import 'look_sheet.dart';
 import 'parts.dart';
 import 'server_guide.dart';
@@ -27,7 +29,44 @@ class _SmartSheetState extends State<SmartSheet> with ClipEditing {
   EditorController get c => widget.controller;
   @override
   String get clipId => widget.clipId;
-  String? _busy;
+  String? _busy, _listening;
+
+  Future<String?> _takes() async {
+    final r = await c.badTakes((v) {
+      if (mounted) setState(() => _listening = 'Listening, ${(v * 100).round()}%');
+    });
+    if (!mounted) return null;
+    setState(() => _listening = null);
+    if (r.error != null) return r.error;
+    if (r.takes.isEmpty) return 'No bad takes were found';
+    final keep = {...r.takes};
+    final yes = await showDialog<bool>(
+      context: context,
+      builder: (context) => StatefulBuilder(
+        builder: (context, set) => AlertDialog(
+          title: const Text('Cut these out?'),
+          content: SizedBox(
+            width: 340,
+            child: ListView(shrinkWrap: true, children: [
+              for (final t in r.takes)
+                CheckboxListTile(
+                  contentPadding: EdgeInsets.zero,
+                  value: keep.contains(t),
+                  title: Text(t.text, maxLines: 2, overflow: TextOverflow.ellipsis),
+                  subtitle: Text('${t.why}, at ${clock((t.start * 1e6).round(), tenths: true)}'),
+                  onChanged: (v) => set(() => v! ? keep.add(t) : keep.remove(t)),
+                ),
+            ]),
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')),
+            FilledButton(onPressed: keep.isEmpty ? null : () => Navigator.pop(context, true), child: const Text('Cut out')),
+          ],
+        ),
+      ),
+    );
+    return yes == true ? c.cutOut([for (final t in r.takes) if (keep.contains(t)) t]) : null;
+  }
 
   Future<void> _work(String name, Future<String?> Function() job, [String? done]) async {
     if (_busy != null) return;
@@ -70,6 +109,15 @@ class _SmartSheetState extends State<SmartSheet> with ClipEditing {
         Setting('Smoothness', n('retouch', 'smooth', 0), 0, 1, (v) => look({'retouch': {'smooth': v}}), percent: true),
         Setting('Brightness', n('retouch', 'brighten', 0), 0, 1, (v) => look({'retouch': {'brighten': v}}), percent: true),
       ],
+      _button('Shape the body', 'For one person, with shoulders and hips in the picture', Icons.accessibility_new_rounded, () => c.findBody(k),
+          on: l['body'] != null, off: () => look({'body': null})),
+      if (l['body'] != null) ...[
+        Setting('Waist', n('body', 'waist', 0), 0, 1, (v) => look({'body': {'waist': v}}), percent: true),
+        Setting('Slim', n('body', 'slim', 0), 0, 1, (v) => look({'body': {'slim': v}}), percent: true),
+        Setting('Longer legs', n('body', 'legs', 0), 0, 1, (v) => look({'body': {'legs': v}}), percent: true),
+        Setting('Shoulders', n('body', 'wide', 0), -1, 1, (v) => look({'body': {'wide': v}}), percent: true),
+        Text('Straight lines close to the body bend a little. Legs change only when the feet are in the picture.', style: TextStyle(fontSize: 12, color: Look.black.dim)),
+      ],
     ]);
     final video = ListView(padding: pad, children: [
       if (k.isVideo && !k.frozen) ...[
@@ -90,6 +138,13 @@ class _SmartSheetState extends State<SmartSheet> with ClipEditing {
       if (picture) ...[
         if (k.source != c.project.clips.first.source)
           _button('Match colours to the first clip', 'Light, contrast and warmth', Icons.palette_rounded, () => c.matchTo(k, c.project.clips.first)),
+        SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            title: const Text('Sharp enlarging'),
+            subtitle: const Text('For small or old videos and photos. You see it when paused and in the export'),
+            value: l['enlarge'] != null,
+            onChanged: (v) => look({'enlarge': v ? .5 : null})),
+        if (l['enlarge'] != null) Setting('Detail', (l['enlarge'] as num).toDouble(), .05, 1, (v) => look({'enlarge': v}), percent: true),
         Setting('Less noise', (l['denoise'] as num?)?.toDouble() ?? 0, 0, 1, (v) => look({'denoise': v < .03 ? null : v}), percent: true),
         Setting('Lamp', n('light', 'strength', 0), 0, 1.5, (v) => look({'light': v < .03 ? null : {'strength': v}}), percent: true),
         if (l['light'] != null) ...[
@@ -103,6 +158,7 @@ class _SmartSheetState extends State<SmartSheet> with ClipEditing {
     final file = k.sound['file'] as String? ?? '';
     final sound = ListView(padding: pad, children: [
       if (k.onMain && k.isVideo) _button('Cut out silence', 'Removes the quiet pauses', Icons.content_cut_rounded, () => c.removeSilence(k)),
+      if (k.onMain && k.isVideo) _button('Find bad takes', _listening ?? 'Sentences you started again, and "um"', Icons.record_voice_over_rounded, _takes),
       for (final (mode, name, about, icon) in const [
         ('noise', 'Remove background noise', 'For speech in a noisy place', Icons.noise_aware_rounded),
         ('vocals', 'Keep only the voice', 'Works on stereo songs with the singer in the middle', Icons.mic_external_on_rounded),

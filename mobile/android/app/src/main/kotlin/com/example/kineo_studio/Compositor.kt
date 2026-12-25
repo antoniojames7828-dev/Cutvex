@@ -237,11 +237,15 @@ class Compositor(private val context: Context, private val exporting: Boolean = 
             val at = path(k.getJSONArray("path"), l.getLong("sourceTimeUs"))
             grow *= 1.16f
             x += at.first * width * grow / canvas.width; y += at.second * height * grow / canvas.height
+            k.optJSONArray("turn")?.let { turn += path(it, l.getLong("sourceTimeUs")).first }
         }
         x += pose.x; y += pose.y; turn += pose.turn; grow *= pose.scale
         val wide = width * grow; val high = height * grow
         val look = l.optJSONObject("look") ?: EMPTY
         val frame = look.optJSONObject("frame")
+        // Small videos and photos are enlarged with care when there is time for it: in the export and while paused.
+        val crisp = look.optDouble("enlarge", 0.0).toFloat()
+        val shown = if (crisp > 0f && !live && !hurry && (l.getString("type") == "video" || l.getString("type") == "image")) safely("Sharp enlarging", t) { enlarged(t, wide, high, crisp) } else t
         val side = minOf(wide, high)
         val radius = (frame?.optDouble("radius", 0.0) ?: 0.0).toFloat() * side
         val opacity = l.getDouble("opacity").toFloat() * pose.opacity.coerceIn(0f, 1f)
@@ -253,27 +257,41 @@ class Compositor(private val context: Context, private val exporting: Boolean = 
         glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA)
         val shadow = (frame?.optDouble("shadow", 0.0) ?: 0.0).toFloat() * side * .15f
         if (shadow > .5f) {
-            plain(t.id, opacity).set("size", wide, high).set("canvas", canvas.width.toFloat(), canvas.height.toFloat())
+            plain(shown.id, opacity).set("size", wide, high).set("canvas", canvas.width.toFloat(), canvas.height.toFloat())
                 .set("radius", radius).set("shadow", shadow)
                 .draw(matrix(canvas, x, y + shadow * .5f / canvas.height, wide + 4 * shadow, high + 4 * shadow, turn))
         }
         val edge = try { Color.parseColor(frame?.optString("color", "#FFFFFF") ?: "#FFFFFF") } catch (_: Exception) { Color.WHITE }
         val border = (frame?.optDouble("border", 0.0) ?: 0.0).toFloat() * side
         if (under == null && radius <= 0f && border <= 0f && !look.has("mask")) {
-            simple(t.id, opacity).draw(matrix(canvas, x, y, wide, high, turn))
+            simple(shown.id, opacity).draw(matrix(canvas, x, y, wide, high, turn))
             glDisable(GL_BLEND)
+            if (shown !== t) pool.give(shown)
             if (t !== raw) pool.give(t)
             return
         }
-        plain(t.id, opacity).set("size", wide, high).set("canvas", canvas.width.toFloat(), canvas.height.toFloat())
+        plain(shown.id, opacity).set("size", wide, high).set("canvas", canvas.width.toFloat(), canvas.height.toFloat())
             .set("radius", radius).set("border", border)
             .set("borderColor", Color.red(edge) / 255f, Color.green(edge) / 255f, Color.blue(edge) / 255f, 1f)
         if (under != null) layer.bind("under", 1, under.id).set("blend", blend)
-        look.optJSONObject("mask")?.let { mask(it, l, t) }
+        look.optJSONObject("mask")?.let { mask(it, l, shown) }
         layer.draw(matrix(canvas, x, y, wide, high, turn))
         glDisable(GL_BLEND)
         if (under != null) pool.give(under)
+        if (shown !== t) pool.give(shown)
         if (t !== raw) pool.give(t)
+    }
+
+    private val enlarge by lazy { Program(context, "enlarge.frag") }
+
+    /** The picture in the size it gets on the canvas, when that is clearly larger than the picture itself. */
+    private fun enlarged(t: Tex, wide: Float, high: Float, detail: Float): Tex {
+        val k = minOf(maxOf(wide / t.width, high / t.height), 4f, 4096f / maxOf(t.width, t.height))
+        if (k < 1.08f) return t
+        val out = pool.take((t.width * k).toInt() / 2 * 2, (t.height * k).toInt() / 2 * 2)
+        out.target(); glDisable(GL_BLEND)
+        enlarge.use().bind("image", 0, t.id).set("size", t.width.toFloat(), t.height.toFloat()).set("detail", detail).draw()
+        return out
     }
 
     /** Reads a flat list of time, x, y at one moment. */

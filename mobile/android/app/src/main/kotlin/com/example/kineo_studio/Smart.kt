@@ -10,6 +10,9 @@ import com.google.android.gms.tasks.Tasks
 import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.face.FaceDetection
 import com.google.mlkit.vision.face.FaceDetectorOptions
+import com.google.mlkit.vision.pose.PoseDetection
+import com.google.mlkit.vision.pose.PoseLandmark
+import com.google.mlkit.vision.pose.defaults.PoseDetectorOptions
 import com.google.mlkit.vision.segmentation.Segmentation
 import com.google.mlkit.vision.segmentation.Segmenter
 import com.google.mlkit.vision.segmentation.selfie.SelfieSegmenterOptions
@@ -38,7 +41,7 @@ internal fun snapshot(t: Tex, w: Int, h: Int, copy: Program, pool: TexPool): Byt
 }
 
 /** People, faces, light and noise for one layer. Everything runs on the phone. */
-class Smart(context: Context, private val pool: TexPool, private val copy: Program) {
+class Smart(private val context: Context, private val pool: TexPool, private val copy: Program) {
     private val program = Program(context, "smart.frag")
     private var segmenter: Segmenter? = null
     private val masks = LinkedHashMap<String, Tex>()
@@ -54,6 +57,43 @@ class Smart(context: Context, private val pool: TexPool, private val copy: Progr
 
     fun apply(t: Tex, l: JSONObject): Tex {
         val look = l.getJSONObject("look")
+        val shape = look.optJSONObject("body")?.takeIf { b -> SHAPES.any { b.optDouble(it, 0.0) != 0.0 } }
+        val first = if (KEYS.any { it != "body" && look.has(it) }) light(t, l, look) else t
+        val pose = shape?.optJSONArray("track")?.let { bodyAt(it, l.getLong("sourceTimeUs")) } ?: return if (first === t) copied(t) else first
+        val out = pool.take(t.width, t.height)
+        out.target(); glDisable(GL_BLEND)
+        reshape.use().bind("image", 0, first.id).set("aspect", t.width.toFloat() / t.height)
+            .set("shoulder", pose[0], 1 - pose[1]).set("hip", pose[2], 1 - pose[3]).set("reach", pose[4])
+            .set("levels", 1 - pose[5], 1 - pose[3], 1 - pose[6], pose[7])
+        for (n in SHAPES) reshape.set(n, shape.optDouble(n, 0.0).toFloat())
+        reshape.draw()
+        if (first !== t) pool.give(first)
+        return out
+    }
+    private val reshape by lazy { Program(context, "body.frag") }
+
+    private fun copied(t: Tex): Tex {
+        val out = pool.take(t.width, t.height)
+        out.target(); glDisable(GL_BLEND)
+        copy.use().bind("image", 0, t.id).bind("under", 1, t.id).bind("maskImage", 2, t.id).set("opacity", 1f).set("radius", 0f).set("border", 0f)
+            .set("shadow", 0f).set("blend", 0).set("maskType", 0).draw()
+        return out
+    }
+
+    /** The body between two looks at the video, so that the shape follows without jumps. */
+    private fun bodyAt(track: JSONArray, us: Long): FloatArray? {
+        if (track.length() == 0) return null
+        fun at(i: Int) = track.getJSONObject(i).getJSONArray("p").let { a -> FloatArray(8) { a.getDouble(it).toFloat() } }
+        var i = 0
+        while (i + 1 < track.length() && track.getJSONObject(i + 1).getLong("t") <= us) i++
+        val t0 = track.getJSONObject(i).getLong("t")
+        if (i + 1 >= track.length()) return at(i)
+        val t1 = track.getJSONObject(i + 1).getLong("t"); val f = ((us - t0).toFloat() / (t1 - t0)).coerceIn(0f, 1f)
+        val a = at(i); val b = at(i + 1)
+        return FloatArray(8) { a[it] + (b[it] - a[it]) * f }
+    }
+
+    private fun light(t: Tex, l: JSONObject, look: JSONObject): Tex {
         val cut = look.optJSONObject("cutout")
         val person = if (cut != null) mask(t, l.getString("clipId"), "${l.getString("source")} ${l.getLong("sourceTimeUs")}") else null
         val boxes = faces(look.optJSONArray("faces"), l.getLong("sourceTimeUs"))
@@ -144,7 +184,7 @@ class Smart(context: Context, private val pool: TexPool, private val copy: Progr
     }
 
     fun release() { worker.shutdown(); masks.values.forEach { it.release() }; masks.clear(); moving.values.forEach { it.release() }; moving.clear(); segmenter?.close(); segmenter = null }
-    private companion object { val KEYS = listOf("cutout", "privacy", "retouch", "denoise", "light", "flicker") }
+    private companion object { val KEYS = listOf("cutout", "privacy", "retouch", "denoise", "light", "flicker", "body"); val SHAPES = listOf("slim", "waist", "legs", "wide") }
 }
 
 /** Looks through a video once and reports what it found. Runs on a worker thread. */
@@ -184,6 +224,42 @@ class Analysis(private val context: Context, private val source: String, private
         return out.toString()
     }
 
+    /**
+     * Where one standing person is: [{t, p: [shoulders x, y, hips x, y, reach, top of the head, ankles, 1 when the legs are seen]}],
+     * as fractions of the picture with y down; the reach counts in heights of the picture.
+     */
+    fun body(from: Long, to: Long): String {
+        val finder = PoseDetection.getClient(PoseDetectorOptions.Builder()
+            .setDetectorMode(if (image) PoseDetectorOptions.SINGLE_IMAGE_MODE else PoseDetectorOptions.STREAM_MODE).build())
+        val out = JSONArray(); var calm: DoubleArray? = null
+        try {
+            val step = maxOf(133333L, (to - from) / 500)
+            var t = from
+            while (t <= to) {
+                val b = bitmap(t, 512) ?: break
+                val pose = Tasks.await(finder.process(InputImage.fromBitmap(b, 0)), 20, TimeUnit.SECONDS)
+                fun mark(i: Int) = pose.getPoseLandmark(i)?.takeIf { it.inFrameLikelihood > .5f }?.position
+                fun middle(i: Int, k: Int): DoubleArray? { val p = mark(i) ?: return null; val q = mark(k) ?: return null; return doubleArrayOf((p.x + q.x) / 2.0 / b.width, (p.y + q.y) / 2.0 / b.height) }
+                val s = middle(PoseLandmark.LEFT_SHOULDER, PoseLandmark.RIGHT_SHOULDER); val h = middle(PoseLandmark.LEFT_HIP, PoseLandmark.RIGHT_HIP)
+                val nose = mark(PoseLandmark.NOSE)
+                if (s != null && h != null && h[1] > s[1]) {
+                    val l = mark(PoseLandmark.LEFT_SHOULDER)!!; val r = mark(PoseLandmark.RIGHT_SHOULDER)!!
+                    val reach = maxOf(1.15 * abs(l.x - r.x) / b.height, .62 * (h[1] - s[1]))
+                    val head = if (nose != null) nose.y / b.height - (s[1] - nose.y / b.height) * .95 else s[1] - (h[1] - s[1]) * .55
+                    val feet = middle(PoseLandmark.LEFT_ANKLE, PoseLandmark.RIGHT_ANKLE)
+                    val now = doubleArrayOf(s[0], s[1], h[0], h[1], reach, head.coerceIn(0.0, 1.0), feet?.get(1) ?: 1.0, if (feet != null) 1.0 else 0.0)
+                    // The finder trembles a little; the shape must not.
+                    val v = calm?.let { c -> DoubleArray(8) { i -> if (abs(now[0] - c[0]) > .12) now[i] else c[i] + (now[i] - c[i]) * .45 } } ?: now
+                    calm = v
+                    out.put(JSONObject().put("t", t).put("p", JSONArray(v.map { Math.round(it * 1e4) / 1e4 })))
+                }
+                if (image) break
+                t += step
+            }
+        } finally { finder.close() }
+        return out.toString()
+    }
+
     private fun gray(us: Long, w: Int, h: Int): FloatArray? {
         val t = picture.at(us, false) ?: return null
         val b = snapshot(t, w, h, copy, pool)
@@ -195,7 +271,7 @@ class Analysis(private val context: Context, private val source: String, private
         return if (t.width >= t.height) side to maxOf(16, side * t.height / t.width) else maxOf(16, side * t.width / t.height) to side
     }
 
-    /** Follows the patch around (x, y) through the video. Flat list of time, x, y. */
+    /** Follows the patch around (x, y) through the video. Flat list of time, x, y, size (1 at the start) and turn in degrees. */
     fun track(from: Long, to: Long, x: Double, y: Double, size: Double): DoubleArray {
         val (w, h) = size(320)
         val r = (size * minOf(w, h) / 2).toInt().coerceIn(7, 40)
@@ -207,8 +283,23 @@ class Analysis(private val context: Context, private val source: String, private
             for (i in p.indices) { p[i] -= m; n += p[i] * p[i] }
             n = sqrt(n); for (i in p.indices) p[i] /= n
         }
-        val original = patch(first, px, py); var model = original
-        val out = ArrayList<Double>().apply { add(from.toDouble()); add(px.toDouble() / w); add(py.toDouble() / h) }
+        val ox = px; val oy = py
+        /** The first look, as it appears when the thing has become [s] times as large and has turned by [a]. */
+        fun seen(s: Float, a: Float): FloatArray {
+            val c = kotlin.math.cos(a) / s; val d = kotlin.math.sin(a) / s
+            return FloatArray(side * side) {
+                val i = it % side - r; val j = it / side - r
+                val sx = (ox + i * c + j * d).coerceIn(0f, w - 1.01f); val sy = (oy - i * d + j * c).coerceIn(0f, h - 1.01f)
+                val x0 = sx.toInt(); val y0 = sy.toInt(); val fx = sx - x0; val fy = sy - y0; val q = y0 * w + x0
+                (first[q] * (1 - fx) + first[q + 1] * fx) * (1 - fy) + (first[q + w] * (1 - fx) + first[q + w + 1] * fx) * fy
+            }.also { p -> val m = p.average().toFloat(); var n = 1e-3f; for (i in p.indices) { p[i] -= m; n += p[i] * p[i] }; n = sqrt(n); for (i in p.indices) p[i] /= n }
+        }
+        fun alike(p: FloatArray, q: FloatArray): Float { var s = 0f; for (i in p.indices) s += p[i] * q[i]; return s }
+        var large = 1f; var turned = 0f
+        var original = patch(first, px, py); var model = original
+        val out = ArrayList<Double>()
+        fun put(t: Long) { out.add(t.toDouble()); out.add(px.toDouble() / w); out.add(py.toDouble() / h); out.add(large.toDouble()); out.add(Math.toDegrees(turned.toDouble())) }
+        put(from)
         var vx = 0; var vy = 0; var lost = 0
         val step = 66667L
         var t = from + step
@@ -237,9 +328,16 @@ class Analysis(private val context: Context, private val source: String, private
                 px = bx; py = by; lost = 0
                 // Learns slow changes but never forgets the first look.
                 val now = patch(g, px, py)
+                // Has it come closer or turned? Only a clear gain counts, or the layer would tremble.
+                var top = alike(original, now) + .004f; var ns = large; var na = turned
+                for (ds in SIZES) for (da in TURNS) if (ds != 1f || da != 0f) {
+                    val sz = (large * ds).coerceIn(.35f, 3f); val v = alike(seen(sz, turned + da), now)
+                    if (v > top) { top = v; ns = sz; na = turned + da }
+                }
+                if (ns != large || na != turned) { large = ns; turned = na; original = seen(large, turned) }
                 model = FloatArray(model.size) { original[it] * .5f + model[it] * .3f + now[it] * .2f }
             } else { lost++; vx = 0; vy = 0; if (lost > 12) break }
-            if (lost == 0) { out.add(t.toDouble()); out.add(px.toDouble() / w); out.add(py.toDouble() / h) }
+            if (lost == 0) put(t)
             t += step
         }
         return out.toDoubleArray()
@@ -247,30 +345,31 @@ class Analysis(private val context: Context, private val source: String, private
 
     /**
      * Camera shake: how far every frame has to move to follow a calm path.
-     * Flat list of time, x, y as fractions of the picture.
+     * Flat list of time, x, y as fractions of the picture, and degrees.
      */
     fun steady(from: Long, to: Long): DoubleArray {
         val (w, h) = size(160)
         val step = 33333L
-        val times = ArrayList<Long>(); val xs = ArrayList<Float>(); val ys = ArrayList<Float>()
+        val times = ArrayList<Long>(); val xs = ArrayList<Float>(); val ys = ArrayList<Float>(); val turns = ArrayList<Float>()
         var before = gray(from, w, h) ?: throw IllegalStateException("the video cannot be read")
-        var x = 0f; var y = 0f
-        times.add(from); xs.add(0f); ys.add(0f)
+        var x = 0f; var y = 0f; var a = 0f
+        times.add(from); xs.add(0f); ys.add(0f); turns.add(0f)
         var t = from + step
         while (t <= to) {
             val g = gray(t, w, h) ?: break
-            val (dx, dy) = shift(before, g, w, h)
-            x += dx; y += dy
-            times.add(t); xs.add(x); ys.add(y)
+            val (dx, dy, da) = shift(before, g, w, h)
+            x += dx; y += dy; a += da
+            times.add(t); xs.add(x); ys.add(y); turns.add(a)
             before = g
             t += step
         }
         val out = ArrayList<Double>()
         for (i in times.indices) {
-            var sx = 0f; var sy = 0f; var n = 0f
-            for (k in maxOf(0, i - 30)..minOf(times.size - 1, i + 30)) { val q = (k - i) / 14f; val e = exp(-q * q); sx += xs[k] * e; sy += ys[k] * e; n += e }
+            var sx = 0f; var sy = 0f; var sa = 0f; var n = 0f
+            for (k in maxOf(0, i - 30)..minOf(times.size - 1, i + 30)) { val q = (k - i) / 14f; val e = exp(-q * q); sx += xs[k] * e; sy += ys[k] * e; sa += turns[k] * e; n += e }
             out.add(times[i].toDouble())
             out.add(((sx / n - xs[i]) / w).toDouble().coerceIn(-.07, .07)); out.add(((sy / n - ys[i]) / h).toDouble().coerceIn(-.07, .07))
+            out.add(Math.toDegrees((sa / n - turns[i]).toDouble()).coerceIn(-1.8, 1.8))
         }
         return out.toDoubleArray()
     }
@@ -284,9 +383,9 @@ class Analysis(private val context: Context, private val source: String, private
         return out.toDoubleArray()
     }
 
-    /** The movement most parts of the picture agree on, to a fraction of a pixel. */
-    private fun shift(a: FloatArray, b: FloatArray, w: Int, h: Int): Pair<Float, Float> {
-        val votes = ArrayList<Pair<Float, Float>>()
+    /** The movement and the tilt most parts of the picture agree on: pixels, pixels and radians. */
+    private fun shift(a: FloatArray, b: FloatArray, w: Int, h: Int): Triple<Float, Float, Float> {
+        val votes = ArrayList<Pair<Float, Float>>(); val places = ArrayList<Pair<Float, Float>>()
         val r = 7
         for (gy in 1..4) for (gx in 1..5) {
             val cx = w * gx / 6; val cy = h * gy / 5
@@ -301,9 +400,20 @@ class Analysis(private val context: Context, private val source: String, private
             for (dy in -9..9) for (dx in -9..9) { val c = cost(dx, dy); if (c < best) { best = c; bx = dx; by = dy } }
             fun fine(l: Float, c: Float, n: Float) = if (l + n - 2 * c <= 0) 0f else ((l - n) / (2 * (l + n - 2 * c))).coerceIn(-.5f, .5f)
             votes.add(bx + fine(cost(bx - 1, by), best, cost(bx + 1, by)) to by + fine(cost(bx, by - 1), best, cost(bx, by + 1)))
+            places.add(cx - w / 2f to cy - h / 2f)
         }
-        if (votes.size < 3) return 0f to 0f
-        return votes.map { it.first }.sorted()[votes.size / 2] to votes.map { it.second }.sorted()[votes.size / 2]
+        if (votes.size < 3) return Triple(0f, 0f, 0f)
+        val mx = votes.map { it.first }.sorted()[votes.size / 2]; val my = votes.map { it.second }.sorted()[votes.size / 2]
+        // Parts that move on their own, such as people, do not count for the tilt.
+        val good = votes.indices.filter { abs(votes[it].first - mx) < 3.5f && abs(votes[it].second - my) < 3.5f }
+        if (good.size < 6) return Triple(mx, my, 0f)
+        val cx = good.map { places[it].first }.average().toFloat(); val cy = good.map { places[it].second }.average().toFloat()
+        val ux = good.map { votes[it].first }.average().toFloat(); val uy = good.map { votes[it].second }.average().toFloat()
+        var cross = 0f; var size = 1e-3f
+        for (i in good) { val px = places[i].first - cx; val py = places[i].second - cy; cross += px * (votes[i].second - uy) - py * (votes[i].first - ux); size += px * px + py * py }
+        val tilt = (cross / size).coerceIn(-.05f, .05f)
+        // What the middle of the picture did, without the part that the tilt causes elsewhere.
+        return Triple(ux + tilt * cy, uy - tilt * cx, tilt)
     }
 
     /** Average red, green, blue, spread of brightness and saturation, 0 to 1. */
@@ -323,4 +433,5 @@ class Analysis(private val context: Context, private val source: String, private
     }
 
     fun release() { picture.release(); pool.release(); egl.release() }
+    private companion object { val SIZES = floatArrayOf(1f, .96f, 1.04f); val TURNS = floatArrayOf(0f, -.035f, .035f) }
 }

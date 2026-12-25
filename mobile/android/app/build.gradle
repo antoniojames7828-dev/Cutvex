@@ -61,5 +61,6 @@ dependencies {
     // On-device recognition. The models are inside the app, so nothing is sent anywhere.
     implementation "com.google.mlkit:segmentation-selfie:16.0.0-beta6"
     implementation "com.google.mlkit:face-detection:16.1.7"
+    implementation "com.google.mlkit:pose-detection:18.0.0-beta5"
     implementation "com.google.mlkit:translate:17.0.3"
 }

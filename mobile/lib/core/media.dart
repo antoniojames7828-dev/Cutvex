@@ -85,11 +85,16 @@ class Media {
   static Future<List<dynamic>> faces(p.Clip c) async => jsonDecode((await _channel.invokeMethod<String>(
       'faces', {'uri': c.source, 'image': c.isImage, 'fromUs': c.inUs, 'toUs': c.outUs}))!) as List<dynamic>;
 
-  /// Flat list of time, x, y.
+  /// Where one standing person is, for the shape sliders.
+  static Future<List<dynamic>> body(p.Clip c) async => jsonDecode((await _channel.invokeMethod<String>(
+      'body', {'uri': c.source, 'image': c.isImage, 'fromUs': c.inUs, 'toUs': c.outUs}))!) as List<dynamic>;
+
+  /// Flat list of time, x, y, size and turn.
   static Future<List<double>> track(p.Clip c, int fromUs, int toUs, double x, double y, double size) async =>
       (await _channel.invokeListMethod<double>(
           'track', {'uri': c.source, 'fromUs': fromUs, 'toUs': toUs, 'x': x, 'y': y, 'size': size}))!;
 
+  /// Flat list of time, x, y and tilt.
   static Future<List<double>> steady(p.Clip c) async =>
       (await _channel.invokeListMethod<double>('steady', {'uri': c.source, 'fromUs': c.inUs, 'toUs': c.outUs}))!;
 
