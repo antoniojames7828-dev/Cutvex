@@ -133,13 +133,13 @@ class PreviewPlayer(activity: Activity, messenger: BinaryMessenger, private val 
 
         init {
             producer.setCallback(object : TextureRegistry.SurfaceProducer.Callback {
-                override fun onSurfaceAvailable() { run { egl?.attach(producer.surface); draw() } }
-                override fun onSurfaceDestroyed() { run { egl?.attach(null) } }
+                override fun onSurfaceAvailable() { onDrawing { egl?.attach(producer.surface); draw() } }
+                override fun onSurfaceDestroyed() { onDrawing { egl?.attach(null) } }
             })
         }
 
         /** Runs on the drawing thread. A problem is reported, never a crash. */
-        private fun run(work: () -> Unit) {
+        private fun onDrawing(work: () -> Unit) {
             gl.post {
                 if (closed) return@post
                 try { work() } catch (e: Exception) { Log.e("Cutvex", "preview", e); send(error = e.message ?: e.javaClass.simpleName) }
@@ -147,7 +147,7 @@ class PreviewPlayer(activity: Activity, messenger: BinaryMessenger, private val 
         }
 
         fun setProject(json: String, us: Long, done: () -> Unit) {
-            run {
+            onDrawing {
                 stopSound()
                 val next = NativeTimeline(json)
                 timeline?.release()
@@ -161,7 +161,7 @@ class PreviewPlayer(activity: Activity, messenger: BinaryMessenger, private val 
                 send()
             }
             gl.post { main.post(done) }
-            run { timeline?.let { compositor?.prepare(it.project) } }
+            onDrawing { timeline?.let { compositor?.prepare(it.project) } }
         }
 
         private var want = 720     // as many pixels as the picture has on the screen, so that it is sharp there
@@ -170,7 +170,7 @@ class PreviewPlayer(activity: Activity, messenger: BinaryMessenger, private val 
         private var slow = 0
 
         /** The picture on the screen has a new size. */
-        fun show(side: Int) = run {
+        fun show(side: Int) = onDrawing {
             val s = side.coerceIn(320, 1080) / 2 * 2
             if (s > want * 1.05 || s < want * .6) { want = s; timeline?.let { if (resize(it)) draw() } }
         }
@@ -187,7 +187,7 @@ class PreviewPlayer(activity: Activity, messenger: BinaryMessenger, private val 
         }
 
         fun seek(us: Long, hurry: Boolean, done: () -> Unit) {
-            run {
+            onDrawing {
                 stopSound(); position = us
                 compositor?.hurry = hurry; compositor?.live = hurry
                 try { draw() } finally { compositor?.hurry = false; compositor?.live = false }
@@ -197,7 +197,7 @@ class PreviewPlayer(activity: Activity, messenger: BinaryMessenger, private val 
         }
 
         /** Shows the picture again after the app comes back to the front. */
-        fun refresh() = run { if (speaker == null) draw() }
+        fun refresh() = onDrawing { if (speaker == null) draw() }
 
         private val moved = java.util.concurrent.atomic.AtomicBoolean(false)
         @Volatile private var newest: String? = null
@@ -206,10 +206,10 @@ class PreviewPlayer(activity: Activity, messenger: BinaryMessenger, private val 
         fun nudge(json: String?) {
             newest = json
             if (moved.getAndSet(true)) return
-            run { moved.set(false); compositor?.nudge = newest?.let { JSONObject(it) }; if (speaker == null) draw() }
+            onDrawing { moved.set(false); compositor?.nudge = newest?.let { JSONObject(it) }; if (speaker == null) draw() }
         }
 
-        fun play(us: Long, range: Pair<Long, Long>?) = run { loop = range; drawn = -1; restart(us); screen.removeFrameCallback(step); screen.postFrameCallback(step) }
+        fun play(us: Long, range: Pair<Long, Long>?) = onDrawing { loop = range; drawn = -1; restart(us); screen.removeFrameCallback(step); screen.postFrameCallback(step) }
 
         private fun restart(us: Long) {
             stopSound()
@@ -218,7 +218,7 @@ class PreviewPlayer(activity: Activity, messenger: BinaryMessenger, private val 
             compositor?.live = true
         }
 
-        fun pause() = run { val was = speaker != null; loop = null; stopSound(); if (was) send() }
+        fun pause() = onDrawing { val was = speaker != null; loop = null; stopSound(); if (was) send() }
 
         private fun stopSound() {
             if (shownFrames > 0) Log.i("Cutvex", "played $shownFrames frames, $lateFrames left out, ${drawNs / shownFrames / 1000} us each at ${width}x$height")
@@ -247,7 +247,7 @@ class PreviewPlayer(activity: Activity, messenger: BinaryMessenger, private val 
             val ms = (System.nanoTime() - began) / 1000000
             if (ms > 500) Log.i("Cutvex", "slow frame $ms ms at $position us, ${width}x$height")
             // A phone that cannot keep up gets a smaller preview. Exports are always full size.
-            slow = if (speaker != null && ms > 34) slow + 1 else maxOf(0, slow - 1)
+            slow = if (speaker != null && ms > 34) slow + (if (ms > 120) 4 else 1) else maxOf(0, slow - 1)
             if (slow > 12 && short > 360) {
                 slow = 0; limit = if (short > 720) 720 else if (short > 540) 540 else 360
                 Log.i("Cutvex", "preview now $short")
