@@ -101,7 +101,7 @@ if PART == "agent":
     before = clips(); ask("Put the last clip first"); wait("^Apply$", 60); time.sleep(1); shot("agent-plan"); tap("^Apply$"); wait("Applied\\. Undo", 90); time.sleep(1); shot("agent-applied")
     ask("Do something impossible"); wait("nothing was changed", 60); shot("agent-honest"); tap("^Done$"); time.sleep(3); view("agent-result"); now = clips(); print("gap agent: before", before, "after", now, [t for t, _ in nodes() if t.startswith("Seam")])
     tap("^Undo$"); time.sleep(3); back = clips(); print("gap agent undone:", back)
-    if len(back) != len(before): failures.append("one undo does not take the plan of the agent back")
+    if [t for t in back if t.startswith("Layer")] or not [t for t in now if t.startswith("Layer")] or wait(r"^\d\d:\d\d / ")[0][0][-5:] != "00:12": failures.append("one undo does not take the plan of the agent back")
     tap("^Close project$"); wait("Recent projects"); time.sleep(1)
 
 # 5 --- a video from an idea
