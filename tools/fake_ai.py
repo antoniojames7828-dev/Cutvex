@@ -26,6 +26,7 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         p = self.path
         if p.startswith("/files/"): return self.answer(open(os.path.join(FILES, os.path.basename(p)), "rb").read())
+        if "/models/search" in p: return self.answer({"result": [], "success": True})
         job = p.split("/requests/")[1].split("/")[0]
         if p.endswith("/status"):
             polls[job] = polls.get(job, 0) + 1
@@ -35,6 +36,7 @@ class Handler(BaseHTTPRequestHandler):
         body = json.loads(self.rfile.read(int(self.headers["content-length"])) or b"{}"); p = self.path
         if p.endswith("/chat/completions"):
             if body.get("tools"): said, calls = agent(body)
+            elif "word OK" in body["messages"][-1]["content"]: said, calls = "OK", []
             else:
                 said, calls = json.dumps({"title": "Leo dances", "character": "a boy of eight with curly brown hair, a red shirt and blue trousers", "style": "warm light, hand-held camera", "music": "big_energy",
                                           "language": "en", "scenes": [{"seconds": 5, "title": t, "picture": q, "voice": v} for t, q, v in SCENES[:int(re.search(r"Exactly (\d+)", body["messages"][0]["content"])[1])]]}), []

@@ -78,6 +78,17 @@ jobs:
       - name: Get the speech model for captions
         working-directory: .
         run: tools/get_speech_model.sh
+      # The same test signature for every build, so that a new APK installs over the last one and projects stay.
+      # It is made here once and kept in the build cache, never in the repository. A shop release needs its own key.
+      - uses: actions/cache@v4
+        with:
+          path: ~/.android/debug.keystore
+          key: cutvex-test-signature-v1
+      - name: Test signature
+        run: |
+          mkdir -p ~/.android
+          test -f ~/.android/debug.keystore || keytool -genkeypair -keystore ~/.android/debug.keystore -storepass android -keypass android -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Cutvex Test"
+          keytool -list -v -keystore ~/.android/debug.keystore -storepass android | grep SHA256:
       - name: Build APK
         # The run number makes every build count as newer than the last one.
         run: |

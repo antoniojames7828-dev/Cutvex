@@ -111,6 +111,15 @@ def test_a_short_limit_is_only_a_short_rest(monkeypatch):
     assert 0 < models._rest["gemini"][0] - models.time.time() < 30
 
 
+def test_a_short_trouble_does_not_block_the_only_model(monkeypatch):
+    monkeypatch.setenv("GEMINI_API_KEY", "k")
+    def broken(q): raise httpx.ConnectError("no")
+    fake(monkeypatch, broken)
+    assert post("script", {"topic": "sea"}).status_code == 502
+    fake(monkeypatch, lambda q: answer("back"))
+    assert post("script", {"topic": "sea"}).json()["text"] == "back"
+
+
 def test_a_wrong_key_is_named_and_never_shown(monkeypatch):
     monkeypatch.setenv("GEMINI_API_KEY", "topsecret")
     fake(monkeypatch, lambda q: httpx.Response(400, text="API key not valid: topsecret"))

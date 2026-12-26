@@ -4,7 +4,16 @@ To continue in a new session: read this file, PLAN.md and `engine/README.md`, th
 After changing a status, edit `tools/status.txt` and run `python3 tools/progress.py`.
 
 - **Branches:** one per phase, `phase-1` to `phase-6`; each contains the ones before it. Nothing is merged into `main`.
-- **Next step:** the user tries cutvex-124 on his phone, sets up the server if he wants the AI tools, and says yes or no to tools 23, 24, 25 and 96 (cost below). Then fix what he finds, then iOS
+- **Next step (order of 26 December, PLAN.md section 10):** section 1 is built; section 9 (AI) is built and waits for the user, who sets up his server one step at a time; then sections 2 to 8. NEXTUSER
+- **Update of 26 December, section by section:**
+
+   | Section | State |
+   |---|---|
+   | 1 Fix first | Built and tested on the emulated phone; the user must confirm the speed on his phone (All 100 tools, Speed report) |
+   | 9 AI | Built and tested with a stand-in service; not yet tried with a real Google key |
+   | 2 Bigger timeline, 3 Audio and delete, 4 Effects, 5 Captions, 6 Transitions, 7 Filters, 8 Templates | Not started. Today the app has 38 effects, 28 transitions, 16 filters and 20 templates |
+
+- **Speed, 3-minute project with 90 captions, music, voice and overlays (tools/speed_test.py), before and after, slowest tenth of the frames, computing time in the app:** scrolling 17.2 to 5.1 ms, trimming 21.3 to 7.4 ms, playing 33.0 to 18.8 ms, zooming 7.4 to 5.9 ms. The emulator has no graphics chip, so its drawing time says nothing about a phone
 - **Tests:** `tools/new_test.py` (templates, copy and paste, AI Agent, video from an idea; the AI companies are replaced by `tools/fake_ai.py`), `tools/tools_test.py` (recognition and sound tools measured on real footage), `tools/panels_test.py` (typing, captions from real speech, subtitle file, effects, filters, masks, keyframes, remove background, export); `tools/phone_test.py` (every tool once) and `tools/feature_test.py` (the user's list of 24 December, with four videos, preview against export); `tools/check_shaders.py` checks every shader strictly
 - **Newest APK:** [cutvex-124](https://github.com/antoniojames7828-dev/Cutvex/actions/runs/51918117549/artifacts/17900373812) for nearly every phone, [cutvex-124-32bit](https://github.com/antoniojames7828-dev/Cutvex/actions/runs/51918117549/artifacts/17900751766) for old ones. Update of 25 December; all seven emulated-phone tests, 35 screen tests, 9 server tests and 34,891 engine checks passed
 - **Older APKs** (need a GitHub sign-in, kept until March 2027): Phase 1 [cutvex-11](https://github.com/antoniojames7828-dev/Cutvex/actions/runs/51427840106/artifacts/17703705837), Phase 2 [cutvex-68](https://github.com/antoniojames7828-dev/Cutvex/actions/runs/51490484027/artifacts/17728353538), Phase 3 [cutvex-64](https://github.com/antoniojames7828-dev/Cutvex/actions/runs/51483420013/artifacts/17724899528), Phase 4 [cutvex-66](https://github.com/antoniojames7828-dev/Cutvex/actions/runs/51483421033/artifacts/17726940717), Phase 5 [cutvex-72](https://github.com/antoniojames7828-dev/Cutvex/actions/runs/51503705259/artifacts/17733879418), Phase 6 [cutvex-98](https://github.com/antoniojames7828-dev/Cutvex/actions/runs/51728711616/artifacts/17826632097) for nearly every phone, and [cutvex-98-32bit](https://github.com/antoniojames7828-dev/Cutvex/actions/runs/51728711616/artifacts/17826632103) for old ones that refuse the first. Phase 6 contains everything. The APKs of phases 1 to 5 can stay black on phones with a Mali graphics chip (blur.frag); only Phase 6 has the fix
@@ -16,26 +25,17 @@ something is missing, or it has not been checked with real footage. The preview 
 ## What you need to set up
 
 1. **The screen design images** from PLAN.md section 7. They never arrived; the screens follow the written description.
-2. **A server for the AI tools.** Steps for beginners: `backend/README.md`, and in the app under AI button, Server. You can start for free:
+2. **A server for the AI tools.** Steps for beginners: `backend/README.md`, and in the app under AI, Server. Everything there is free:
 
-   | Setting on the server | What for | Free or paid (25 December 2026) |
+   | Setting on the server | What for | Free today (checked 26 December 2026) |
    |---|---|---|
-   | `APP_TOKEN` | A long password you make up; type the same one in the app | - |
-   | `GEMINI_API_KEY` | AI Agent, scripts, scene lists (16, 20) | Free daily allowance at Google |
-   | `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_API_TOKEN` | AI pictures and stickers (15, 80), moving pictures | Free, about 170 pictures a day |
-   | `FAL_KEY` | AI videos (13, 14) | Paid: $0.04 a second, $0.08 with the same character |
-   | `OPENAI_API_KEY` | Another model for the Agent | Paid: from $5 credit |
-   | `ELEVENLABS_API_KEY` | Voice cloning (22), server part only | Paid |
+   | `APP_TOKEN` | A password you make up, at least 10 letters and numbers | - |
+   | `GEMINI_API_KEY` | AI Agent, scripts, scene lists (16, 20) | yes, daily limit set by Google; in Europe for own use only |
+   | `GROQ_API_KEY`, `SAMBANOVA_API_KEY`, `OPENROUTER_API_KEY` | Stand in when Google's limit is used up | 100, 20 and 50 requests a day |
+   | `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_API_TOKEN` | AI pictures and stickers (15, 80), moving pictures (94) | about 170 pictures a day |
 
-3. **Four tools that wait for your yes**, with service and cost:
-
-   | Tool | Service | Cost |
-   |---|---|---|
-   | 23 Music composer | Google Lyria 3.5 | about $0.08 a song, or ElevenLabs Music at $0.15 a minute |
-   | 24 Automatic B-roll | Pexels stock footage | Free key, 200 searches an hour |
-   | 25 Avatar presenter | HeyGen | from about $1 a minute, best quality about $7; at least $5 credit |
-   | 96 Cloud backup | Cloudflare R2 | Free up to 10 GB, then $0.015 per GB a month |
-4. **A permanent signing key** in the GitHub secrets. Until then every new APK needs the old app uninstalled first, which deletes its projects.
+3. **Paid models and services are locked** (13, 14, 22, 23, 25). The list is in `backend/models.json`. Tools 24 (Pexels, free key) and 96 (Cloudflare R2, free up to 10 GB) wait for your yes.
+4. **A permanent signing key** before the app goes into a shop. Test APKs from now on share one signature, so they install over each other.
 
 **Totals:** Done: 70, Not done (waiting for you): 12, Partly done: 18
 
@@ -53,19 +53,19 @@ something is missing, or it has not been checked with real footage. The preview 
 | 10 | Reverse playback | 2 | Done | Preview of reversed clips can be slow on weak phones |
 | 11 | Duplicate/copy clip with effects & keyframes | 2 | Done | Also copy, paste at the playhead and choose several clips; one undo takes a paste back |
 | 12 | Multi-step Undo/Redo command history stack | 2 | Done | 100 steps, until the project is closed |
-| 13 | AI Text-to-Video generator (inserts directly to timeline) | 5 | Not done (waiting for you) | Works in tests with a stand-in service. Your server needs FAL_KEY (paid). Free instead: moving pictures |
-| 14 | AI Image-to-Video animator | 5 | Not done (waiting for you) | Works in tests with a stand-in service. Your server needs FAL_KEY (paid) |
+| 13 | AI Text-to-Video generator (inserts directly to timeline) | 5 | Not done (waiting for you) | Paid models are locked for now (coming soon). Free instead: moving pictures |
+| 14 | AI Image-to-Video animator | 5 | Not done (waiting for you) | Paid models are locked for now (coming soon) |
 | 15 | AI Text-to-Image generator | 5 | Not done (waiting for you) | Works in tests with a stand-in service. Your server needs the free Cloudflare keys |
-| 16 | AI Auto-Sequencer & story arranger | 5 | Not done (waiting for you) | The agent changes the order on request; needs your server and the free GEMINI_API_KEY. It cannot see what is in the pictures |
+| 16 | AI Auto-Sequencer & story arranger | 5 | Not done (waiting for you) | The agent changes the order on request; needs your server and your free Google key. It cannot see what is in the pictures |
 | 17 | AI Smart Rough-Cut (auto-silence & bad-take remover) | 5 | Done | Silence, repeated sentences and shaky or dark parts are found on the phone |
 | 18 | AI Auto-Transition placer on `clip|clip` seams | 5 | Partly done | Looks at movement, light and colour on both sides of a cut. Rules, not an AI model |
 | 19 | AI Auto-Effect & color matcher | 5 | Partly done | Matches light, warmth and colour, and picks a filter from the picture. Rules, not an AI model |
-| 20 | AI Scriptwriter | 5 | Not done (waiting for you) | Works in tests with a stand-in service. Needs your server and the free GEMINI_API_KEY |
+| 20 | AI Scriptwriter | 5 | Not done (waiting for you) | Works in tests with a stand-in service. Needs your server and your free Google key |
 | 21 | AI Voiceover & Text-to-Speech (TTS) inserter | 5 | Done | Uses the phone's own voices; quality depends on the phone |
-| 22 | AI Voice cloning | 5 | Not done (waiting for you) | Only the server part is built, with a consent check. Needs ELEVENLABS_API_KEY and an app screen |
-| 23 | AI Background music composer | 5 | Not done (waiting for you) | Waiting for your yes: Google Lyria, about $0.08 a song |
+| 22 | AI Voice cloning | 5 | Not done (waiting for you) | Locked for now: a paid service |
+| 23 | AI Background music composer | 5 | Not done (waiting for you) | Locked for now: a paid service |
 | 24 | AI Auto-B-Roll overlay inserter | 5 | Not done (waiting for you) | Waiting for your yes: Pexels, free key |
-| 25 | AI Digital Avatar presenter | 5 | Not done (waiting for you) | Waiting for your yes: HeyGen, from about $1 a minute |
+| 25 | AI Digital Avatar presenter | 5 | Not done (waiting for you) | Locked for now: a paid service |
 | 26 | AI One-Click "Make It Viral" full-timeline polish | 5 | Done | Cuts silence, matches colours, adds transitions, a filter, captions and music |
 | 27 | Tappable `clip|clip` seam trigger | 2 | Done |  |
 | 28 | 2-second auto-loop GPU seam preview on tap | 2 | Done |  |
@@ -134,7 +134,7 @@ something is missing, or it has not been checked with real footage. The preview 
 | 91 | Real-time DSP voice changers & mic filters | 3 | Partly done | Eight effects built, not checked by ear |
 | 92 | 5-Band parametric audio equalizer (EQ) | 3 | Partly done | Built, not checked by ear |
 | 93 | 3-second brand splash & background C++/GPU warm-up | 1 | Done |  |
-| 94 | Dual-entry front page (AI Agent Studio + Manual Gallery Edit + Saved Drafts) | 1 | Not done (waiting for you) | Whole flow works in tests with a stand-in service. Needs your server; moving pictures are free, real videos cost $0.04 a second |
+| 94 | Dual-entry front page (AI Agent Studio + Manual Gallery Edit + Saved Drafts) | 1 | Not done (waiting for you) | Whole flow works in tests with a stand-in service. Needs your server and free Cloudflare keys; makes moving pictures, not real video |
 | 95 | Real-time auto-save & crash recovery | 2 | Done | Saved after every edit, with a backup copy |
 | 96 | Optional cloud draft backup & sync (Cloudflare R2 / AWS S3) | 6 | Not done (waiting for you) | Waiting for your yes: Cloudflare R2, free up to 10 GB |
 | 97 | Custom video cover & thumbnail designer | 6 | Done |  |

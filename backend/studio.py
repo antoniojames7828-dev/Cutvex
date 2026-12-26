@@ -155,8 +155,10 @@ async def chat(wanted: str, messages: list[dict], **more) -> tuple[dict, dict]:
     if not ready:
         raise HTTPException(503, f"This tool is not set up yet. The server needs {', '.join(missing(of[0])) if of else 'a text model'}.")
     problems = []
+    # A short trouble with the connection must not stop the only model there is.
+    hopeful = not any(awake(m) for m in ready)
     for m in ready:
-        if not awake(m):
+        if not awake(m) and not (hopeful and "limit" not in resting(m)["why"]):
             problems.append((m, resting(m)["why"]))
             continue
         try:
