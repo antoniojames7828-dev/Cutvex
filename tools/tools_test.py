@@ -90,9 +90,11 @@ def skin(f):
         for (u, v, w, h) in r[:1]: c = g[v + h // 2:v + h * 3 // 4, u + w // 5:u + w * 4 // 5]; out.append(cv2.Laplacian(c, cv2.CV_64F).var())
     return float(np.mean(out)) if out else 0
 a, b = skin(source("face.mp4")), skin(part(2)); verdict("smooth skin (fine detail in the cheeks)", round(a, 1), round(b, 1), 0 < b < a * .8)
-clean = source("clean.mp4"); n = source("noisy.mp4"); e = part(3); k = min(len(clean), len(n), len(e)); def level(a, b):
+clean = source("clean.mp4"); n = source("noisy.mp4"); e = part(3); k = min(len(clean), len(n), len(e))
+def level(a, b):
     """Phones and ffmpeg turn colours into numbers a little differently: only what is left after evening that out is noise."""
-    return np.stack([np.polyval(np.polyfit(a[..., c].ravel().astype("f4"), b[..., c].ravel().astype("f4"), 1), a[..., c]) for c in range(3)], -1).clip(0, 255).astype("u1")
+    p = np.c_[a.reshape(-1, 3), np.full(a.shape[0] * a.shape[1], 255)].astype("f4"); m = np.linalg.lstsq(p[::7], b.reshape(-1, 3)[::7].astype("f4"), rcond=None)[0]
+    return (p @ m).reshape(a.shape).clip(0, 255).astype("u1")
 psnr = lambda x: float(np.mean([max(cv2.PSNR(level(x[i], clean[j]), clean[j]) for j in range(max(0, i - 2), min(len(clean), i + 3))) for i in range(5, k - 5, 9)]))
 a, b = psnr(n), psnr(e); verdict("less noise (dB against the clean video)", round(a, 1), round(b, 1), b > a + 2)
 x, y_ = source("body.mp4"), part(4); cv2.imwrite(f"{OUT}/93-body.png", np.hstack([x[40], y_[40]])); d = float(np.abs(x[40].astype(int) - y_[40]).mean()); verdict("body shape (difference to the original)", 0, round(d, 2), d > 1.2)
