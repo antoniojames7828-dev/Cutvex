@@ -12,6 +12,7 @@ import 'app_state.dart';
 import 'engine.dart';
 import 'media.dart';
 import 'project.dart';
+import 'speed.dart';
 import 'subtitles.dart';
 
 /// Connects one open project: engine state, native preview and playhead.
@@ -163,7 +164,9 @@ class EditorController extends ChangeNotifier {
 
   /// Runs a command and refreshes the screen. Returns an error message, or null.
   /// Edits that follow each other with the same [join] form a single undo step.
-  String? edit(String command, [Map<String, Object?> params = const {}, Object? join]) {
+  String? edit(String command, [Map<String, Object?> params = const {}, Object? join]) => Speed.edit(command, () => _edit(command, params, join));
+
+  String? _edit(String command, Map<String, Object?> params, Object? join) {
     final group = join ?? holding;
     try {
       result = engine.run(command, params);
@@ -913,6 +916,7 @@ class EditorController extends ChangeNotifier {
     final news = lost.length != missing.length;
     missing = lost;
     playing = e['playing'] as bool;
+    if (playing != wasPlaying) Speed.doing(playing ? 'play' : 'still');
     if (e['error'] != null) playerError = 'A clip cannot be read: ${e['error']}';
     if (playing) {
       // Reports arrive a little early or late. Small differences are taken in gently, so the timeline glides.

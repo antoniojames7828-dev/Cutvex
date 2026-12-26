@@ -45,7 +45,7 @@ def log(word): return [l.split("Cutvex")[-1] for l in adb("logcat", "-d", check=
 
 
 def perf(name):
-    print("gap", name, "|".join(log("played ")[-2:] + log("Cutvex screen")[-3:] + log("slow frame")[-2:] + log("preview now")[-1:]), flush=True)
+    print("gap", name, "|".join(log("played ")[-2:] + log("Cutvex speed")[-3:] + log("slow frame")[-2:] + log("preview now")[-1:]), flush=True)
 
 
 # 1 --- how smooth: play all, then drag quickly to and fro

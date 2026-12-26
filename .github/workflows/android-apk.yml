@@ -108,18 +108,33 @@ jobs:
       - name: Show download link
         run: echo "### [Download cutvex-${{ github.run_number }}.apk](${{ steps.upload.outputs.artifact-url }})" >> "$GITHUB_STEP_SUMMARY"
 
+  # Which phone tests run: all of them, or only those a commit message names, as in "[only speed_test tools_test]".
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      tests: ${{ steps.pick.outputs.tests }}
+    steps:
+      - id: pick
+        env:
+          MESSAGE: ${{ github.event.head_commit.message }}
+        run: |
+          python3 - <<'P' >> "$GITHUB_OUTPUT"
+          import json, os, re
+          every = [("phone_test", ""), ("feature_test", ""), ("panels_test", ""), ("tools_test", ""), ("speed_test", ""), ("new_test", "templates"), ("new_test", "editing"), ("new_test", "agent")]
+          only = re.search(r"\[only ([\w ]+)\]", os.environ.get("MESSAGE") or "")
+          names = only.group(1).split() if only else None
+          print("tests=" + json.dumps([{"test": t, "part": p} for t, p in every if names is None or t in names or p and p in names]))
+          P
+
   # The APK can already be downloaded while this runs.
   try-on-phone:
-    needs: build-android
+    needs: [ build-android, plan ]
     runs-on: ubuntu-latest
     timeout-minutes: 90
     strategy:
       fail-fast: false
       matrix:
-        test: [ phone_test, feature_test, panels_test, tools_test, new_test ]
-        part: [ "" ]
-        exclude: [ { test: new_test, part: "" } ]
-        include: [ { test: new_test, part: templates }, { test: new_test, part: editing }, { test: new_test, part: agent } ]
+        include: ${{ fromJSON(needs.plan.outputs.tests) }}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/download-artifact@v8

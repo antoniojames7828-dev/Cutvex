@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 import '../core/editor_controller.dart';
 import '../core/look.dart';
 import '../core/project.dart' as p;
+import '../core/speed.dart';
 import '../core/thumbs.dart';
 import 'parts.dart';
 
@@ -220,6 +221,7 @@ class _TimelineViewState extends State<TimelineView> with SingleTickerProviderSt
             _dragPos = _c.playhead.value.toDouble();
           },
           onScaleUpdate: (d) {
+            Speed.doing(d.pointerCount > 1 ? 'zoom' : 'scroll');
             if (d.pointerCount > 1) {
               setState(() => _pps = (_startPps * d.scale).clamp(8.0, 400.0));
               return;
@@ -624,6 +626,7 @@ child: Center(child: KeyframeIcon(filled: true, size: t == here ? 20 : 13, color
                 _fling.stop();
                 HapticFeedback.selectionClick();
                 setState(() {
+                  Speed.doing('trim');
                   _trimId = c.id;
                   _trimLeft = isLeft;
                   _trimPx = 0;
