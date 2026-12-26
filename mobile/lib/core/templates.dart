@@ -486,7 +486,7 @@ void _bibleVerse(TemplateKit k) {
     k.scene(i, i == 0 ? 4.2 : 4, filter: 'lastLight', much: .8, zoom: i.isEven ? .1 : -.1);
     k.cut('breathe', 1);
   }
-  k.grade(0, 0, effect: 'openSky', mix: .8);
+  k.grade(0, 0, effect: 'heavenlyLight', mix: .8, z: 2);
   if (k.last > 0) k.grade(1, k.last, effect: 'goldDust', mix: .7);
   k.shape(0, 'rect', {'color': '#A0070A14', 'radius': .06, ..._soft}, until: k.last, w: .86, h: .46, y: .08, z: 3);
   k.shape(0, 'outline', {'color': gold, 'stroke': .006, 'radius': .06, ..._soft}, until: k.last, w: .82, h: .435, y: .08, z: 4);
@@ -505,7 +505,7 @@ void _morningPrayer(TemplateKit k) {
   }
   k.grade(0, 0, effect: 'sunriseSky', mix: .75);
   k.shape(0, 'wave', {'color': '#FFF3DC', 'waves': 1.5}, until: k.last, h: .36, y: .33, z: 1);
-  k.text(0, k.word(0), _t('Pacifico', .12, '#B4532A', {'in': 'slideUp', 'animSec': 1}), y: .235, until: k.last);
+  k.text(0, k.word(0), _t('Pacifico', .088, '#B4532A', {'in': 'slideUp', 'animSec': 1}), y: .235, until: k.last);
   for (var i = 0; i < n; i++) {
     k.text(i, k.word(1 + i % 3), _t('Kanit', .056, '#6B3A22', {'wordIn': 'slide', 'in': 'none'}), at: .5, y: .36);
   }
@@ -549,7 +549,7 @@ void _newYear(TemplateKit k) {
     k.text(scene, numbers[i], _t('Anton', .52, '#FFFFFF', {'in': 'zoom', 'animSec': .22, 'out': 'none', 'shadow': .1}));
   }
   k.text(0, k.word(3), _t('Barlow', .055, gold, {'spacing': .3, 'caps': true}), y: -.38, until: math.max<int>(0, n - 2));
-  k.grade(k.last, k.last, effect: 'fireworks');
+  k.grade(k.last, k.last, effect: 'fireworks', z: 2);
   k.text(k.last, k.word(4), _t('Limelight', .105, gold, {'fx': 'shimmer', 'in': 'slideDown', 'animSec': .8}), at: .2, y: -.15);
   k.text(k.last, k.word(5), _t('Monoton', .27, '#FFFFFF', {'fx': 'neon', 'glowColor': '#FF9D2E', 'in': 'pop'}), at: .7, y: .03);
   k.text(k.last, k.word(6), _t('Satisfy', .09, '#FFFFFF', {'shadow': .2, 'in': 'fade'}), at: 1.5, y: .24);
@@ -579,7 +579,7 @@ void _memories(TemplateKit k) {
 
 /// A tear-off calendar: every picture is a day with its number on red.
 void _calendar(TemplateKit k) {
-  k.background({'type': 'solid', 'color': '#E9E2D6'});
+  k.background({'type': 'solid', 'color': '#FFFFFF'});
   final n = k.count(5);
   for (var i = 0; i < n; i++) {
     k.scene(i, 2.4, w: .84, h: .5, y: -.055, frame: {'shadow': .3}, filter: 'postcard', much: .35, zoom: .05);
@@ -587,8 +587,8 @@ void _calendar(TemplateKit k) {
     k.text(i, k.word(1 + i % 5), _t('PassionOne', .23, '#2B2B2B', {'in': 'slideDown', 'animSec': .3, 'out': 'none'}), at: .25, x: -.24, y: .315);
     k.text(i, k.word(6 + i % 5), _t('GochiHand', .085, '#C8322B', {'wordIn': 'type', 'in': 'none', 'wide': .5, 'align': 'left'}), at: .6, x: .17, y: .315);
   }
-  k.shape(0, 'rect', {'color': '#FFFFFF', 'radius': .03}, until: k.last, w: .92, h: .88, y: .0, z: 0);
-  k.shape(0, 'rect', {'color': '#C8322B'}, until: k.last, w: .92, h: .13, y: -.385, z: 3);
+  k.shape(0, 'outline', {'color': '#E9E2D6', 'stroke': .05}, until: k.last, z: 2);
+  k.shape(0, 'rect', {'color': '#C8322B'}, until: k.last, h: .15, y: -.4, z: 3);
   k.text(0, k.word(0), _t('Staatliches', .15, '#FFFFFF', {'spacing': .08}), until: k.last, y: -.385);
   for (final x in const [-.3, -.1, .1, .3]) {
     k.shape(0, 'ring', {'color': '#6B6B6B', 'stroke': .16}, until: k.last, w: .05, h: .055, x: x, y: -.45, z: 4);
@@ -606,7 +606,7 @@ void _christmas(TemplateKit k) {
     k.cut('snowBurst', .8);
   }
   k.grade(0, k.last, effect: 'christmasLights');
-  k.text(0, k.word(0), _t('GreatVibes', .2, '#FFFFFF', {'fx': 'glow', 'glowColor': '#E9C46A', 'in': 'fade', 'animSec': 1}), y: -.355, until: k.last);
+  k.text(0, k.word(0), _t('GreatVibes', .145, '#FFFFFF', {'fx': 'glow', 'glowColor': '#E9C46A', 'in': 'fade', 'animSec': 1}), y: -.355, until: k.last);
   k.shape(0, 'rect', {'color': red}, until: k.last, h: .13, y: .435, z: 3);
   k.shape(0, 'rect', {'color': '#E9C46A'}, until: k.last, h: .008, y: .368, z: 4);
   for (var i = 0; i < n; i++) {
@@ -654,10 +654,7 @@ void _giantWord(TemplateKit k) {
       continue;
     }
     // The letters are cut out of a board that covers everything.
-    k.text(i, letters, _t('Anton', letters.length > 5 ? .42 : .52, '#FFFFFF', {'box': const ['#FFFFFF', '#FF4B2B', '#101010'][i % 3], 'boxMode': 'reverse', 'radius': 0, 'caps': true, 'in': 'none', 'out': 'none'}), z: 6);
-    for (final s in const [-1, 1]) {
-      k.shape(i, 'rect', {'color': const ['#FFFFFF', '#FF4B2B', '#101010'][i % 3]}, h: .345, y: s * .3275, z: 5);
-    }
+    k.text(i, letters, _t('Anton', .5, '#FFFFFF', {'box': const ['#FFFFFF', '#FF4B2B', '#101010'][i % 3], 'boxMode': 'board', 'radius': 0, 'caps': true, 'in': 'none', 'out': 'none'}), z: 6);
   }
 }
 
@@ -673,7 +670,7 @@ void _logoIntro(TemplateKit k) {
     k.over(i, i + 2, w: .3, h: .7, x: .32, at: .3, frame: {'radius': .04}, filter: 'tealOrange', much: .5, style: {'in': 'slideUp'});
     k.cut('colourBars', .6);
   }
-  k.grade(0, 0, effect: 'lensFlare', mix: .8);
+  k.grade(0, 0, effect: 'lensFlare', mix: .8, z: 1);
   k.shape(0, 'ring', {'color': '#4F8CFF', 'color2': '#FF4D8D', 'stroke': .03, 'in': 'spin', 'loop': 'pulse'}, w: .44, h: .44 * k.canvas, y: -.1, z: 2);
   k.text(0, k.word(0), _t('RussoOne', .125, '#FFFFFF', {'fx': 'shimmer', 'color': '#BFD4FF', 'in': 'slideUp', 'animSec': .6}), at: .5, y: .24);
   k.shape(0, 'rect', {'color': '#4F8CFF', 'color2': '#FF4D8D', 'across': true, 'in': 'slideRight'}, at: .8, w: .42, h: .008, y: .335);
@@ -726,7 +723,7 @@ void _graduation(TemplateKit k) {
     k.scene(i, 2.8, w: .76, h: .5, y: i.isEven ? -.14 : .14, turn: i.isEven ? -2 : 2, frame: {'border': .03, 'color': '#FFFFFF', 'shadow': .5}, filter: 'magazine', much: .4, zoom: .06);
     k.cut('bookOpen', .7);
     final y = i.isEven ? .27 : -.27;
-    k.text(i, k.word(1 + i % 4), _t('AbrilFatface', i == 0 ? .17 : .1, i == 0 ? gold : '#FFFFFF', {'in': 'slideUp', if (i == 0) 'fx': 'shimmer'}), at: .3, y: y);
+    k.text(i, k.word(1 + i % 4), _t('AbrilFatface', i == 0 ? .12 : .1, i == 0 ? gold : '#FFFFFF', {'in': 'slideUp', if (i == 0) 'fx': 'shimmer'}), at: .3, y: y);
   }
   k.text(0, k.word(0), _t('Barlow', .055, '#FFFFFF', {'spacing': .24, 'caps': true, 'in': 'fade'}), at: .6, y: .39);
   k.shape(0, 'badge', {'color': gold, 'in': 'spin'}, at: .5, w: .2, h: .2 * k.canvas, x: .33, y: .1, z: 4);
@@ -845,7 +842,7 @@ void _nightOut(TemplateKit k) {
     i % 3 == 2 ? k.scene(i, 1.8, effect: 'mirrorFrames', filter: 'neonNight') : k.scene(i, 1.5, w: .9, h: .62, y: i.isEven ? -.1 : .1, frame: {'radius': .05}, filter: 'neonNight', zoom: .12);
     k.cut(const ['neonSweep', 'rgbSplit', 'radialBurst'][i % 3], .35);
   }
-  k.grade(0, 1 > k.last ? k.last : 1, effect: 'laserShow');
+  k.grade(0, 1 > k.last ? k.last : 1, effect: 'laserShow', z: 2);
   k.text(0, k.word(0), _t('Monoton', .15, '#FF3DDC', {'fx': 'neon', 'glowColor': '#FF3DDC', 'in': 'fade'}), y: .33, until: 1 > k.last ? k.last : 1);
   if (k.last > 2) k.text(3, k.word(1), _t('Audiowide', .1, '#19F0FF', {'fx': 'neon', 'glowColor': '#1788FF', 'in': 'zoom'}), y: -.33);
   k.text(k.last, k.word(2), _t('Righteous', .1, '#FFFFFF', {'fx': 'glow', 'glowColor': '#8B5CFF', 'in': 'slideUp'}), at: .3, y: .36);
@@ -910,7 +907,7 @@ void _forMum(TemplateKit k) {
     k.cut('cloudMix', .9);
   }
   k.grade(0, k.last, effect: 'floralFrame');
-  k.text(0, k.word(0), _t('GreatVibes', .19, '#B5485D', {'in': 'fade', 'animSec': 1, 'fx': 'halo', 'glowColor': '#FFFFFF'}), until: k.last, y: -.3);
+  k.text(0, k.word(0), _t('GreatVibes', .15, '#B5485D', {'in': 'fade', 'animSec': 1, 'fx': 'halo', 'glowColor': '#FFFFFF'}), until: k.last, y: -.3);
   for (var i = 0; i < n; i++) {
     k.text(i, k.word(1 + i % 4), _t('Courgette', .062, '#7A3B46', {'box': '#EEFFFFFF', 'boxMode': 'line', 'radius': .4, 'wordIn': 'fade', 'in': 'none'}), at: .5, y: .3);
   }
@@ -925,8 +922,8 @@ void _carShow(TemplateKit k) {
     k.scene(i, i == 0 ? 2.8 : 2, filter: 'northWind', much: .6, slide: i.isEven ? .1 : -.1, effect: i == 1 ? 'tunnelBlur' : null, mix: .6);
     k.cut(const ['whipPan', 'scanReveal', 'triangles'][i % 3], .4);
     if (i > 0) {
-      k.shape(i, 'slant', {'color': o, 'lean': .4, 'in': 'slideRight', 'animSec': .3}, at: .15, w: .5, h: .16, x: -.22, y: .33);
-      k.text(i, k.word(2 + (i - 1) % 3), _t('Audiowide', .062, '#0A0A0A', {'in': 'slideRight', 'animSec': .4}), at: .25, x: -.2, y: .33);
+      k.shape(i, 'slant', {'color': o, 'lean': .4, 'in': 'slideRight', 'animSec': .3}, at: .15, w: .66, h: .13, x: -.15, y: .33);
+      k.text(i, k.word(2 + (i - 1) % 3), _t('Audiowide', .055, '#0A0A0A', {'in': 'slideRight', 'animSec': .4}), at: .25, x: -.14, y: .33);
     }
   }
   k.text(0, k.word(0), _t('Audiowide', .13, '#FFFFFF', {'in': 'slideLeft', 'animSec': .4, 'shadow': .15}), at: .2, y: -.3);

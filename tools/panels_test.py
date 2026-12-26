@@ -133,10 +133,12 @@ top, low = min(f[1] for f in found.values()) * k, max(f[2] for f in found.values
 left, right = min(f[3] for f in found.values()) * k, max(f[4] for f in found.values()) * k
 print("gap canvas on the screen:", [round(v) for v in (left, top, right, low)], "film", W, H)
 for s in final:
-    mine = sh("ffmpeg", "-v", "error", "-i", f"{OUT}/{found[s][0]}", "-vf", f"crop={int(right-left)}:{int(low-top)}:{int(left)}:{int(box[1]+top)},scale=32:32:flags=area,format=gray", "-f", "rawvideo", "-", binary=True)
+    # The edges of the canvas are only known to a few points, so the closest of some nearby cuts counts.
+    cut = lambda dx, dy: sh("ffmpeg", "-v", "error", "-i", f"{OUT}/{found[s][0]}", "-vf", f"crop={int(right-left)}:{int(right-left)}:{int(left)+dx}:{int(box[1]+top)+dy},scale=32:32:flags=area,format=gray", "-f", "rawvideo", "-", binary=True)
+    mine = [(dx, dy, cut(dx, dy)) for dx in (-4, 0, 4) for dy in (-16, -8, 0, 8, 16)]
     film = sh("ffmpeg", "-v", "error", "-ss", str(max(0, s - .5)), "-t", "2.4", "-i", f"{OUT}/export.mp4", "-vf", "scale=32:32:flags=area,format=gray", "-f", "rawvideo", "-", binary=True)
-    d = min(far(mine, film[i:i + 1024]) for i in range(0, len(film) - 1023, 1024))
-    print("gap preview at", s, "s differs from the export by", round(d, 1))
+    d, at, dx, dy = min((far(m, film[i:i + 1024]), i // 1024, dx, dy) for dx, dy, m in mine for i in range(0, len(film) - 1023, 1024))
+    print("gap preview at", s, "s differs from the export by", round(d, 1), "at", round(max(0, s - .5) + at / 30, 2), "s, moved by", dx, dy)
     if d > 14: failures.append(f"preview and export differ at {s} s: {d:.0f}")
 if crashed: failures.append("a crash")
 assert not failures, failures

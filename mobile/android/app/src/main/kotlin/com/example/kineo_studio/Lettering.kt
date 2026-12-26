@@ -55,6 +55,15 @@ object Lettering {
         val paint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { textSize = size; typeface = face; letterSpacing = s.optDouble("spacing", 0.0).toFloat() }
         val align = when (s.optString("align", "center")) { "left" -> Layout.Alignment.ALIGN_NORMAL; "right" -> Layout.Alignment.ALIGN_OPPOSITE; else -> Layout.Alignment.ALIGN_CENTER }
         fun layout(width: Int) = StaticLayout.Builder.obtain(text, 0, text.length, paint, width).setAlignment(align).setIncludePad(false).build()
+        if (boxes == "board") {   // a board over the whole picture with giant letters cut out of it
+            val b = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888); val c = Canvas(b); c.drawColor(color("box", Color.WHITE))
+            val rows = text.split('\n').filter { it.isNotBlank() }.ifEmpty { return b }
+            val p = TextPaint(paint).apply { textAlign = Paint.Align.CENTER; xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_OUT); textSize = 100f }
+            p.textSize = minOf(100f * w * .94f / rows.maxOf { p.measureText(it) }, h * .9f / rows.size)
+            val high = (p.descent() - p.ascent()) * .92f
+            for ((i, t) in rows.withIndex()) c.drawText(t, w / 2f, h / 2f - high * rows.size / 2 + high * i - p.ascent() * .94f, p)
+            return b
+        }
         val limit = (w * s.optDouble("wide", .92).coerceIn(.2, .96)).toInt()
         val first = layout(limit)
         val tight = ceil((0 until first.lineCount).maxOf { first.getLineWidth(it) }).toInt().coerceIn(1, limit)

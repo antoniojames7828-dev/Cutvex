@@ -64,4 +64,4 @@ const kCaptionLooks = <CaptionLook>[
 
 const kWordIn = {'none': 'None', 'type': 'Typewriter', 'pop': 'Pop', 'fade': 'Fade', 'slide': 'Slide', 'bounce': 'Bounce', 'zoom': 'Zoom', 'side': 'From the side', 'spin': 'Spin'};
 const kTextFx = {'none': 'None', 'neon': 'Neon', 'glow': 'Glow', 'halo': 'Halo', 'shimmer': 'Shimmer', 'glitch': 'Glitch', 'rainbow': 'Rainbow', 'retro': 'Retro'};
-const kBoxModes = {'none': 'None', 'outline': 'Outline', 'block': 'Box', 'line': 'Line by line', 'word': 'Every word', 'underline': 'Marker', 'reverse': 'Reverse'};
+const kBoxModes = {'none': 'None', 'outline': 'Outline', 'block': 'Box', 'line': 'Line by line', 'word': 'Every word', 'underline': 'Marker', 'reverse': 'Reverse', 'board': 'Giant cut-out'};

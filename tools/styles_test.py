@@ -41,7 +41,7 @@ tap("^Undo$"); time.sleep(2); print("gap after two steps back", have("Clip|Layer
 
 none(); go(8); tool("Filters"); time.sleep(3); shot("filters"); a = look("no-filter"); pick("ink", "Ink"); b = look("filter")
 if far(a, b) < 2: failures.append("the filter does not show")
-tap("^Video quality$"); time.sleep(1); shot("quality"); tap("^Improve the picture$"); time.sleep(2); tap("^Presets$"); time.sleep(1); shot("presets"); tap("^Filters$"); time.sleep(1); tap("^Done$"); time.sleep(1)
+tap("^Video quality"); time.sleep(1); shot("quality"); tap("^Improve the picture$"); time.sleep(2); tap("^Presets"); time.sleep(1); shot("presets"); tap("^Filters"); time.sleep(1); tap("^Done$"); time.sleep(1)
 
 # sound: the whole length of a longer sound, points on its volume line
 none(); go(2); press([b for t, b in nodes() if t.startswith("Clip 1")][0]); time.sleep(1); tool("Extract audio"); time.sleep(2); shot("extracted"); print("gap after extracting", have("Layer"), have("Clip 1"))
