@@ -388,13 +388,14 @@ class _CaptionPanelState extends State<CaptionPanel> with TickerProviderStateMix
         height: 38,
         child: Row(children: [
           const SizedBox(width: 12),
-          FilterChip(
+          // Large system letters are made smaller here.
+          Expanded(child: FittedBox(fit: BoxFit.scaleDown, alignment: Alignment.centerLeft, child: FilterChip(
               visualDensity: VisualDensity.compact, label: const Text('Apply to all'), selected: _every, onSelected: (v) {
                 setState(() => _every = v);
                 if (v) _all({...s}..remove('wordsUs'));
-              }),
-          const Spacer(),
-          TextButton.icon(
+              }))),
+          const SizedBox(width: 8),
+          Expanded(child: FittedBox(fit: BoxFit.scaleDown, alignment: Alignment.centerRight, child: TextButton.icon(
               onPressed: () {
                 c.app.keepIn('captionStyles', {...s}..removeWhere((k, _) => k == 'wordsUs' || k == 'caption'), on: true);
                 setState(() {
@@ -404,7 +405,7 @@ class _CaptionPanelState extends State<CaptionPanel> with TickerProviderStateMix
                 _say('Saved under Presets, My styles');
               },
               icon: const Icon(Icons.bookmark_add_outlined, size: 18),
-              label: const Text('Save my style')),
+              label: const Text('Save my style')))),
           const SizedBox(width: 6),
         ]),
       ),
@@ -492,7 +493,7 @@ class _CaptionPanelState extends State<CaptionPanel> with TickerProviderStateMix
             Expanded(
               child: InkWell(
                 onTap: () => setState(() => _kind = i),
-                child: Center(child: Text(name, style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: _kind == i ? kBlue : Look.black.dim))),
+                child: Center(child: Text(name, maxLines: 1, softWrap: false, style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: _kind == i ? kBlue : Look.black.dim))),
               ),
             ),
         ]),

@@ -374,3 +374,6 @@ Agent
 
 ### 10.Report
 After each section update PROGRESS.md, run the GitHub Actions tests including the emulator phone test, and give me the APK name. Say exactly what works, what doesn't, how many effects, transitions, filters and templates really work, and what needs my server. Never call something done if it isn't tested.
+
+### 10.10. Order of 26 December, 22:15 (after a screen recording)
+All in one run, without waiting: 1 timeline freezing first; 2 bigger timeline with a divider to drag; 3 voice and music keep their full length; 4 Delete and Delete all everywhere; 5 extract audio from a clip and from any video or sound file in the gallery; 6 volume keys (diamond) on voice, music and video sound, shown on the clip and draggable; 7 effects 250 or more; 8 caption styles and animations; 9 transitions 80 or more; 10 filters 80 or more; 11 templates 40 or more. Every one really different, with its own preview. No copies with a new name and no placeholders. Test each part and save it to GitHub.

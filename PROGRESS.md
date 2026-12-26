@@ -4,17 +4,24 @@ To continue in a new session: read this file, PLAN.md and `engine/README.md`, th
 After changing a status, edit `tools/status.txt` and run `python3 tools/progress.py`.
 
 - **Branches:** one per phase, `phase-1` to `phase-6`; each contains the ones before it. Nothing is merged into `main`.
-- **Next step (order of 26 December, PLAN.md section 10):** section 1 is built; section 9 (AI) is built and waits for the user, who sets up his server one step at a time; then sections 2 to 8. The user has cutvex-133 and is at step 1 of the server setup (open the Render link). Steps: 1 Render link and sign in, 2 paste GEMINI_API_KEY and APP_TOKEN, 3 copy the address, 4 connect in the app and Test connection, 5 try the Agent
+- **Next step:** all sections of PLAN.md section 10 are built. The user tests the newest APK on his phone. Still open with him: steps 4 and 5 of the server setup (connect the app to https://cutvex-server.onrender.com, Test connection, then try the Agent), the Speed report from his phone, and the reference videos for the captions, which never arrived
 - **Update of 26 December, section by section:**
 
    | Section | State |
    |---|---|
-   | 1 Fix first | Built and tested on the emulated phone; the user must confirm the speed on his phone (All 100 tools, Speed report) |
+   | 1 Fix first | Built and tested on the emulated phone. After the user's recording of 26 December: the next clip is opened on another thread two seconds ahead, and the timeline has a clock of its own, so a slow picture no longer stops it. The user must confirm it on his phone |
+   | 2 Bigger timeline | Built and tested: 40% of the height, grip to drag, remembered, clips 66 dp, rows 40 dp, handles 24 dp |
+   | 3 Audio and delete | Built and tested: full length, Delete all for 11 kinds of clips with a question and Undo, extract audio from a clip or from any video or sound file, volume points on the clip |
+   | 4 Effects | 263 in 18 groups, `tools/effects_check.py` finds no two alike, none black; all compile and draw on the emulated phone |
+   | 5 Captions | 36 looks (22 one line, 14 that stack up), 38 packed fonts, 8 word animations, 7 text effects, 6 backgrounds. Built from the written description: the reference videos did not arrive |
+   | 6 Transitions | 92 in 9 groups, `tools/transitions_check.py` |
+   | 7 Filters | 91 in 12 groups, `tools/filters_check.py`, own looks can be saved, hold to compare |
+   | 8 Templates | 45 in 6 groups (36 free, 9 marked Premium, nothing costs money yet) |
    | 9 AI | Built and tested with a stand-in service; not yet tried with a real Google key |
-   | 2 Bigger timeline, 3 Audio and delete, 4 Effects, 5 Captions, 6 Transitions, 7 Filters, 8 Templates | Not started. Today the app has 38 effects, 28 transitions, 16 filters and 20 templates |
 
+- **How styles work:** `assets/shaders/effects.txt`, `transitions.txt` and `filters.txt` are data; `effect.glsl` and `transition.glsl` are the building blocks. After a change run the three checks and `python3 tools/make_styles.py`, which draws the previews and writes `styles.g.dart` and `styles.g.hpp`. The preview pictures come from `tools/make_scenes.py`
 - **Speed, 3-minute project with 90 captions, music, voice and overlays (tools/speed_test.py), before and after, slowest tenth of the frames, computing time in the app:** scrolling 17.2 to 5.1 ms, trimming 21.3 to 7.4 ms, playing 33.0 to 18.8 ms, zooming 7.4 to 5.9 ms. The emulator has no graphics chip, so its drawing time says nothing about a phone
-- **Tests:** `tools/new_test.py` (templates, copy and paste, AI Agent, video from an idea; the AI companies are replaced by `tools/fake_ai.py`), `tools/tools_test.py` (recognition and sound tools measured on real footage), `tools/panels_test.py` (typing, captions from real speech, subtitle file, effects, filters, masks, keyframes, remove background, export); `tools/phone_test.py` (every tool once) and `tools/feature_test.py` (the user's list of 24 December, with four videos, preview against export); `tools/check_shaders.py` checks every shader strictly
+- **Tests:** `tools/styles_test.py` (every effect and transition once on the emulated phone, effect blocks, Delete all, volume points, timeline size), `tools/new_test.py` (templates, copy and paste, AI Agent, video from an idea; the AI companies are replaced by `tools/fake_ai.py`), `tools/tools_test.py` (recognition and sound tools measured on real footage), `tools/panels_test.py` (typing, captions from real speech, subtitle file, effects, filters, masks, keyframes, remove background, export); `tools/phone_test.py` (every tool once) and `tools/feature_test.py` (the user's list of 24 December, with four videos, preview against export); `tools/check_shaders.py` checks every shader strictly
 - **Newest APK:** [cutvex-133](https://github.com/antoniojames7828-dev/Cutvex/actions/runs/51985977803/artifacts/17926697613) for nearly every phone, [cutvex-133-32bit](https://github.com/antoniojames7828-dev/Cutvex/actions/runs/51985977803/artifacts/17926128962) for old ones. Update of 26 December, sections 1 and 9: all eight emulated-phone tests, 37 screen tests and 14 server tests passed. Before it: [cutvex-124](https://github.com/antoniojames7828-dev/Cutvex/actions/runs/51918117549/artifacts/17900373812)
 - **Older APKs** (need a GitHub sign-in, kept until March 2027): Phase 1 [cutvex-11](https://github.com/antoniojames7828-dev/Cutvex/actions/runs/51427840106/artifacts/17703705837), Phase 2 [cutvex-68](https://github.com/antoniojames7828-dev/Cutvex/actions/runs/51490484027/artifacts/17728353538), Phase 3 [cutvex-64](https://github.com/antoniojames7828-dev/Cutvex/actions/runs/51483420013/artifacts/17724899528), Phase 4 [cutvex-66](https://github.com/antoniojames7828-dev/Cutvex/actions/runs/51483421033/artifacts/17726940717), Phase 5 [cutvex-72](https://github.com/antoniojames7828-dev/Cutvex/actions/runs/51503705259/artifacts/17733879418), Phase 6 [cutvex-98](https://github.com/antoniojames7828-dev/Cutvex/actions/runs/51728711616/artifacts/17826632097) for nearly every phone, and [cutvex-98-32bit](https://github.com/antoniojames7828-dev/Cutvex/actions/runs/51728711616/artifacts/17826632103) for old ones that refuse the first. Phase 6 contains everything. The APKs of phases 1 to 5 can stay black on phones with a Mali graphics chip (blur.frag); only Phase 6 has the fix
 - **Rules:** never merge into main, no placeholder shown as working, no invented API keys
@@ -71,7 +78,7 @@ something is missing, or it has not been checked with real footage. The preview 
 | 28 | 2-second auto-loop GPU seam preview on tap | 2 | Done |  |
 | 29 | Transition duration slider (`0.1s`–`3.0s`) | 2 | Done | 0.1 to 3 seconds, plus a strength slider |
 | 30 | "Apply to All" seam sync | 2 | Done |  |
-| 31 | Basic & dissolve transitions | 2 | Done | 28 styles in all, with search, categories and moving previews made from the two clips |
+| 31 | Basic & dissolve transitions | 2 | Done | 92 styles in 9 groups, as data in transitions.txt, with search, Popular, New, Saved and moving previews. Each is checked against all others |
 | 32 | Camera & movement transitions (whip pan, zoom, spin, shake) | 2 | Done |  |
 | 33 | Glitch & RGB distortion transitions | 2 | Done |  |
 | 34 | Light leak & blur transitions | 2 | Done |  |
@@ -116,9 +123,9 @@ something is missing, or it has not been checked with real footage. The preview 
 | 73 | AI Auto-Captions with word-level karaoke highlighting | 5 | Done | On the phone, no server: 27 languages, corrections, 10 looks, 5 kinds of word highlight, position. Checked with English and Italian speech |
 | 74 | Bilingual subtitle translator | 5 | Partly done | Built, on the phone; not checked yet |
 | 75 | `.srt` / `.vtt` subtitle import & export | 3 | Done | Captions panel, File |
-| 76 | Rich text renderer (Skia / Core Text / FreeType) & custom .ttf/.otf font importer | 3 | Partly done | 21 fonts, 14 of them packed inside the app; adding your own font is not tried on a phone |
+| 76 | Rich text renderer (Skia / Core Text / FreeType) & custom .ttf/.otf font importer | 3 | Partly done | 45 fonts, 38 of them packed inside the app in four groups; adding your own font is not tried on a phone |
 | 77 | Dynamic text animations (In, Out, Loop) | 3 | Done |  |
-| 78 | Text templates & social lower-thirds | 3 | Done | 10 text templates, and 20 whole-video templates with your own clips |
+| 78 | Text templates & social lower-thirds | 3 | Done | 10 text templates, and 45 whole-video templates in 6 groups with your own clips |
 | 79 | Animated stickers & emojis | 3 | Done | About 120 emoji stickers |
 | 80 | AI Custom sticker generator | 5 | Not done (waiting for you) | Works in tests with a stand-in service. Your server needs the free Cloudflare keys |
 | 81 | Doodle & animated freehand brush | 3 | Done |  |
