@@ -15,6 +15,7 @@ env = {**os.environ, "APP_TOKEN": "testpassword1", "GEMINI_API_KEY": "x", "FAL_K
        "GEMINI_URL": "http://127.0.0.1:9001/openai", "FAL_URL": "http://127.0.0.1:9001/fal", "FAL_QUEUE_URL": "http://127.0.0.1:9001/queue", "CLOUDFLARE_URL": "http://127.0.0.1:9001"}
 ai = subprocess.Popen([sys.executable, f"{here}/fake_ai.py", "files"], stdout=open("ai.log", "w"))
 server = subprocess.Popen([sys.executable, "-m", "uvicorn", "main:app", "--host", "0.0.0.0", "--port", "8000"], cwd=f"{root}/backend", env=env, stdout=open("server.log", "w"), stderr=subprocess.STDOUT)
+import atexit; atexit.register(lambda: (ai.kill(), server.kill()))   # or the test would never end
 for _ in range(60):
     try: socket.create_connection(("127.0.0.1", 8000), 1).close(); break
     except OSError: time.sleep(1)
@@ -68,7 +69,7 @@ if PART != "templates":
     if longer <= total or far(before, after) < 3: failures.append("paste did not add the clip at the playhead")
     adb("shell", "input keyevent 111", check=False); tap("^Undo$"); time.sleep(2)
     if wait(r"^\d\d:\d\d / ")[0][0][-5:] != total: failures.append("one undo does not take the paste back")
-    go(1); tool("Stickers"); tap("🔥|😀"); time.sleep(3); tool("Overlay"); choose("person.jpg"); time.sleep(6); tap("^Select more$"); time.sleep(1); tap("^Layer 1 clip 1"); time.sleep(1); shot("several"); wait("^2 chosen$")
+    go(1); tool("Stickers"); tap("🔥|😀"); time.sleep(3); none(); tool("Overlay"); choose("person.jpg"); time.sleep(6); tap("^Select more$"); time.sleep(1); tap("^Layer 1 clip 1"); time.sleep(1); shot("several"); wait("^2 chosen$")
     tap("^Copy$"); time.sleep(1); tap("^Back to all tools$"); time.sleep(1); scroll(-size[0] * .4); tap("^Paste$"); time.sleep(4); shot("several-pasted")
     n = len([t for t in clips() if t.startswith("Layer")]); print("gap layers after pasting two:", n)
     if n < 4: failures.append("two layers were not pasted together")
