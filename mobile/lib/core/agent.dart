@@ -373,7 +373,10 @@ class ChatLine {
   final List<Step> steps;
   final List<String> words;
   String state;
-  ChatLine(this.mine, this.text, {this.steps = const [], this.words = const [], this.state = ''});
+
+  /// Which AI model answered.
+  final String by;
+  ChatLine(this.mine, this.text, {this.steps = const [], this.words = const [], this.state = '', this.by = ''});
 
   /// How the AI hears about it later.
   Map<String, String> get turn => {
@@ -419,7 +422,7 @@ class AgentChat extends ChangeNotifier {
     }
     var r = await c.app.studio.agent(talk, summaryOf(c), tools, model);
     var steps = tidy(r.commands, tools);
-    if (steps.isEmpty) return ChatLine(false, r.message.isEmpty ? 'I have no change to suggest for that.' : r.message);
+    if (steps.isEmpty) return ChatLine(false, r.message.isEmpty ? 'I have no change to suggest for that.' : r.message, by: r.by);
     var wrong = check(c, steps);
     if (wrong != null) {
       // One more chance, with the reason.
@@ -431,11 +434,11 @@ class AgentChat extends ChangeNotifier {
         {'role': 'user', 'text': 'Automatic check: this plan does not work, $wrong. Give the whole corrected plan, or say that it cannot be done.'},
       ], summaryOf(c), tools, model);
       steps = tidy(r.commands, tools);
-      if (steps.isEmpty) return ChatLine(false, r.message.isEmpty ? 'That is not possible.' : r.message);
+      if (steps.isEmpty) return ChatLine(false, r.message.isEmpty ? 'That is not possible.' : r.message, by: r.by);
       wrong = check(c, steps);
-      if (wrong != null) return ChatLine(false, 'I could not make a plan that works, so nothing was changed. The problem was $wrong.');
+      if (wrong != null) return ChatLine(false, 'I could not make a plan that works, so nothing was changed. The problem was $wrong.', by: r.by);
     }
-    return ChatLine(false, r.message, steps: steps, words: [for (final s in steps) describe(c, s)], state: 'open');
+    return ChatLine(false, r.message, steps: steps, words: [for (final s in steps) describe(c, s)], state: 'open', by: r.by);
   }
 
   Future<void> apply(ChatLine line) async {

@@ -86,30 +86,62 @@ class ConnectFirst extends StatelessWidget {
       );
 }
 
-/// Free or paid, clearly told apart, with the price and what each model can do.
-class ModelSwitch extends StatelessWidget {
+/// Asks once before anything leaves the phone. True when the user agrees.
+Future<bool> mayShare(BuildContext context, EditorController c) async {
+  if (c.app.shares) return true;
+  final ok = await showDialog<bool>(
+    context: context,
+    builder: (context) => AlertDialog(
+      title: const Text('Before you use the AI'),
+      content: const SingleChildScrollView(
+        child: Text('What you write here, and a list of your clips with their times and texts, goes to your server and from there to the company of the AI model, for example Google.\n\n'
+            'Your videos, photos and sounds stay on this phone. A photo is only sent if you choose a tool that changes that photo.\n\n'
+            'Do not write anything private. With free models some companies may read what is sent or learn from it.'),
+      ),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('No')),
+        FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('I agree')),
+      ],
+    ),
+  );
+  if (ok == true) c.app.agreeToShare();
+  return ok == true;
+}
+
+/// Free or paid, clearly told apart, with the price and what each model can do. Locked ones can be looked at, not chosen.
+class ModelSwitch extends StatefulWidget {
   final EditorController c;
   final String kind;
-  final bool locked;
-  const ModelSwitch(this.c, this.kind, {super.key, this.locked = false});
+  const ModelSwitch(this.c, this.kind, {super.key});
+  @override
+  State<ModelSwitch> createState() => _ModelSwitchState();
+}
+
+class _ModelSwitchState extends State<ModelSwitch> {
+  EditorController get c => widget.c;
+  late bool _free = c.app.model(widget.kind).free;
 
   @override
   Widget build(BuildContext context) {
-    final now = c.app.model(kind), all = [for (final m in c.app.models ?? kModels) if (m.kind == kind) m];
+    final now = c.app.model(widget.kind), all = [for (final m in c.app.models ?? kModels) if (m.kind == widget.kind) m];
     Widget half(bool free) {
-      final on = now.free == free, has = all.where((m) => m.free == free).toList();
+      final on = _free == free, has = all.where((m) => m.free == free), shut = has.every((m) => m.locked);
+      final ink = on ? Colors.black : has.isEmpty ? Look.black.dim : Colors.white;
       return Expanded(
         child: Semantics(
           button: true,
           selected: on,
           child: InkWell(
             borderRadius: BorderRadius.circular(10),
-            onTap: locked || has.isEmpty || on ? null : () => c.app.chooseModel(has.firstWhere((m) => m.ready, orElse: () => has.first)),
+            onTap: has.isEmpty || on ? null : () => setState(() => _free = free),
             child: Container(
               height: 40,
               alignment: Alignment.center,
               decoration: BoxDecoration(color: on ? (free ? const Color(0xFF7BE0C3) : const Color(0xFFFFD60A)) : null, borderRadius: BorderRadius.circular(10)),
-              child: Text(free ? 'Free' : 'Paid', style: TextStyle(fontWeight: FontWeight.w700, color: on ? Colors.black : has.isEmpty ? Look.black.dim : Colors.white)),
+              child: Row(mainAxisSize: MainAxisSize.min, children: [
+                if (shut && has.isNotEmpty) Padding(padding: const EdgeInsets.only(right: 6), child: Icon(Icons.lock_rounded, size: 15, color: ink)),
+                Text(free ? 'Free' : 'Paid', style: TextStyle(fontWeight: FontWeight.w700, color: ink)),
+              ]),
             ),
           ),
         ),
@@ -123,23 +155,26 @@ class ModelSwitch extends StatelessWidget {
         child: Row(children: [half(true), half(false)]),
       ),
       const SizedBox(height: 6),
-      for (final m in all.where((m) => m.free == now.free))
+      for (final m in all.where((m) => m.free == _free))
         Semantics(
-          button: true,
+          button: !m.locked,
           selected: m.id == now.id,
           child: InkWell(
             borderRadius: BorderRadius.circular(12),
-            onTap: locked ? null : () => c.app.chooseModel(m),
+            onTap: m.locked ? () => toast(context, '${m.name} is coming soon', above: 340) : () => c.app.chooseModel(m),
             child: Padding(
               padding: const EdgeInsets.symmetric(vertical: 6),
               child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Icon(m.id == now.id ? Icons.radio_button_checked_rounded : Icons.radio_button_off_rounded, size: 20, color: m.id == now.id ? kBlue : Look.black.dim),
+                Icon(m.locked ? Icons.lock_rounded : m.id == now.id ? Icons.radio_button_checked_rounded : Icons.radio_button_off_rounded,
+                    size: 20, color: m.id == now.id && !m.locked ? kBlue : Look.black.dim),
                 const SizedBox(width: 9),
                 Expanded(
                   child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                    Text('${m.name}  ·  ${m.price}', style: const TextStyle(fontWeight: FontWeight.w600)),
+                    Text('${m.name}  ·  ${m.price}', style: TextStyle(fontWeight: FontWeight.w600, color: m.locked ? Look.black.dim : Colors.white)),
+                    if (m.locked) const Text('Coming soon', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: Color(0xFFFFD60A))),
                     Text(m.note, style: TextStyle(fontSize: 12, color: Look.black.dim)),
-                    if (c.app.models != null && !m.ready)
+                    if (m.resting != null) Text('Taking a rest: ${m.resting}', style: const TextStyle(fontSize: 12, color: Color(0xFFFFB86B))),
+                    if (c.app.models != null && !m.ready && !m.locked)
                       Text('Your server still needs ${m.missing.join(' and ')}', style: const TextStyle(fontSize: 12, color: Color(0xFFFFB86B))),
                   ]),
                 ),
@@ -147,6 +182,7 @@ class ModelSwitch extends StatelessWidget {
             ),
           ),
         ),
+      if (_free && widget.kind == 'text') Text('The chosen one is asked first. When its free limit is used up, the next one answers.', style: TextStyle(fontSize: 12, color: Look.black.dim)),
     ]);
   }
 }
@@ -178,8 +214,9 @@ class _ChatState extends State<_Chat> {
     super.dispose();
   }
 
-  void _send([String? text]) {
+  Future<void> _send([String? text]) async {
     final wish = text ?? _wish.text;
+    if (wish.trim().isEmpty || !await mayShare(context, c) || !mounted) return;
     _wish.clear();
     FocusManager.instance.primaryFocus?.unfocus();
     chat.send(wish);
@@ -210,6 +247,8 @@ class _ChatState extends State<_Chat> {
             decoration: BoxDecoration(color: l.mine ? const Color(0xFF27407A) : Look.black.line, borderRadius: BorderRadius.circular(15)),
             child: Text(l.text, style: const TextStyle(height: 1.3)),
           ),
+        if (l.by.isNotEmpty)
+          Padding(padding: const EdgeInsets.only(top: 3, left: 6), child: Text(l.by, style: TextStyle(fontSize: 11, color: Look.black.dim))),
         if (l.steps.isNotEmpty)
           Container(
             margin: const EdgeInsets.only(top: 6),
@@ -347,7 +386,7 @@ class _CreateState extends State<_Create> {
   }
 
   Future<void> _work(String name, Future<String?> Function() job) async {
-    if (_busy != null) return;
+    if (_busy != null || !await mayShare(context, c) || !mounted) return;
     setState(() {
       _busy = name;
       _said = null;
@@ -382,7 +421,6 @@ class _CreateState extends State<_Create> {
       await Media.thumbnails(t!.source, [0], [photo.path], 1024);
     }
     final m = c.app.model(animate ? 'animate' : video ? 'video' : 'image');
-    if (video && m.still) return 'The free model only makes pictures. Choose a paid video model above, or use "Make a picture".';
     final url = video || animate
         ? await studio.finished(await studio.startVideo(text, c.project.ratio, model: m.character ? 'fal-h3-turbo' : m.id, photo: photo), stopped: () => !mounted)
         : await studio.image(
@@ -412,13 +450,23 @@ class _CreateState extends State<_Create> {
   }
 
   Widget _tool(String name, String kind, IconData icon, Future<String?> Function() job) {
-    final m = c.app.model(kind);
+    // The free way to make a video needs scenes; a single clip of real video belongs to the locked models.
+    final m = c.app.model(kind), shut = m.locked || name == 'Make a video' && m.still;
+    if (shut) {
+      return ListTile(
+        contentPadding: EdgeInsets.zero,
+        dense: true,
+        leading: Icon(Icons.lock_rounded, color: Look.black.dim),
+        title: Text(name, style: TextStyle(fontSize: 14.5, color: Look.black.dim)),
+        subtitle: Text(kind == 'video' ? 'Coming soon. Free: a video from an idea, above.' : 'Coming soon'),
+      );
+    }
     return ListTile(
       contentPadding: EdgeInsets.zero,
       dense: true,
       leading: _busy == name ? const SizedBox.square(dimension: 22, child: CircularProgressIndicator(strokeWidth: 2.5)) : Icon(icon, color: m.ready ? kBlue : Look.black.dim),
       title: Text(name, style: const TextStyle(fontSize: 14.5)),
-      subtitle: Text(m.ready ? '${m.name}, ${m.free ? 'free' : m.unit == 'second' ? 'about ${dollars(m.usd * 5)}' : m.price}' : 'Your server needs ${m.missing.isEmpty ? 'to be connected' : m.missing.join(' and ')}'),
+      subtitle: Text(m.ready ? '${m.name}, ${m.free ? 'free' : m.unit == 'second' ? 'about ${dollars((m.usd ?? 0) * 5)}' : m.price}' : 'Your server needs ${m.missing.isEmpty ? 'to be connected' : m.missing.join(' and ')}'),
       enabled: m.ready && _busy == null,
       onTap: () => _work(name, job),
     );
@@ -555,8 +603,8 @@ class _CreateState extends State<_Create> {
         if (c.project.clips.isEmpty) Choices(options: const {'9:16': '9:16', '16:9': '16:9', '1:1': '1:1'}, value: _ratio, onChanged: (v) => setState(() => _ratio = v)),
         const SizedBox(height: 4),
         FilledButton(
-          onPressed: !set || !text.ready || k.busy != null ? null : () {
-            if (_idea.text.trim().length < 3) return;
+          onPressed: !set || !text.ready || k.busy != null ? null : () async {
+            if (_idea.text.trim().length < 3 || !await mayShare(context, c) || !mounted) return;
             FocusManager.instance.primaryFocus?.unfocus();
             k.write(_idea.text.trim(), _seconds, c.project.clips.isEmpty ? _ratio : c.project.ratio);
           },
@@ -593,6 +641,7 @@ class _ServerState extends State<_Server> {
   late final _address = TextEditingController(text: c.app.server), _password = TextEditingController(text: c.app.password);
   bool _busy = false, _guide = false;
   String? _said;
+  List<ModelCheck>? _checks;
 
   @override
   void dispose() {
@@ -622,6 +671,35 @@ class _ServerState extends State<_Server> {
     });
   }
 
+  Future<void> _test() async {
+    setState(() {
+      _busy = true;
+      _checks = null;
+      _said = 'Asking every model for one word. A sleeping server needs about a minute first.';
+    });
+    try {
+      _checks = await c.app.studio.test();
+      final n = _checks!.where((k) => k.works).length;
+      _said = n == 0 ? 'Your server answers, but no AI model works yet.' : '$n ${n == 1 ? 'model works' : 'models work'}. Go to the Agent tab and try it.';
+      await c.app.loadModels();
+    } on ServerException catch (e) {
+      _said = e.message;
+    }
+    if (mounted) setState(() => _busy = false);
+  }
+
+  Widget _check(ModelCheck k) => Padding(
+        padding: const EdgeInsets.only(top: 6),
+        child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Icon(k.works ? Icons.check_circle_rounded : k.missing.isNotEmpty ? Icons.remove_circle_outline_rounded : Icons.error_rounded,
+              size: 18, color: k.works ? const Color(0xFF7BE0C3) : k.missing.isNotEmpty ? Look.black.dim : const Color(0xFFFF6B7D)),
+          const SizedBox(width: 8),
+          Expanded(
+              child: Text('${k.name} (${k.company}): ${k.works ? 'works, ${(k.ms / 1000).toStringAsFixed(1)} s' : k.missing.isNotEmpty ? 'no key yet (${k.missing.join(', ')}), optional' : k.problem}',
+                  style: const TextStyle(fontSize: 13))),
+        ]),
+      );
+
   Widget _form() => Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         Text('Enter the address of your server and the password you made. No other key belongs here.', style: TextStyle(color: Look.black.dim)),
         const SizedBox(height: 10),
@@ -634,7 +712,12 @@ class _ServerState extends State<_Server> {
             decoration: const InputDecoration(border: OutlineInputBorder(), labelText: 'Server password (APP_TOKEN)')),
         const SizedBox(height: 10),
         FilledButton(onPressed: _busy ? null : _connect, child: Text(_busy ? 'Connecting...' : 'Connect')),
+        if (c.app.models != null) ...[
+          const SizedBox(height: 6),
+          OutlinedButton.icon(onPressed: _busy ? null : _test, icon: const Icon(Icons.wifi_tethering_rounded, size: 18), label: const Text('Test connection')),
+        ],
         if (_said != null) Padding(padding: const EdgeInsets.only(top: 8), child: Text(_said!)),
+        for (final k in _checks ?? const <ModelCheck>[]) _check(k),
       ]);
 
   @override
@@ -643,15 +726,15 @@ class _ServerState extends State<_Server> {
       return ServerGuide(onPassword: (v) => _password.text = v, connect: _form(), start: 0);
     }
     return ListView(padding: const EdgeInsets.fromLTRB(16, 10, 16, 18), children: [
+      _form(),
       if (c.app.models != null) ...[
+        const Divider(height: 30),
         for (final (kind, name) in const [('text', 'For the Agent, scripts and scene lists'), ('image', 'For pictures'), ('video', 'For videos')]) ...[
           Label(name),
           ModelSwitch(c, kind),
         ],
-        Text('What is free was checked on 25 December 2026. Companies can change it.', style: TextStyle(fontSize: 12, color: Look.black.dim)),
-        const Divider(height: 30),
+        Text('Prices and free limits were checked on $kModelsChecked. Companies can change them.', style: TextStyle(fontSize: 12, color: Look.black.dim)),
       ],
-      _form(),
       const SizedBox(height: 8),
       TextButton(onPressed: () => setState(() => _guide = true), child: const Text('Show the setup steps')),
     ]);

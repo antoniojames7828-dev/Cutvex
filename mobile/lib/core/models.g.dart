@@ -1,0 +1,48 @@
+// Made by tools/models_to_dart.py from backend/models.json. Do not edit.
+part of 'server.dart';
+
+const kModelsChecked = '2026-12-26';
+
+/// What can be chosen, shown before a server is connected. The server's own list takes its place.
+const kModels = [
+  AiModel('gemini', 'text', true, 'Gemini 3.8 Flash', 'Google', 'request', 0,
+      'Free up to limits that Google sets for each project and shows in AI Studio. In Europe the free plan is for your own use only: Google asks for its paid plan once other people use the app.'),
+  AiModel('gemini-lite', 'text', true, 'Gemini 3.5 Flash-Lite', 'Google', 'request', 0,
+      'Smaller and faster, with the same key and its own daily limit. The same rule for Europe.'),
+  AiModel('groq', 'text', true, 'GPT-OSS 120B', 'Groq', 'request', 0,
+      'Free for 100 requests a day and 8,000 word pieces a minute, so only for short projects. Groq\'s terms say that it is not for consumer use.'),
+  AiModel('sambanova', 'text', true, 'DeepSeek V3.1', 'SambaNova', 'request', 0,
+      'Free for 20 requests a day, meant for trying out.'),
+  AiModel('openrouter', 'text', true, 'A free model chosen by OpenRouter', 'OpenRouter', 'request', 0,
+      'Free for 50 requests a day. Which model answers changes, and some companies behind it may keep what is sent.'),
+  AiModel('cloudflare', 'image', true, 'FLUX.1 schnell', 'Cloudflare', 'picture', 0,
+      'Free for about 170 pictures a day. The pictures are square.'),
+  AiModel('moving-pictures', 'video', true, 'Moving pictures', 'Cloudflare + your phone', 'picture', 0,
+      'AI pictures with a moving camera, transitions, your phone\'s voice and captions. This is not real video: no video company we checked has a dependable free plan.', still: true),
+  AiModel('flux2-edit', 'edit', true, 'FLUX.2 klein 4B', 'Cloudflare', 'picture', 0,
+      'Changes a photo with words, within Cloudflare\'s free allowance. Locked until it has been tried with a real key.', locked: true),
+  AiModel('nano-banana-3', 'image', false, 'Nano Banana 3', 'Google', 'picture', 0.034,
+      'Pictures, and photos changed with words. Price for about 1000 x 1000 dots.', locked: true),
+  AiModel('gpt-image-2.6', 'image', false, 'GPT Image 2.6', 'OpenAI', 'picture', 0.053,
+      'Pictures, and photos changed with words. Billed by size and quality; about \$0.03 to \$0.21 a picture.', locked: true),
+  AiModel('mai-image-2.6', 'image', false, 'MAI-Image 2.6', 'Microsoft', 'picture', null,
+      'Pictures, and photos changed with words. The price will be checked before it opens.', locked: true),
+  AiModel('gemini-omni-1.2-flash', 'video', false, 'Gemini Omni 1.2 Flash', 'Google', 'second', 0.07,
+      'Real video with sound, 3 to 15 seconds, 720p.', locked: true),
+  AiModel('pixverse-v7', 'video', false, 'PixVerse V7', 'PixVerse', 'second', 0.071,
+      'Real video, up to 60 seconds, 720p at this price.', locked: true),
+  AiModel('muse-video-2', 'video', false, 'Muse Video 2', 'Meta', 'second', 0.08,
+      'Real video with sound, 4 to 30 seconds, 720p.', locked: true),
+  AiModel('magi-2', 'video', false, 'MAGI-2', 'Sand', 'second', 0.08,
+      'Real video, 4 to 30 seconds, 1080p.', locked: true),
+  AiModel('happywan', 'video', false, 'HappyWan', 'Alibaba', 'second', 0.1,
+      'Real video with sound, 2 to 45 seconds, 720p.', locked: true),
+  AiModel('seedance-2.5', 'video', false, 'Seedance 2.5', 'ByteDance', 'second', 0.23,
+      'Real video with sound, 4 to 30 seconds, 720p.', locked: true),
+  AiModel('fal-h3-turbo', 'video', false, 'MiniMax H3 Max Turbo', 'fal', 'second', 0.04,
+      'Real video with sound, 768p. The character is only described in words and can look a little different in each clip.', locked: true),
+  AiModel('fal-h3-character', 'video', false, 'MiniMax H3 Max Turbo, same character', 'fal', 'second', 0.08,
+      'First makes one picture of the character and shows it to the model for every clip.', locked: true, character: true),
+  AiModel('fal-h3-animate', 'animate', false, 'MiniMax H3 Max Turbo', 'fal', 'second', 0.04,
+      'Brings a photo to life.', locked: true),
+];

@@ -69,6 +69,7 @@ class _EditorScreenState extends State<EditorScreen>
     Speed.start(File('${widget.state.root.path}/speed.json'));
     try {
       _c = EditorController(widget.state, widget.draftId, this);
+      _c!.addListener(() => _thumbs.resting = _c!.playing);
       _begin();
     } on EngineException catch (e) {
       _openError = e.message;
@@ -514,15 +515,21 @@ class _EditorScreenState extends State<EditorScreen>
   }
 
   void _paste() {
-    if (_c!.playing) _c!.pause();
-    final before = _c!.overhangs;
-    _run(_c!.paste);
-    if (!before && _c!.overhangs) _say('The copy lasts longer than your video. Shorten it, or the end will be black.');
+    final c = _c!, n = c.clipboard.length, before = c.overhangs;
+    if (c.playing) c.pause();
+    _glide.stop();
+    final error = c.paste();
+    if (error != null) return _say(error);
+    _say(!before && c.overhangs
+        ? 'Pasted. The copy lasts longer than your video. Shorten it, or the end will be black.'
+        : n > 1 ? 'Pasted $n clips' : 'Pasted');
   }
 
   void _duplicate() {
     if (_c!.playing) _c!.pause();
-    _run(_c!.duplicate);
+    _glide.stop();
+    final error = _c!.duplicate();
+    _say(error ?? 'Duplicated');
   }
 
   /// A column of its own for what belongs to the whole video, so that it never lies over a clip.
@@ -779,11 +786,15 @@ class _EditorScreenState extends State<EditorScreen>
             ),
           ),
         Expanded(
-          child: ListView(
-              key: ValueKey(many != null ? 'chosen' : k == null ? 'all tools' : 'clip tools ${k.type}'),
-              scrollDirection: Axis.horizontal,
-              padding: const EdgeInsets.symmetric(horizontal: 4),
-              children: tools),
+          child: LayoutBuilder(builder: (_, box) {
+            // As many buttons as fit whole; the row always comes to rest at the edge of one.
+            final each = box.maxWidth / math.max(1, (box.maxWidth / 68).floor());
+            return ListView(
+                key: ValueKey(many != null ? 'chosen' : k == null ? 'all tools' : 'clip tools ${k.type}'),
+                scrollDirection: Axis.horizontal,
+                physics: _WholeButtons(each),
+                children: [for (final t in tools) t is Center ? t : SizedBox(width: each, child: t)]);
+          }),
         ),
       ]),
     );
@@ -795,29 +806,43 @@ class _EditorScreenState extends State<EditorScreen>
     if (id != null && Feature.of(id).isLocked) onTap = () => _say('${Feature.of(id).name} is locked');
     final color = onTap == null ? Look.black.dim : Colors.white;
     return Padding(
-      padding: tile ? const EdgeInsets.symmetric(horizontal: 3, vertical: 7) : EdgeInsets.zero,
+      padding: tile ? const EdgeInsets.symmetric(horizontal: 2, vertical: 6) : EdgeInsets.zero,
       child: Material(
         color: tile ? Look.black.line : Colors.transparent,
         borderRadius: BorderRadius.circular(12),
         child: InkWell(
           borderRadius: BorderRadius.circular(12),
           onTap: onTap,
-          child: SizedBox(
-            width: 70,
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 3),
-              child: FittedBox(fit: BoxFit.scaleDown, child: Column(mainAxisSize: MainAxisSize.min, children: [
-                name == 'Keyframe'
-                    ? KeyframeIcon(size: 25, color: color, pair: true, mark: '+')
-                    : Icon(icon, size: 24, color: color),
-                const SizedBox(height: 5),
-                Text(name, maxLines: 1, style: TextStyle(fontSize: 12, color: color)),
-              ])),
-            ),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 2),
+            child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
+              name == 'Keyframe' ? KeyframeIcon(size: 23, color: color, pair: true, mark: '+') : Icon(icon, size: 23, color: color),
+              const SizedBox(height: 4),
+              // Long names take two lines, so that no word is cut.
+              Text(name, textAlign: TextAlign.center, maxLines: 2, textScaler: TextScaler.noScaling, style: TextStyle(fontSize: 11.5, height: 1.12, color: color)),
+            ]),
           ),
         ),
       ),
     );
+  }
+}
+
+/// Lets the row of tools stop only where whole buttons are on the screen.
+class _WholeButtons extends ScrollPhysics {
+  final double each;
+  const _WholeButtons(this.each, {super.parent});
+  @override
+  _WholeButtons applyTo(ScrollPhysics? ancestor) => _WholeButtons(each, parent: buildParent(ancestor));
+  @override
+  Simulation? createBallisticSimulation(ScrollMetrics position, double velocity) {
+    if (position.outOfRange) return super.createBallisticSimulation(position, velocity);
+    // Where it would come to rest by itself, moved to the nearest edge.
+    final natural = super.createBallisticSimulation(position, velocity)?.x(double.infinity) ?? position.pixels;
+    final to = ((natural.isFinite ? natural : position.pixels + velocity * .3) / each).round() * each;
+    final goal = to.clamp(position.minScrollExtent, position.maxScrollExtent).toDouble();
+    if ((goal - position.pixels).abs() < toleranceFor(position).distance) return null;
+    return ScrollSpringSimulation(spring, position.pixels, goal, velocity, tolerance: toleranceFor(position));
   }
 }
 

@@ -79,7 +79,7 @@ if PART == "agent":
     tap("New Video"); choose("walk.mp4", "cars.mp4"); line_up("^Clip 2"); time.sleep(4)
     def clips(): return [t for t, _ in nodes() if re.match("Clip|Layer", t)]
     tap("^AI Agent$"); wait("Connect your server first"); shot("agent-no-server"); tap("^Show me how$"); time.sleep(2); shot("guide-cost"); tap("^Start$"); time.sleep(1)
-    for _ in range(5): tap("^Next"); time.sleep(1)
+    for _ in range(3): tap("^Next"); time.sleep(1)
     shot("guide-connect")
     def fill(k, text):
         for _ in range(4):   # a slow emulator can swallow letters
@@ -88,8 +88,7 @@ if PART == "agent":
             now = [t for t, _ in nodes() if t.startswith("FIELD")][k][6:].strip(); adb("shell", "input keyevent 111", check=False); time.sleep(1.5)
             if now == text or now == "\u2022" * len(text): return
             print("typed wrong:", repr(now))
-    fill(0, "http://10.0.2.2:8000"); fill(1, "testpassword1"); press(reach("^Connect$")); time.sleep(4); shot("models")
-    wait("^Free$", 30); tap("^Agent\\n"); time.sleep(1.5); shot("agent-ready")
+    fill(0, "http://10.0.2.2:8000"); fill(1, "testpassword1"); press(reach("^Connect$")); time.sleep(4); press(reach("^Test connection$")); done = wait("models? works?|cannot|does not", 60); shot("models"); print("gap connection:", [t for t, _ in nodes() if "works" in t or "optional" in t]) tap("^Agent\\n"); time.sleep(1.5); shot("agent-ready")
     def ask(text):
         for _ in range(4):
             boxes = [q for t, q in nodes() if t.startswith("FIELD")]; print("gap fields before:", boxes); press(max(boxes, key=lambda q: q[3])); time.sleep(4)      # the panel moves up with the keyboard
@@ -98,7 +97,7 @@ if PART == "agent":
             if any(t.startswith("FIELD") and text in t for t, _ in nodes()): break
             print("typing went wrong:", [t for t, _ in nodes()][:12])
         shot("agent-typing"); tap("^Send$")
-    before = clips(); ask("Put the last clip first"); wait("^Apply$", 60); time.sleep(1); shot("agent-plan"); tap("^Apply$"); wait("Applied\\. Undo", 90); time.sleep(1); shot("agent-applied")
+    before = clips(); ask("Put the last clip first"); tap("^I agree$"); wait("Answered by Gemini", 90); wait("^Apply$", 60); time.sleep(1); shot("agent-plan"); tap("^Apply$"); wait("Applied\\. Undo", 90); time.sleep(1); shot("agent-applied")
     ask("Do something impossible"); wait("nothing was changed", 60); shot("agent-honest"); tap("^Done$"); time.sleep(3); view("agent-result"); now = clips(); print("gap agent: before", before, "after", now, [t for t, _ in nodes() if t.startswith("Seam")])
     tap("^Undo$"); time.sleep(3); back = clips(); print("gap agent undone:", back)
     if [t for t in back if t.startswith("Layer")] or not [t for t in now if t.startswith("Layer")] or wait(r"^\d\d:\d\d / ")[0][0][-5:] != "00:12": failures.append("one undo does not take the plan of the agent back")
@@ -108,7 +107,7 @@ if PART == "agent":
 if PART == "agent":
     tap("^AI video"); time.sleep(3); b = [q for t, q in nodes() if t.startswith("FIELD")][0]; press(b); time.sleep(1.5); adb("shell", "input text 'a%sboy%swho%sloves%sto%sdance'"); time.sleep(1); adb("shell", "input keyevent 111", check=False); time.sleep(1.5)
     press(reach("^15 s$")); time.sleep(1); press(reach("^Write the scene list$")); wait("Leo dances", 60); time.sleep(1); shot("scenes")
-    press(reach("^Paid$", 14)); time.sleep(1.5); press(reach("same character")); time.sleep(1); b = reach("^Yes, make it for"); shot("cost")
+    press(reach("^Paid$", 14)); time.sleep(1.5); reach("Coming soon"); shot("paid-locked"); press(reach("^Free$", 14, down=False)); time.sleep(1); b = reach("^Yes, make", 14); shot("cost")
     print("gap cost shown:", [t for t, _ in nodes() if "Estimated" in t or t.startswith("Yes")]); press(b); time.sleep(6); shot("making")
     press(wait("^Try again$", 40)[0][1]); time.sleep(3); shot("retrying"); wait(r"2 of 2", 90); print("gap jobs:", open("ai.log").read().split("\n"))
     press(reach("^Put it on the timeline$", 14)); time.sleep(4); done = wait("It is on your timeline|voice|speech|did not", 180); shot("placed"); print("gap placed:", done[0][0])

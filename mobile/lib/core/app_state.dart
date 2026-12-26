@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/painting.dart';
@@ -41,6 +42,8 @@ class AppState extends ChangeNotifier {
         server = m['server'] as String? ?? '';
         password = m['password'] as String? ?? '';
         chosen = ((m['models'] as Map?) ?? const {}).cast<String, String>();
+        shares = m['shares'] == true;
+        _device = m['device'] as String? ?? '';
       } catch (_) {}
     }
     try {
@@ -64,7 +67,22 @@ class AppState extends ChangeNotifier {
     _saveSettings();
   }
 
-  StudioServer get studio => StudioServer(server, password);
+  /// The user has read what is sent to the AI companies and agreed.
+  bool shares = false;
+  void agreeToShare() {
+    shares = true;
+    _saveSettings();
+  }
+
+  String _device = '';
+  StudioServer get studio {
+    if (_device.isEmpty) {
+      final r = math.Random.secure();
+      _device = List.generate(20, (_) => r.nextInt(36).toRadixString(36)).join();
+      if (server.isNotEmpty) _write();
+    }
+    return StudioServer(server, password, _device);
+  }
 
   /// The models of the server, once it has answered.
   List<AiModel>? models;
@@ -92,10 +110,11 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// The chosen model of a kind, or else the first that is ready, free ones first.
+  /// The chosen model of a kind, or else the first that is ready, free ones first. A locked one only when there is no other.
   AiModel model(String kind) {
     final all = [for (final m in models ?? kModels) if (m.kind == kind) m];
-    return all.where((m) => m.id == chosen[kind]).firstOrNull ?? all.where((m) => m.ready).firstOrNull ?? all.first;
+    final open = all.where((m) => !m.locked);
+    return open.where((m) => m.id == chosen[kind]).firstOrNull ?? open.where((m) => m.ready).firstOrNull ?? open.firstOrNull ?? all.first;
   }
 
   void chooseModel(AiModel m) {
@@ -104,9 +123,13 @@ class AppState extends ChangeNotifier {
   }
 
   void _saveSettings() {
-    File('${root.path}/settings.json').writeAsStringSync(
-        jsonEncode({'white': white, if (server.isNotEmpty) 'server': server, if (password.isNotEmpty) 'password': password, if (chosen.isNotEmpty) 'models': chosen}));
+    _write();
     notifyListeners();
+  }
+
+  void _write() {
+    File('${root.path}/settings.json').writeAsStringSync(
+        jsonEncode({'white': white, if (server.isNotEmpty) 'server': server, if (password.isNotEmpty) 'password': password, if (chosen.isNotEmpty) 'models': chosen, if (shares) 'shares': true, if (_device.isNotEmpty) 'device': _device}));
   }
 
   Directory get _projects => Directory('${root.path}/projects');

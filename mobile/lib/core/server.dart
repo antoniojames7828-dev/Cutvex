@@ -2,6 +2,8 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+part 'models.g.dart';
+
 /// Talks to the user's own Cutvex server (see backend/). Messages are safe to show.
 class ServerException implements Exception {
   final String message;
@@ -12,7 +14,10 @@ class ServerException implements Exception {
 
 class StudioServer {
   final String address, password;
-  const StudioServer(this.address, this.password);
+
+  /// A random name of this phone, so that the server can share the free allowance fairly.
+  final String device;
+  const StudioServer(this.address, this.password, [this.device = 'unknown']);
 
   bool get isSet => address.isNotEmpty && password.isNotEmpty;
 
@@ -31,6 +36,7 @@ class StudioServer {
     try {
       final q = await client.openUrl(method, uri);
       q.headers.set('authorization', 'Bearer $password');
+      q.headers.set('x-device', device);
       if (file != null) {
         const line = 'cutvex-form-7d1f';
         q.headers.set('content-type', 'multipart/form-data; boundary=$line');
@@ -74,11 +80,24 @@ class StudioServer {
           AiModel.fromJson((m as Map).cast<String, dynamic>())
       ];
 
+  /// Asks every model that has a key for one word.
+  Future<List<ModelCheck>> test() async => [
+        for (final m in (await _send('POST', 'test'))['results'] as List) ModelCheck.fromJson((m as Map).cast<String, dynamic>())
+      ];
+
+  /// Which model answered, and why it was not the first choice.
+  static String _by(Map<String, dynamic> r) {
+    final u = r['used'] as Map?;
+    if (u == null) return '';
+    final instead = u['instead'] as String?;
+    return 'Answered by ${u['name']} (${u['company']})${instead == null ? '' : ', because $instead'}';
+  }
+
   /// [talk] holds role (user or assistant) and text, oldest first.
-  Future<({List<Map<String, dynamic>> commands, String message})> agent(
+  Future<({List<Map<String, dynamic>> commands, String message, String by})> agent(
       List<Map<String, String>> talk, Map<String, dynamic> project, List<dynamic> tools, String model) async {
     final r = await _send('POST', 'agent', json: {'messages': talk, 'project': project, 'tools': tools, 'model': model});
-    return (commands: (r['commands'] as List).cast<Map<String, dynamic>>(), message: r['message'] as String);
+    return (commands: (r['commands'] as List).cast<Map<String, dynamic>>(), message: r['message'] as String, by: _by(r));
   }
 
   Future<String> script(String topic, int seconds, String model) async =>
@@ -143,14 +162,37 @@ class StudioServer {
   }
 }
 
-/// One AI model the server can use. Free ones have a free allowance at their company; see backend/models.py.
+/// What the connection test found out about one model.
+class ModelCheck {
+  final String name, company, problem;
+  final bool works;
+  final List<String> missing;
+  final int ms;
+  ModelCheck.fromJson(Map<String, dynamic> m)
+      : name = m['name'] as String,
+        company = m['company'] as String,
+        problem = m['problem'] as String? ?? '',
+        works = m['works'] == true,
+        missing = (m['missing'] as List).cast<String>(),
+        ms = m['ms'] as int? ?? 0;
+}
+
+/// One AI model the server can use. Free ones have a free allowance at their company; see backend/models.json.
 class AiModel {
   final String id, kind, name, company, unit, note;
   final bool free, still, character, ready;
-  final double usd;
+
+  /// Shown with a lock. The server refuses it as well.
+  final bool locked;
+
+  /// Why it takes a rest, for example because today's free limit is used up.
+  final String? resting;
+
+  /// Null when the price is not known yet.
+  final double? usd;
   final List<String> missing;
   const AiModel(this.id, this.kind, this.free, this.name, this.company, this.unit, this.usd, this.note,
-      {this.still = false, this.character = false, this.ready = false, this.missing = const []});
+      {this.still = false, this.character = false, this.ready = false, this.locked = false, this.resting, this.missing = const []});
 
   AiModel.fromJson(Map<String, dynamic> m)
       : id = m['id'] as String,
@@ -159,28 +201,19 @@ class AiModel {
         name = m['name'] as String,
         company = m['company'] as String,
         unit = m['unit'] as String,
-        usd = (m['usd'] as num).toDouble(),
+        usd = (m['usd'] as num?)?.toDouble(),
         note = m['note'] as String,
         still = m['still'] == true,
         character = m['character'] == true,
-        ready = m['ready'] == true,
+        ready = m['ready'] == true && m['locked'] != true,
+        locked = m['locked'] == true,
+        resting = (m['resting'] as Map?)?['why'] as String?,
         missing = (m['missing'] as List).cast<String>();
 
-  String get price => free ? 'Free' : unit == 'request' ? 'about 1 cent a request' : '\$${usd < .01 ? usd : usd.toStringAsFixed(2)} a $unit';
+  String get price {
+    final p = usd;
+    if (free) return 'Free';
+    if (p == null) return 'price follows';
+    return 'about \$${p.toStringAsFixed((p * 100 - (p * 100).round()).abs() > .01 ? 3 : 2)} a $unit';
+  }
 }
-
-/// What can be chosen, shown before a server is connected. The server's own list takes its place.
-const kModels = [
-  AiModel('gemini-free', 'text', true, 'Gemini 3.8 Flash', 'Google', 'request', 0,
-      'Free up to a daily limit set by Google. For your own use: Google asks for its paid tier once you give the app to other people in Europe.'),
-  AiModel('openai', 'text', false, 'GPT-6 Luna', 'OpenAI', 'request', .01, 'Less than 1 cent for most requests.'),
-  AiModel('cloudflare-free', 'image', true, 'FLUX.1 schnell', 'Cloudflare', 'picture', 0, 'Free for about 170 pictures a day. The pictures are square.'),
-  AiModel('fal-flux', 'image', false, 'FLUX.1 schnell', 'fal', 'picture', .003, 'Pictures in the shape of your video.'),
-  AiModel('moving-pictures', 'video', true, 'Moving pictures', 'Cloudflare + your phone', 'picture', 0,
-      'AI pictures with a moving camera, not real video. No video company we checked has a free allowance for apps.', still: true),
-  AiModel('fal-h3-turbo', 'video', false, 'MiniMax H3 Max Turbo', 'fal', 'second', .04,
-      'Real video with sound, 768p. The character is only described in words and can look a little different in each clip.'),
-  AiModel('fal-h3-character', 'video', false, 'MiniMax H3 Max Turbo, same character', 'fal', 'second', .08,
-      'First makes one picture of the character and shows it to the model for every clip.', character: true),
-  AiModel('fal-h3-animate', 'animate', false, 'MiniMax H3 Max Turbo', 'fal', 'second', .04, 'Brings a photo to life.'),
-];

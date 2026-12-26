@@ -135,13 +135,10 @@ void main() {
   });
 
   test('the models of the app and of the server are the same', () {
-    final server = File('../backend/models.py').readAsStringSync();
-    final there = {for (final m in RegExp(r'dict\(id="([^"]+)", kind="(\w+)", tier="(\w+)"').allMatches(server)) m[1]: '${m[2]} ${m[3]}'};
-    expect({for (final m in kModels) m.id: '${m.kind} ${m.free ? 'free' : 'paid'}'}, there);
-    for (final m in kModels) {
-      expect(server, contains('usd=${m.usd == 0 ? '0' : m.usd.toString().replaceFirst('0.', '.')},'), reason: m.id);
-      expect(server, contains(m.note), reason: m.id);
-    }
+    final server = (jsonDecode(File('../backend/models.json').readAsStringSync()) as Map)['models'] as List;
+    expect([for (final m in kModels) (m.id, m.kind, m.free, m.locked, m.usd, m.note)],
+        [for (final m in server.cast<Map<dynamic, dynamic>>()) (m['id'], m['kind'], m['tier'] == 'free', m['locked'] == true, (m['usd'] as num?)?.toDouble(), m['note'])]);
+    expect(kModels.where((m) => !m.free && !m.locked), isEmpty); // paid ones stay locked until the owner opens them
   });
 
   test('every tool of the agent has a schema the AI services accept', () {

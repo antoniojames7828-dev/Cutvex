@@ -89,7 +89,7 @@ class Creation extends ChangeNotifier {
     for (final s in shots) {
       if (s.state == ShotState.done || s.job != null && s.state != ShotState.failed) continue;
       // A scene without the character goes to the cheaper model.
-      sum += s.seconds * (m.character && !_shows(s) ? .04 : m.usd);
+      sum += s.seconds * (m.character && !_shows(s) ? .04 : m.usd ?? 0);
     }
     return sum;
   }
@@ -178,7 +178,7 @@ class Creation extends ChangeNotifier {
         busy = 'Drawing the main character...';
         _tell();
         // Whole body and a plain background: the video model takes the person from here.
-        face = await c.app.studio.image('Full body portrait of one person, standing, facing the camera, plain light grey background. $character. $style', '4:5', 'fal-flux');
+        face = await c.app.studio.image('Full body portrait of one person, standing, facing the camera, plain light grey background. $character. $style', '4:5', c.app.model('image').id);
         busy = null;
         _tell();
       }

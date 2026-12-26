@@ -898,7 +898,7 @@ void main() {
     await settle(t);
     await t.tap(find.text('Make a password'));
     await settle(t);
-    for (var i = 0; i < 5; i++) {
+    for (var i = 0; i < 3; i++) {
       await t.tap(find.textContaining('Next'));
       await settle(t);
     }
@@ -917,8 +917,8 @@ void main() {
   });
 
   /// A server that is set up, without any network.
-  void connected(Future<Map<String, dynamic>> Function(String path, Map<String, dynamic> body) answer) {
-    File('${dir.path}/settings.json').writeAsStringSync('{"white":false,"server":"https://x.example","password":"p"}');
+  void connected(Future<Map<String, dynamic>> Function(String path, Map<String, dynamic> body) answer, {bool paidOpen = false, bool agreed = true}) {
+    File('${dir.path}/settings.json').writeAsStringSync('{"white":false,"server":"https://x.example","password":"p"${agreed ? ',"shares":true' : ''}}');
     StudioServer.pause = const Duration(milliseconds: 10);
     StudioServer.stand = (method, path, json) async => path == 'status'
         ? {
@@ -926,7 +926,7 @@ void main() {
               for (final m in kModels)
                 {
                   'id': m.id, 'kind': m.kind, 'tier': m.free ? 'free' : 'paid', 'name': m.name, 'company': m.company, 'unit': m.unit, 'usd': m.usd, 'note': m.note,
-                  'still': m.still, 'character': m.character, 'ready': m.id != 'openai', 'missing': m.id == 'openai' ? ['OPENAI_API_KEY'] : const <String>[],
+                  'still': m.still, 'character': m.character, 'locked': m.locked && !paidOpen, 'ready': m.id != 'groq', 'missing': m.id == 'groq' ? ['GROQ_API_KEY'] : const <String>[],
                 }
             ]
           }
@@ -1021,6 +1021,68 @@ void main() {
     await close(t);
   });
 
+  testWidgets('AI: asks before sending, tests the connection, names the model, keeps paid ones locked', (t) async {
+    final asked = <String>[];
+    connected((path, body) async {
+      asked.add(path);
+      if (path == 'test') {
+        return {
+          'results': [
+            {'id': 'gemini', 'kind': 'text', 'name': 'Gemini 3.8 Flash', 'company': 'Google', 'missing': <String>[], 'works': true, 'problem': '', 'ms': 1200},
+            {'id': 'groq', 'kind': 'text', 'name': 'GPT-OSS 120B', 'company': 'Groq', 'missing': ['GROQ_API_KEY'], 'works': false, 'problem': '', 'ms': 0},
+            {'id': 'openrouter', 'kind': 'text', 'name': 'Free', 'company': 'OpenRouter', 'missing': <String>[], 'works': false, 'problem': 'it does not accept the key', 'ms': 90},
+          ]
+        };
+      }
+      return {
+        'message': 'Which clip?', 'commands': <Map<String, dynamic>>[],
+        'used': {'name': 'GPT-OSS 120B', 'company': 'Groq', 'instead': 'Gemini 3.8 Flash (Google): its free limit is used up'},
+      };
+    }, agreed: false);
+    await start(t);
+    await t.tap(find.bySemanticsLabel('AI Agent'));
+    await settle(t);
+    // Nothing is sent before the user agrees.
+    await t.enterText(find.byType(TextField), 'Cut it');
+    await t.tap(find.bySemanticsLabel('Send'));
+    await settle(t);
+    expect(find.textContaining('Your videos, photos and sounds stay on this phone'), findsOneWidget);
+    await t.tap(find.text('No'));
+    await settle(t);
+    expect(asked, isEmpty);
+    await t.tap(find.bySemanticsLabel('Send'));
+    await settle(t);
+    await t.tap(find.text('I agree'));
+    await settle(t);
+    expect(asked, ['agent']);
+    expect(find.textContaining('Answered by GPT-OSS 120B (Groq), because Gemini 3.8 Flash (Google): its free limit is used up'), findsOneWidget);
+    await t.tap(find.text('Server'));
+    await settle(t);
+    final page = find.descendant(of: find.byType(TabBarView), matching: find.byType(Scrollable)).last;
+    await t.scrollUntilVisible(find.text('Test connection'), 60, scrollable: page);
+    await settle(t);
+    await t.tap(find.text('Test connection'));
+    await settle(t);
+    expect(asked.last, 'test');
+    await t.scrollUntilVisible(find.textContaining('it does not accept the key'), 60, scrollable: page);
+    expect(find.textContaining('Gemini 3.8 Flash (Google): works, 1.2 s'), findsOneWidget);
+    // Paid models can be looked at, not chosen.
+    await t.scrollUntilVisible(find.text('For videos'), 200, scrollable: page, maxScrolls: 80);
+    await settle(t);
+    await t.scrollUntilVisible(find.text('Paid').last, 40, scrollable: page);
+    await settle(t);
+    await t.tap(find.text('Paid').last);
+    await settle(t);
+    await t.scrollUntilVisible(find.textContaining('Seedance 2.5'), 60, scrollable: page, maxScrolls: 80);
+    await settle(t);
+    expect(find.text('Coming soon'), findsWidgets);
+    await t.tap(find.textContaining('Seedance 2.5'));
+    await settle(t);
+    expect(File('${dir.path}/settings.json').readAsStringSync(), isNot(contains('seedance')));
+    expect(File('${dir.path}/settings.json').readAsStringSync(), contains('"shares":true'));
+    await close(t);
+  });
+
   testWidgets('Typing to the agent after typing the password of the server', (t) async {
     connected((path, body) async => {'message': 'Which clip?', 'commands': <Map<String, dynamic>>[]});
     await start(t);
@@ -1029,10 +1091,6 @@ void main() {
     await t.tap(find.text('Server'));
     await settle(t);
     final password = find.byWidgetPredicate((w) => w is TextField && w.obscureText);
-    for (var i = 0; i < 12 && password.evaluate().isEmpty; i++) {
-      await t.drag(find.text('For pictures').evaluate().isEmpty ? find.byType(TabBarView) : find.text('For pictures'), const Offset(0, -160));
-      await settle(t);
-    }
     await t.ensureVisible(password);
     await settle(t);
     await t.tap(password);
@@ -1088,7 +1146,7 @@ void main() {
         return {'id': 't1234567$starts'};
       }
       return {'ready': true, 'url': 'https://x/$path.mp4'};
-    });
+    }, paidOpen: true);
     await launch(t);
     await t.tap(find.text('AI video'));
     await settle(t);

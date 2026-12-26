@@ -591,10 +591,22 @@ class MediaLibrary(var activity: Activity, messenger: BinaryMessenger) {
         }
         retriever(uri) { r ->
             times.forEachIndexed { i, t ->
-                r.getFrameAtTime(t, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)?.let { write(shrink(it, height), paths[i]) }
+                small(r, t, height)?.let { write(shrink(it, height), paths[i]) }
             }
         }
         return true
+    }
+
+    /** Asks for a small picture right away: a full 4K one takes 33 MB each time, which makes a cheap phone stutter. */
+    private fun small(r: MediaMetadataRetriever, us: Long, height: Int): Bitmap? {
+        if (Build.VERSION.SDK_INT >= 27) try {
+            val turn = r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION)?.toIntOrNull() ?: 0
+            var w = r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)?.toIntOrNull() ?: 0
+            var h = r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)?.toIntOrNull() ?: 0
+            if (turn % 180 != 0) { val x = w; w = h; h = x }
+            if (h > height * 2 && w > 0) r.getScaledFrameAtTime(us, MediaMetadataRetriever.OPTION_CLOSEST_SYNC, maxOf(2, w * height / h), height)?.let { return it }
+        } catch (_: Exception) {}
+        return r.getFrameAtTime(us, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
     }
 
     private fun image(uri: Uri, height: Int): Bitmap {

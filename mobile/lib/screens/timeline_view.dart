@@ -1,5 +1,10 @@
+import 'dart:async';
+import 'dart:io';
 import 'dart:math' as math;
+import 'dart:typed_data';
+import 'dart:ui' show PointMode;
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/physics.dart';
 import 'package:flutter/services.dart';
@@ -24,7 +29,7 @@ class TimelineView extends StatefulWidget {
   final VoidCallback onCopy, onPaste, onDuplicate;
 
   /// The height in which every row can be seen.
-  static double wanted(int layers) => _TimelineViewState._clipTop + _TimelineViewState._clipH + 12 + (layers + 2) * (_TimelineViewState._rowH + _TimelineViewState._rowGap) + 3;
+  static double wanted(int layers) => _TimelineViewState._head + _TimelineViewState._clipTop + _TimelineViewState._clipH + 12 + (layers + 2) * (_TimelineViewState._rowH + _TimelineViewState._rowGap) + 3;
   const TimelineView(
       {super.key,
       required this.controller,
@@ -43,11 +48,14 @@ class TimelineView extends StatefulWidget {
 }
 
 class _TimelineViewState extends State<TimelineView> with SingleTickerProviderStateMixin {
-  static const _clipH = 60.0, _clipTop = 40.0, _rowH = 34.0, _rowGap = 7.0, _handleW = 20.0, _tile = 50.0;
+  static const _head = 40.0, _ruler = 20.0;
+  static const _clipH = 60.0, _clipTop = _ruler + 4, _rowH = 34.0, _rowGap = 7.0, _handleW = 20.0, _tile = 50.0;
 
   double _pps = 60; // pixels per second
   double _startPps = 60, _dragPos = 0, _down = 0;
   bool? _upDown;   // which way the finger goes, once that is clear
+  Offset _way = Offset.zero; // how far it went since then
+  bool _zooming = false;
   String? _shownRow;
   late final AnimationController _fling;
 
@@ -69,18 +77,29 @@ class _TimelineViewState extends State<TimelineView> with SingleTickerProviderSt
       ..addListener(() {
         if (!_fling.isAnimating) return;
         final v = _fling.value.round();
-        _c.scrub(v);
+        _scrub(v);
         if (v <= 0 || v >= _c.project.durationUs) _fling.stop();
       });
   }
 
   EditorController get _c => widget.controller;
+
+  Timer? _calm;
+
+  /// While the timeline moves, the phone's video decoders belong to the big picture.
+  void _scrub(int us) {
+    widget.thumbs.resting = true;
+    _calm?.cancel();
+    _calm = Timer(const Duration(milliseconds: 180), () => widget.thumbs.resting = _c.playing);
+    _c.scrub(us);
+  }
   double _x(num us) => us / 1e6 * _pps;
   double _top(int track) => track == 0 ? _clipTop : _clipTop + _clipH + 12 + (track - 1) * (_rowH + _rowGap);
   double _height(int track) => track == 0 ? _clipH : _rowH;
 
   @override
   void dispose() {
+    _calm?.cancel();
     _fling.dispose();
     super.dispose();
   }
@@ -192,179 +211,221 @@ class _TimelineViewState extends State<TimelineView> with SingleTickerProviderSt
   // ---------------------------------------------------------------- build
 
   @override
-  Widget build(BuildContext context) => LayoutBuilder(builder: (context, box) {
-        final width = box.maxWidth, centre = width / 2;
-        final rows = _c.project.layers.length + 2;
-        final maxDown = math.max(0.0, _top(rows) + 3 - box.maxHeight);
-        final chosen = _c.selected;
-        if (chosen?.id != _shownRow) {
-          // The row of a clip that was just chosen comes into view.
-          _shownRow = chosen?.id;
-          if (chosen != null && !chosen.onMain) {
-            final top = _top(chosen.trackIndex);
-            _down = _down.clamp(math.max(0.0, top + _rowH + 8 - box.maxHeight), math.max(0.0, top - _clipTop));
+  Widget build(BuildContext context) => Column(children: [
+        SizedBox(height: _head, child: _header()),
+        Expanded(child: LayoutBuilder(builder: _tracks)),
+      ]);
+
+  Widget _tracks(BuildContext context, BoxConstraints box) {
+    final width = box.maxWidth, centre = width / 2;
+    final rows = _c.project.layers.length + 2;
+    final maxDown = math.max(0.0, _top(rows) + 3 - box.maxHeight);
+    final chosen = _c.selected ?? _c.clip(_c.chosen?.firstOrNull);
+    if (chosen?.id != _shownRow) {
+      // The row of a clip that was just chosen comes into view.
+      _shownRow = chosen?.id;
+      if (chosen != null && !chosen.onMain) {
+        final top = _top(chosen.trackIndex);
+        _down = _down.clamp(math.max(0.0, top + _rowH + 8 - box.maxHeight), math.max(0.0, top - _clipTop));
+      }
+    }
+    _down = math.min(_down, maxDown);
+    _strips = null; // something changed: draw the clips anew
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: () => _c.select(null),
+      onLongPressStart: (d) => _hold(d, centre),
+      onLongPressMoveUpdate: (d) => _moveHeld(d.localPosition, width),
+      onLongPressEnd: (_) => _drop(),
+      onLongPressCancel: () => setState(() => _held = null),
+      onScaleStart: (d) {
+        widget.onTouch();
+        _fling.stop();
+        _startPps = _pps;
+        _upDown = null;
+        _way = Offset.zero;
+        _dragPos = _c.playhead.value.toDouble();
+      },
+      onScaleUpdate: (d) {
+        Speed.doing(d.pointerCount > 1 ? 'zoom' : 'scroll');
+        if (d.pointerCount > 1) {
+          final to = (_startPps * d.scale).clamp(3.0, 400.0);
+          if ((to - _pps).abs() > _pps * .002) {
+            setState(() {
+              _zooming = true;
+              _pps = to;
+            });
           }
+          return;
         }
-        _down = math.min(_down, maxDown);
-        return GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onTap: () => _c.select(null),
-          onLongPressStart: (d) => _hold(d, centre),
-          onLongPressMoveUpdate: (d) => _moveHeld(d.localPosition, width),
-          onLongPressEnd: (_) => _drop(),
-          onLongPressCancel: () => setState(() => _held = null),
-          onScaleStart: (d) {
-            widget.onTouch();
-            _fling.stop();
-            _startPps = _pps;
-            _upDown = null;
-            _dragPos = _c.playhead.value.toDouble();
-          },
-          onScaleUpdate: (d) {
-            Speed.doing(d.pointerCount > 1 ? 'zoom' : 'scroll');
-            if (d.pointerCount > 1) {
-              setState(() => _pps = (_startPps * d.scale).clamp(8.0, 400.0));
-              return;
-            }
-            final move = d.focalPointDelta;
-            if (move.distance > 0) _upDown ??= maxDown > 0 && move.dy.abs() > move.dx.abs();
-            if (_upDown ?? false) {
-              setState(() => _down = (_down - move.dy).clamp(0.0, maxDown));
-              return;
-            }
-            _dragPos = (_dragPos - move.dx / _pps * 1e6).clamp(0, _c.project.durationUs.toDouble());
-            _c.scrub(_dragPos.round());
-          },
-          onScaleEnd: (d) {
-            final v = -d.velocity.pixelsPerSecond.dx / _pps * 1e6;
-            if (d.pointerCount == 0 && v.abs() * _pps / 1e6 > 80) {
-              _fling
-                  .animateWith(FrictionSimulation(.05, _c.playhead.value.toDouble(), v,
-                      tolerance: Tolerance(velocity: 20 / _pps * 1e6, distance: 1000)))
-                  .whenCompleteOrCancel(_c.savePlayhead);
-            } else {
-              _c.savePlayhead();
-            }
-          },
-          child: ClipRect(
-            child: ListenableBuilder(
-              listenable: widget.thumbs,
-              builder: (context, _) {
-              _strips = null;   // something changed: draw the clips anew
-              return ValueListenableBuilder<int>(
-              valueListenable: _c.playhead,
-              builder: (context, _, __) {
-                final origin = centre - _x(_c.playhead.value);
-                final sorting = _dragged && (_held?.onMain ?? false);
-                return Stack(clipBehavior: Clip.hardEdge, children: [
-                  Positioned(
-                    left: 0,
-                    right: 0,
-                    top: -_down,
-                    height: math.max(box.maxHeight + _down, _top(rows)),
-                    child: Stack(clipBehavior: Clip.none, children: [
-                      Positioned.fill(
-                          child: CustomPaint(painter: _Ruler(origin: origin, pps: _pps, color: Look.black.dim))),
-                      if (sorting) ..._sortTiles(width) else _moving(origin, width),
-                      if (!sorting) ..._extra(origin, width),
-                    ]),
-                  ),
-                  if (!sorting)
+        final move = d.focalPointDelta;
+        _way += move;
+        // Fingers never move quite straight. Only a clearly upright swipe goes through the rows, and it can still turn sideways.
+        if (_upDown == null && _way.distance > 6) {
+          _upDown = maxDown > 0 && _way.dy.abs() > _way.dx.abs() * 1.7;
+          _way = Offset.zero;
+        } else if ((_upDown ?? false) && _way.dx.abs() > 24 && _way.dx.abs() > _way.dy.abs()) {
+          _upDown = false;
+        }
+        if (_upDown ?? false) {
+          final to = (_down - move.dy).clamp(0.0, maxDown);
+          if (to != _down) setState(() => _down = to);
+          return;
+        }
+        _dragPos = (_dragPos - move.dx / _pps * 1e6).clamp(0, _c.project.durationUs.toDouble());
+        _scrub(_dragPos.round());
+      },
+      onScaleEnd: (d) {
+        if (_zooming) setState(() => _zooming = false);
+        final v = (_upDown ?? false) ? 0.0 : -d.velocity.pixelsPerSecond.dx / _pps * 1e6;
+        if (d.pointerCount == 0 && v.abs() * _pps / 1e6 > 80) {
+          _fling
+              .animateWith(FrictionSimulation(.05, _c.playhead.value.toDouble(), v,
+                  tolerance: Tolerance(velocity: 20 / _pps * 1e6, distance: 1000)))
+              .whenCompleteOrCancel(_c.savePlayhead);
+        } else {
+          _c.savePlayhead();
+        }
+      },
+      child: ClipRect(
+        child: Stack(children: [
+          Positioned(
+            left: 0,
+            right: 0,
+            top: 0,
+            height: _ruler,
+            child: RepaintBoundary(child: CustomPaint(painter: _Ruler(playhead: _c.playhead, pps: _pps, color: Look.black.dim))),
+          ),
+          Positioned.fill(
+            top: _ruler,
+            child: ClipRect(
+              child: ValueListenableBuilder<int>(
+                valueListenable: _c.playhead,
+                builder: (context, us, _) {
+                  final origin = centre - _x(us);
+                  final sorting = _dragged && (_held?.onMain ?? false);
+                  return Stack(clipBehavior: Clip.none, children: [
                     Positioned(
-                      left: centre - 1,
-                      top: 22,
-                      bottom: 4,
-                      width: 2,
-                      child: const IgnorePointer(child: ColoredBox(color: Colors.white)),
+                      left: 0,
+                      right: 0,
+                      top: -_ruler - _down,
+                      height: math.max(box.maxHeight + _down, _top(rows)),
+                      child: Stack(clipBehavior: Clip.none, children: [
+                        if (sorting) ..._sortTiles(width) else _moving(origin, width),
+                        if (!sorting) ..._extra(origin, width),
+                      ]),
                     ),
-                  if (!sorting)
-                    Positioned(
-                      right: 10,
-                      top: _clipTop + (_clipH - 44) / 2 - _down,
-                      child: Semantics(
-                        button: true,
-                        label: 'Add clip',
-                        child: Material(
-                          color: Colors.white,
-                          borderRadius: BorderRadius.circular(12),
-                          child: InkWell(
-                            onTap: widget.onAdd,
-                            borderRadius: BorderRadius.circular(12),
-                            child: const SizedBox.square(
-                                dimension: 44, child: Icon(Icons.add_rounded, color: Colors.black)),
-                          ),
-                        ),
-                      ),
-                    ),
-                  if (maxDown > 0 && !sorting)
-                    Positioned(
-                      right: 2,
-                      top: _clipTop + (box.maxHeight - _clipTop) * _down / (maxDown + box.maxHeight),
-                      width: 3,
-                      height: (box.maxHeight - _clipTop) * box.maxHeight / (maxDown + box.maxHeight),
-                      child: IgnorePointer(child: DecoratedBox(decoration: BoxDecoration(color: Colors.white54, borderRadius: BorderRadius.circular(2)))),
-                    ),
-                  if (_c.selected != null && _held == null && _trimId == null) Positioned(left: 6, right: 6, top: 1, child: Center(child: _menu())),
-                ]);
-              });
-              },
+                  ]);
+                },
+              ),
             ),
           ),
-        );
-      });
+          if (!(_dragged && (_held?.onMain ?? false)))
+            Positioned(
+              left: centre - 1,
+              top: _ruler - 2,
+              bottom: 4,
+              width: 2,
+              child: const IgnorePointer(child: ColoredBox(color: Colors.white)),
+            ),
+          if (maxDown > 0 && _held == null)
+            Positioned(
+              right: 2,
+              top: _ruler + (box.maxHeight - _ruler) * _down / (maxDown + box.maxHeight),
+              width: 3,
+              height: (box.maxHeight - _ruler) * box.maxHeight / (maxDown + box.maxHeight),
+              child: IgnorePointer(child: DecoratedBox(decoration: BoxDecoration(color: Colors.white54, borderRadius: BorderRadius.circular(2)))),
+            ),
+        ]),
+      ),
+    );
+  }
 
-  // The clips are drawn once for a stretch three screens wide. While the timeline moves, that drawing is only shifted,
+  // The clips are drawn once for a stretch wider than the screen. While the timeline moves, that drawing is only shifted,
   // which costs next to nothing. It is made again when it runs out or something in it changes.
   Widget? _strips;
-  double _base = 0;
+  double _base = 0, _spare = 0;
   int? _lit;
 
   Widget _moving(double origin, double width) {
     final here = _c.selected == null ? null : _c.keyframeHere(_c.selected!);
-    if (_strips == null || (origin - _base).abs() > width * .9 || here != _lit) {
+    if (_strips == null || (origin - _base).abs() > _spare * .9 || here != _lit) {
+      // Under a finger that zooms, trims or carries a clip it changes with every frame: then only what can be seen is made.
+      _spare = _zooming || _trimId != null || _held != null ? 24 : width * .8;
       _base = origin;
       _lit = here;
-      _strips = RepaintBoundary(child: Stack(clipBehavior: Clip.none, children: _clips(origin + width, width * 3)));
+      _strips = RepaintBoundary(child: Stack(clipBehavior: Clip.none, children: _clips(origin + _spare, width + _spare * 2)));
     }
     return Positioned(
-      left: -width,
-      width: width * 3,
+      left: -_spare,
+      width: width + _spare * 2,
       top: 0,
       bottom: 0,
       child: Transform.translate(offset: Offset(origin - _base, 0), child: _strips),
     );
   }
 
-  /// What can be done with the chosen clip, in the row of the ruler so that no clip is covered.
-  Widget _menu() {
-    Widget item(String name, VoidCallback? tap) => Semantics(
+  /// A row of its own above the ruler: what can be done with the chosen clip, and the button for more clips.
+  /// Nothing in it ever lies over the ruler, a clip or a seam.
+  Widget _header() {
+    Widget item(String name, IconData icon, VoidCallback? tap) => Semantics(
           button: true,
           enabled: tap != null,
           child: InkWell(
             onTap: tap,
-            borderRadius: BorderRadius.circular(18),
+            borderRadius: BorderRadius.circular(16),
             child: Container(
-              height: 36,
-              constraints: const BoxConstraints(minWidth: 48),
-              padding: const EdgeInsets.symmetric(horizontal: 11),
+              height: 32,
+              padding: const EdgeInsets.symmetric(horizontal: 9),
               alignment: Alignment.center,
-              child: Text(name, style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: tap == null ? Look.black.dim.withAlpha(120) : Colors.white)),
+              child: Row(mainAxisSize: MainAxisSize.min, children: [
+                Icon(icon, size: 15, color: tap == null ? Look.black.dim.withAlpha(120) : Colors.white),
+                const SizedBox(width: 5),
+                Text(name, style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: tap == null ? Look.black.dim.withAlpha(120) : Colors.white)),
+              ]),
             ),
           ),
         );
-    return FittedBox(
-      fit: BoxFit.scaleDown,
-      child: Material(
-        key: const ValueKey('clip menu'),
-        color: const Color(0xFF2A2C36),
-        borderRadius: BorderRadius.circular(18),
-        child: Row(mainAxisSize: MainAxisSize.min, children: [
-          item('Copy', widget.onCopy),
-          item('Paste', _c.clipboard.isEmpty ? null : widget.onPaste),
-          item('Duplicate', widget.onDuplicate),
-          item('Select more', _c.startChoosing),
-        ]),
-      ),
+    final one = _c.selected != null, any = _c.project.clips.isNotEmpty;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(6, 0, 8, 0),
+      child: Row(children: [
+        Expanded(
+          child: Align(
+            alignment: Alignment.centerLeft,
+            child: !any || _c.chosen != null
+                ? const SizedBox.shrink()
+                : FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Material(
+                      key: one ? const ValueKey('clip menu') : null,
+                      color: const Color(0xFF2A2C36),
+                      borderRadius: BorderRadius.circular(16),
+                      child: Row(mainAxisSize: MainAxisSize.min, children: [
+                        if (one) item('Copy', Icons.copy_rounded, widget.onCopy),
+                        if (one || _c.clipboard.isNotEmpty) item('Paste', Icons.content_paste_rounded, _c.clipboard.isEmpty ? null : widget.onPaste),
+                        if (one) item('Duplicate', Icons.control_point_duplicate_rounded, widget.onDuplicate),
+                        item(one ? 'Select more' : 'Select clips', Icons.checklist_rounded, _c.startChoosing),
+                      ]),
+                    ),
+                  ),
+          ),
+        ),
+        const SizedBox(width: 6),
+        Semantics(
+          button: true,
+          label: 'Add clip',
+          child: Material(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(10),
+            child: InkWell(
+              onTap: widget.onAdd,
+              borderRadius: BorderRadius.circular(10),
+              child: const SizedBox(width: 44, height: 34, child: Icon(Icons.add_rounded, color: Colors.black)),
+            ),
+          ),
+        ),
+      ]),
     );
   }
 
@@ -471,11 +532,35 @@ class _TimelineViewState extends State<TimelineView> with SingleTickerProviderSt
         if (c.id == _c.selectedId && _held == null) {
           over.addAll(_selection(c, left, w, top, h, c.durationUs + change));
         }
+        if (_c.fresh.contains(c.id)) over.add(_glow(c, left, top, w, h));
         if (_held == null) over.addAll(_diamonds(c, left, trimming && _trimLeft ? _trimUs : 0, top, h, width));
       }
     }
     return [...under, ...seams, ...over];
   }
+
+  /// Shows for a moment what was just put here.
+  Widget _glow(p.Clip c, double left, double top, double w, double h) => Positioned(
+        left: left,
+        top: top - 3,
+        width: w,
+        height: h + 6,
+        child: IgnorePointer(
+          child: TweenAnimationBuilder<double>(
+            key: ValueKey('glow ${c.id}'),
+            tween: Tween(begin: 1, end: 0),
+            duration: const Duration(milliseconds: 1600),
+            curve: Curves.easeInCubic,
+            builder: (_, v, __) => DecoratedBox(
+              decoration: BoxDecoration(
+                color: kBlue.withAlpha((90 * v).round()),
+                border: Border.all(color: Color.lerp(const Color(0x00FFFFFF), const Color(0xFFFFD60A), v)!, width: 3),
+                borderRadius: BorderRadius.circular(6),
+              ),
+            ),
+          ),
+        ),
+      );
 
   /// The line between two clips and the button for its transition. [room] is the width of the shorter clip.
   List<Widget> _seam(p.Clip c, int i, double x, double room) => [
@@ -602,13 +687,12 @@ child: Center(child: KeyframeIcon(filled: true, size: t == here ? 20 : 13, color
     ];
   }
 
-  Widget _tileOf(p.Clip c, int second) {
-    final f = widget.thumbs.get(c.source, c.isImage ? 0 : second);
-    return f == null
-        ? const ColoredBox(color: Color(0xFF23252F))
-        : Image.file(f, fit: BoxFit.cover, cacheHeight: 120, gaplessPlayback: true,
-            errorBuilder: (_, __, ___) => const SizedBox.shrink());
-  }
+  Widget _tileOf(p.Clip c, int second) => ValueListenableBuilder<File?>(
+        valueListenable: widget.thumbs.at(c.source, c.isImage ? 0 : second, ask: !_zooming),
+        builder: (_, f, __) => f == null
+            ? const ColoredBox(color: Color(0xFF2B3040))
+            : Image.file(f, fit: BoxFit.cover, gaplessPlayback: true, errorBuilder: (_, __, ___) => const SizedBox.shrink()),
+      );
 
   List<Widget> _selection(p.Clip c, double left, double w, double top, double h, int durationUs) {
     Widget handle(bool isLeft) => Positioned(
@@ -710,52 +794,72 @@ child: Center(child: KeyframeIcon(filled: true, size: t == here ? 20 : 13, color
 }
 
 class _Ruler extends CustomPainter {
-  final double origin, pps;
+  final ValueListenable<int> playhead;
+  final double pps;
   final Color color;
-  const _Ruler({required this.origin, required this.pps, required this.color});
+  _Ruler({required this.playhead, required this.pps, required this.color}) : super(repaint: playhead);
+
+  // Laying out text is the slow part, and the same few labels come back in every frame.
+  static final _labels = <(int, Color), TextPainter>{};
+  TextPainter _label(int second) {
+    if (_labels.length > 400) _labels.clear();
+    return _labels[(second, color)] ??= TextPainter(
+      text: TextSpan(text: p.clock(second * 1000000), style: TextStyle(fontSize: 10, color: color)),
+      textDirection: TextDirection.ltr,
+    )..layout();
+  }
 
   @override
   void paint(Canvas canvas, Size size) {
+    final origin = size.width / 2 - playhead.value / 1e6 * pps;
     final step = [1, 2, 5, 10, 30, 60, 300].firstWhere((s) => s * pps >= 64, orElse: () => 600);
     final paint = Paint()..color = color;
+    canvas.clipRect(Offset.zero & size);
     final first = math.max(0, (-origin / pps / step).floor());
-    for (var i = first; origin + i * step * pps < size.width; i++) {
-      final x = origin + i * step * pps;
-      final t = TextPainter(
-        text: TextSpan(text: p.clock(i * step * 1000000), style: TextStyle(fontSize: 10, color: color)),
-        textDirection: TextDirection.ltr,
-      )..layout();
+    for (var i = first; origin + i * step * pps < size.width + 20; i++) {
+      final x = origin + i * step * pps, t = _label(i * step);
       t.paint(canvas, Offset(x - t.width / 2, 3));
       canvas.drawCircle(Offset(x + step * pps / 2, 10), 1, paint);
     }
   }
 
   @override
-  bool shouldRepaint(_Ruler o) => o.origin != origin || o.pps != pps;
+  bool shouldRepaint(_Ruler o) => o.pps != pps || o.playhead != playhead;
 }
 
-/// Loudness of a sound clip, with its beat markers.
+/// Loudness of a sound clip, with its beat markers. All bars go to the screen in one piece:
+/// one by one, a song and a voice are more than a thousand separate drawings for every frame.
 class _Wave extends CustomPainter {
   final p.Clip c;
-  final List<int>? peaks;
+  final ValueListenable<Uint8List?> peaks;
   final double pps, left, view;
   final int skipped;
-  const _Wave(this.c, this.peaks, this.pps, this.left, this.view, this.skipped);
+  _Wave(this.c, this.peaks, this.pps, this.left, this.view, this.skipped) : super(repaint: peaks);
 
   @override
   void paint(Canvas canvas, Size s) {
-    final paint = Paint()
-      ..color = const Color(0xFF8FE3CB)
-      ..strokeWidth = 1.6;
-    final w = peaks;
-    if (w != null) {
-      for (var x = math.max(0.0, -left); x < math.min(s.width, view - left); x += 2.5) {
+    final w = peaks.value, from = math.max(0.0, -left), to = math.min(s.width, view - left);
+    if (w != null && to > from) {
+      final points = Float32List((((to - from) / 3).ceil() + 1) * 4);
+      var n = 0;
+      // Whole steps, so that the bars stand still while the timeline moves.
+      for (var x = (from / 3).ceil() * 3.0; x < to; x += 3) {
         final us = skipped + x / pps * 1e6;
         final at = ((c.reversed ? c.outUs - us * c.speed : c.inUs + us * c.speed) / 40000).floor();
         if (at < 0 || at >= w.length) continue;
         final h = math.max(1.5, w[at] / 255 * s.height * .9);
-        canvas.drawLine(Offset(x, (s.height - h) / 2), Offset(x, (s.height + h) / 2), paint);
+        points[n++] = x;
+        points[n++] = (s.height - h) / 2;
+        points[n++] = x;
+        points[n++] = (s.height + h) / 2;
       }
+      canvas.drawRawPoints(
+          PointMode.lines,
+          Float32List.sublistView(points, 0, n),
+          Paint()
+            ..color = const Color(0xFF8FE3CB)
+            ..isAntiAlias = false
+            ..strokeWidth = 1.8);
     }
     final dot = Paint()..color = const Color(0xFFFFD60A);
     for (final b in c.beats) {
@@ -765,5 +869,5 @@ class _Wave extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(_Wave o) => true;
+  bool shouldRepaint(_Wave o) => !identical(o.c, c) || o.pps != pps || o.left != left || o.view != view || o.skipped != skipped || o.peaks != peaks;
 }

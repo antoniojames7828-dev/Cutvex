@@ -48,6 +48,14 @@ class CutvexEngine {
   Map<String, dynamic> run(String command, [Map<String, Object?> params = const {}]) =>
       _call(_lib.execute, jsonEncode({'command': command, 'params': params}));
 
+  /// The whole project as text, exactly as the engine wrote it, so that it can go to the player without being written again.
+  String projectText() {
+    final text = _ask(_lib.execute, '{"command":"getProject","params":{}}');
+    const start = '{"ok":true,"result":';
+    final end = text.lastIndexOf(',"revision"');
+    return text.startsWith(start) && end > start.length ? text.substring(start.length, end) : jsonEncode(run('getProject'));
+  }
+
   /// Blocks until everything is safely on disk.
   bool flush() => _handle != nullptr && _lib.flush(_handle) == 1;
 
@@ -57,17 +65,20 @@ class CutvexEngine {
     _handle = nullptr;
   }
 
-  Map<String, dynamic> _call(_Call f, String text) {
+  String _ask(_Call f, String text) {
     if (_handle == nullptr) throw const EngineException('CLOSED', 'The project is closed');
     final arg = text.toNativeUtf8();
-    final Map<String, dynamic> reply;
     try {
-      final out = f(_handle, arg);
-      reply = jsonDecode(out.toDartString()) as Map<String, dynamic>;
+      final out = f(_handle, arg), reply = out.toDartString();
       _lib.free(out);
+      return reply;
     } finally {
       malloc.free(arg);
     }
+  }
+
+  Map<String, dynamic> _call(_Call f, String text) {
+    final reply = jsonDecode(_ask(f, text)) as Map<String, dynamic>;
     if (reply['ok'] != true) {
       final e = reply['error'] as Map<String, dynamic>;
       throw EngineException(e['code'] as String, e['message'] as String);

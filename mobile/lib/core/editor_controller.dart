@@ -33,6 +33,7 @@ class EditorController extends ChangeNotifier {
   final String draftId;
   final engine = CutvexEngine();
   late Project project;
+  String _text = ''; // the same project as the engine wrote it
 
   /// Timeline position in microseconds. Separate so playback never rebuilds the whole screen.
   final playhead = ValueNotifier<int>(0);
@@ -68,6 +69,18 @@ class EditorController extends ChangeNotifier {
 
   /// While several clips are being picked: their ids. Null otherwise.
   Set<String>? chosen;
+
+  /// What was just pasted or copied: the timeline lets it glow for a moment.
+  Set<String> fresh = const {};
+  Timer? _faded;
+  void _glow(Iterable<String> ids) {
+    fresh = ids.toSet();
+    _faded?.cancel();
+    _faded = Timer(const Duration(milliseconds: 1700), () {
+      fresh = const {};
+      if (!_closed) notifyListeners();
+    });
+  }
 
   void startChoosing() {
     chosen = {if (selectedId != null) selectedId!};
@@ -110,8 +123,11 @@ class EditorController extends ChangeNotifier {
     if (all.length > 1) return edit('copyClips', {'clipIds': [for (final c in all) c.id]}) ?? _pasted();
     final error = edit('duplicateClip', {'clipId': all.single.id});
     if (error == null) {
+      final id = result['clipId'] as String;
       chosen = null;
-      select(result['clipId'] as String);
+      _glow([id]);
+      select(id);
+      seek(selected!.startUs);
     }
     return error;
   }
@@ -120,6 +136,7 @@ class EditorController extends ChangeNotifier {
     final ids = (result['clipIds'] as List).cast<String>();
     chosen = ids.length > 1 ? ids.toSet() : null;
     selectedId = ids.length > 1 ? null : ids.single;
+    _glow(ids);
     seek(result['startUs'] as int);
     notifyListeners();
     return null;
@@ -141,7 +158,8 @@ class EditorController extends ChangeNotifier {
   int _wholeFrame(int us) => ((us * project.fps + 500) ~/ 1000000 * 1000000 / project.fps).round();
 
   void _read() {
-    project = Project.fromJson(engine.run('getProject'));
+    _text = engine.projectText();
+    project = Project.fromJson(jsonDecode(_text) as Map<String, dynamic>);
     if (selected == null) selectedId = null;
     chosen = chosen?.where((id) => clip(id) != null).toSet();
   }
@@ -763,7 +781,7 @@ class EditorController extends ChangeNotifier {
     if (project.clips.isEmpty) return;
     final a = project.aspect, to = app.projectFile(draftId, 'last.jpg'), tmp = File('$to.part');
     final w = a >= 1 ? (360 * a).round() : 360, h = a >= 1 ? 360 : (360 / a).round();
-    final json = jsonEncode(project.json), here = math.max(0, math.min(playhead.value, project.durationUs - frameUs)), start = math.min(700000, project.durationUs ~/ 3);
+    final json = _text, here = math.max(0, math.min(playhead.value, project.durationUs - frameUs)), start = math.min(700000, project.durationUs ~/ 3);
     final cover = app.coverPath(draftId), own = app.ownCover(draftId).existsSync();
     bool put(String name) {
       if (!tmp.existsSync() || !tmp.parent.existsSync()) return false; // the project was deleted meanwhile
@@ -801,11 +819,14 @@ class EditorController extends ChangeNotifier {
     }
     _showing = true;
     playerError = null;
-    do {
-      _showAgain = false;
-      await _player.invokeMethod('setProject', {'json': jsonEncode(project.json), 'posUs': playhead.value});
-    } while (_showAgain && !_closed);
-    _showing = false;
+    try {
+      do {
+        _showAgain = false;
+        await _player.invokeMethod('setProject', {'json': _text, 'posUs': playhead.value});
+      } while (_showAgain && !_closed);
+    } finally {
+      _showing = false; // or no later change would ever be shown
+    }
     if (!drawn.value && !_closed && project.clips.isNotEmpty && playerError == null) {
       // The picture needs a moment from the player to the screen.
       Timer(const Duration(milliseconds: 100), () {
@@ -863,11 +884,14 @@ class EditorController extends ChangeNotifier {
       return;
     }
     _seeking = true;
-    do {
-      _seekAgain = false;
-      await _player.invokeMethod('seek', {'posUs': playhead.value, 'hurry': _hurry});
-    } while (_seekAgain && !_closed);
-    _seeking = false;
+    try {
+      do {
+        _seekAgain = false;
+        await _player.invokeMethod('seek', {'posUs': playhead.value, 'hurry': _hurry});
+      } while (_seekAgain && !_closed);
+    } finally {
+      _seeking = false;
+    }
   }
 
   /// Remembers the position in the saved project.
@@ -972,6 +996,7 @@ class EditorController extends ChangeNotifier {
     _keepPoster();
     _closed = true;
     _settle?.cancel();
+    _faded?.cancel();
     _sizing?.cancel();
     _stopClock();
     _ticker.dispose();

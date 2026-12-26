@@ -30,7 +30,7 @@ class _ServerGuideState extends State<ServerGuide> {
   late int _step = widget.start;
   String? _password;
 
-  static const _names = ['What it costs', 'A password', 'Google, free', 'Cloudflare, free', 'Paid models (you can skip this)', 'The server', 'Connect'];
+  static const _names = ['What it costs', 'A password', 'Your Google key', 'The server', 'Connect'];
 
   Widget _p(String text) => Padding(padding: const EdgeInsets.only(bottom: 9), child: Text(text, style: const TextStyle(height: 1.35)));
 
@@ -106,17 +106,14 @@ class _ServerGuideState extends State<ServerGuide> {
   List<Widget> _body() => switch (_step) {
         0 => [
             _p('You do not need this for captions, templates, cutting out people, effects or editing. Those are free and work on your phone.'),
-            _p('The AI Agent and AI pictures and videos use other companies. You can start without paying:'),
-            _cost('The server (Render)', r'$0', r'The free plan is enough. It falls asleep, so the first request takes about a minute. Always awake: from $7 a month.'),
-            _cost('AI Agent, scripts, scene lists (Google)', r'$0', 'Gemini has a free daily allowance. No card is needed.'),
-            _cost('AI pictures (Cloudflare)', r'$0', 'About 170 pictures a day.'),
-            _p('Only if you want more:'),
-            _cost('AI videos (fal.ai)', r'$0.04 a second', r'A clip of 5 seconds is about $0.20, a video of 1 minute about $2.40. With the same character in every clip: twice as much.'),
-            _cost('Another model for the Agent (OpenAI)', r'$5 once', 'The smallest amount you can load. One request costs about 1 cent or less. What is left ends after a year.'),
-            _p('Prices in US dollars before tax, checked in December 2026. They can change: look at the price before you pay.'),
+            _p('The AI Agent and AI pictures use other companies. You can use them without paying:'),
+            _cost('The server (Render)', r'$0', 'The free plan is enough, without a card. It falls asleep after 15 minutes; the next request then takes about a minute.'),
+            _cost('AI Agent, scripts, scene lists (Google)', r'$0', 'Gemini has a free daily limit. No card is needed.'),
+            _cost('AI pictures (Cloudflare), later if you like', r'$0', 'About 170 pictures a day.'),
+            _p('Paid models are locked for now, so nothing can cost you money.'),
           ],
         1 => [
-            _p('The server needs a password, so that nobody else can spend your credit.'),
+            _p('The server needs a password, so that nobody else can use up your free limit. You can make one up yourself: at least 10 letters and numbers.'),
             Align(
               alignment: Alignment.centerLeft,
               child: FilledButton.icon(
@@ -137,48 +134,28 @@ class _ServerGuideState extends State<ServerGuide> {
         2 => [
             _p('For the AI Agent, scripts and scene lists. Free, without a card.'),
             _open('Open Google AI Studio', 'https://aistudio.google.com/apikey'),
-            _do(1, 'Sign in with your Google account and accept the terms.'),
-            _do(2, 'Choose "Create API key".'),
+            _do(1, 'Sign in with your Google account.'),
+            _do(2, 'Choose "Create API key", or copy the key you already have.'),
             _do(3, 'Copy the key into your note. Do not turn on billing, then it stays free.'),
-            _p('This is for your own use. If you later give the app to other people in Europe, Google asks for its paid tier.'),
-            _p('Treat every key like money. Never type it into this app or send it to anyone, also not to a helper.'),
+            _p('This is for your own use. If you later give the app to other people in Europe, Google asks for its paid plan.'),
+            _p('Never type this key into the app or send it to anyone, also not to a helper.'),
           ],
         3 => [
-            _p('For AI pictures and stickers, and for free videos made of moving pictures. No card is needed.'),
-            _open('Open Cloudflare', 'https://dash.cloudflare.com'),
-            _do(1, 'Make an account, or sign in.'),
-            _do(2, 'In the menu open Workers AI, then "Use REST API".'),
-            _do(3, 'Choose "Create a Workers AI API Token" and confirm.'),
-            _do(4, 'Copy two things into your note: the API token and the Account ID.'),
-          ],
-        4 => [
-            _p('Skip this step if free is enough. You can add these later.'),
-            _open('fal.ai, for real AI videos', 'https://fal.ai'),
-            _do(1, 'Make an account, go to Billing and load a small amount.'),
-            _do(2, 'Go to API keys, make a key, and copy it into your note.'),
+            _p('Now you give Cutvex its own small server. One link prepares everything.'),
+            _open('Set up the server', 'https://render.com/deploy?repo=https://github.com/antoniojames7828-dev/Cutvex/tree/phase-6'),
+            _do(1, 'Sign in with GitHub.'),
+            _do(2, 'Fill in the two empty boxes. The values come from your note:'),
+            _copy('Your Google key goes to', 'GEMINI_API_KEY'),
+            _copy('Your password goes to', 'APP_TOKEN'),
+            _do(3, 'Press the button at the bottom that applies or deploys it, and wait until it says Live. That takes a few minutes.'),
+            _do(4, 'Open the service and copy its address. It ends with onrender.com.'),
             const SizedBox(height: 6),
-            _open('OpenAI, another model for the Agent', 'https://platform.openai.com'),
-            _do(1, r'Go to Billing and add $5. Turn "auto reload" off, so that never more is taken.'),
-            _do(2, 'Go to API keys, choose "Create new secret key" and copy it into your note.'),
-          ],
-        5 => [
-            _p('Now you give Cutvex its own small server. This is easier on a computer, but a phone works too.'),
-            _open('Open Render', 'https://dashboard.render.com'),
-            _do(1, 'Choose "Sign in with GitHub" and use the account that holds Cutvex.'),
-            _do(2, 'Choose New, then Web Service, and pick the project Cutvex.'),
-            _do(3, 'Fill in these fields. Tap one to copy it:'),
-            _copy('Branch', 'phase-6'),
-            _copy('Root Directory', 'backend'),
-            _do(4, 'Under Instance Type choose Free.'),
-            _do(5, 'Under Environment Variables add these names. The value of each one comes from your note:'),
-            _copy('Your password', 'APP_TOKEN'),
-            _copy('The key from Google', 'GEMINI_API_KEY'),
-            _copy('The Account ID from Cloudflare', 'CLOUDFLARE_ACCOUNT_ID'),
-            _copy('The API token from Cloudflare', 'CLOUDFLARE_API_TOKEN'),
-            _copy('The key from fal.ai, if you have one', 'FAL_KEY'),
-            _copy('The key from OpenAI, if you have one', 'OPENAI_API_KEY'),
-            _do(6, 'Choose "Deploy Web Service" and wait until it says Live. That takes a few minutes.'),
-            _do(7, 'Copy the address at the top. It ends with onrender.com.'),
+            _p('Later you can add more free models there under Environment:'),
+            _copy('Pictures, Cloudflare', 'CLOUDFLARE_ACCOUNT_ID'),
+            _copy('Pictures, Cloudflare', 'CLOUDFLARE_API_TOKEN'),
+            _copy('Stands in for Google', 'GROQ_API_KEY'),
+            _copy('Stands in for Google', 'SAMBANOVA_API_KEY'),
+            _copy('Stands in for Google', 'OPENROUTER_API_KEY'),
           ],
         _ => [widget.connect],
       };
@@ -202,7 +179,7 @@ class _ServerGuideState extends State<ServerGuide> {
             const Spacer(),
             if (_step < _names.length - 1)
               FilledButton(
-                  onPressed: () => setState(() => _step++), child: Text(_step == 0 ? 'Start' : _step == 4 ? 'Next or skip' : 'Next')),
+                  onPressed: () => setState(() => _step++), child: Text(_step == 0 ? 'Start' : 'Next')),
           ]),
         ),
       ]);
