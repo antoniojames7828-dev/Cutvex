@@ -25,7 +25,7 @@ def new(**k):
     global n
     c = json.loads(json.dumps(clip)); c.pop("transition", None); n += 1
     c.update({"id": f"x{n}", "text": "", "style": {}, "keyframes": {}, "look": {}, "sound": {}, "sourceInUs": 0, "speed": 1.0, "freezeAtUs": -1}); c.update(k)
-    c.pop("durationUs", None); c.pop("endUs", None); return c
+    c["durationUs"] = c["sourceOutUs"] - c["sourceInUs"]; return c
 S = 1000000
 def words(i): return ["This", "is", "caption", str(i + 1)]
 captions = [new(type="text", source="", text=" ".join(words(i)), width=0, height=0, hasAudio=False, sourceDurationUs=0, sourceOutUs=int(1.8 * S), startUs=i * 2 * S,
