@@ -27,9 +27,9 @@ tap("^All 100 tools$"); time.sleep(2); shot("all-tools"); tap("^Close list$"); t
 # 1 --- templates: the previews, then one with real footage
 if PART == "templates":
     tap("^Templates"); wait("^Birthday$"); began = time.time()
-    for k in range(8):
-        time.sleep(8); shot(f"templates-{k}")
-        adb("shell", f"input swipe {size[0]//2} {int(size[1]*.84)} {size[0]//2} {int(size[1]*.30)} 900"); time.sleep(1.5)
+    for k in range(9):
+        time.sleep(11); shot(f"templates-{k}")
+        adb("shell", f"input swipe {size[0]//2} {int(size[1]*.84)} {size[0]//2} {int(size[1]*.52)} 900"); time.sleep(1.5)
     print("gap seeing all previews took", round(time.time() - began), "s")
     adb("root", check=False); time.sleep(4)
     where_ = f"/data/data/{APP}/cache/templates3"
@@ -41,7 +41,7 @@ if PART == "templates":
         if len(part) < 2: continue
         ffmpeg(*sum((["-i", f"strip-{g}"] for g in part), []), "-filter_complex", "".join(f"[{i}]scale=2400:-2,pad=2400:290:0:0[s{i}];" for i in range(len(part))) + "".join(f"[s{i}]" for i in range(len(part))) + f"vstack=inputs={len(part)}", "-q:v", "5", f"sheet{k}.jpg")
         print(f"SHEET strips{k//5} " + base64.b64encode(open(f"sheet{k}.jpg", "rb").read()).decode()); print("gap strips", k // 5, part, flush=True)
-    for _ in range(4): adb("shell", f"input swipe {size[0]//2} {int(size[1]*.3)} {size[0]//2} {int(size[1]*.88)} 300")
+    for _ in range(6): adb("shell", f"input swipe {size[0]//2} {int(size[1]*.3)} {size[0]//2} {int(size[1]*.88)} 300")
     time.sleep(2); tap("^Birthday$"); time.sleep(3); shot("template-page"); tap("^Choose photos and videos$"); choose("walk.mp4", "face.mp4", "person.jpg", "cars.mp4")
     wait("^Edit texts$", 120); time.sleep(3); view("template-filled"); time.sleep(3); view("template-playing")
     adb("shell", "input keyevent 111", check=False); tap("^Done$"); time.sleep(1); shot("template-timeline"); line_up("^(Clip|Layer) "); 
@@ -77,7 +77,7 @@ if PART != "templates":
 
 # 4 --- the server and the agent
 if PART != "templates":
-    tap("^AI Agent$"); wait("^Connect your server first$"); shot("agent-no-server"); tap("^Show me how$"); time.sleep(2); shot("guide-cost"); tap("^Start$"); time.sleep(1)
+    tap("^AI Agent$"); wait("Connect your server first"); shot("agent-no-server"); tap("^Show me how$"); time.sleep(2); shot("guide-cost"); tap("^Start$"); time.sleep(1)
     for _ in range(5): tap("^Next"); time.sleep(1)
     shot("guide-connect")
     def fill(k, text):
@@ -86,7 +86,7 @@ if PART != "templates":
     wait("^Free$", 30); tap("^Agent\\n"); time.sleep(1.5); shot("agent-ready")
     def ask(text):
         b = [q for t, q in nodes() if t.startswith("FIELD")][-1]; press(b); time.sleep(2); adb("shell", f"input text '{text.replace(' ', '%s')}'"); time.sleep(1.5); shot("agent-typing"); tap("^Send$")
-    before = clips(); ask("Put the last clip first"); wait("^Apply$", 60); time.sleep(1); shot("agent-plan"); tap("^Apply$"); wait("^Applied", 90); time.sleep(1); shot("agent-applied")
+    before = clips(); ask("Put the last clip first"); wait("^Apply$", 60); time.sleep(1); shot("agent-plan"); tap("^Apply$"); wait("Applied\\. Undo", 90); time.sleep(1); shot("agent-applied")
     ask("Do something impossible"); wait("nothing was changed", 60); shot("agent-honest"); tap("^Done$"); time.sleep(3); view("agent-result"); now = clips(); print("gap agent: before", before, "after", now, [t for t, _ in nodes() if t.startswith("Seam")])
     tap("^Undo$"); time.sleep(3); back = clips(); print("gap agent undone:", back)
     if len(back) != len(before): failures.append("one undo does not take the plan of the agent back")
@@ -95,10 +95,10 @@ if PART != "templates":
 # 5 --- a video from an idea
 if PART != "templates":
     tap("^AI video"); time.sleep(3); b = [q for t, q in nodes() if t.startswith("FIELD")][0]; press(b); time.sleep(1.5); adb("shell", "input text 'a%sboy%swho%sloves%sto%sdance'"); time.sleep(1); adb("shell", "input keyevent 111", check=False); time.sleep(1.5)
-    press(reach("^15 s$")); time.sleep(1); press(reach("^Write the scene list$")); wait("^Leo dances$", 60); time.sleep(1); shot("scenes")
+    press(reach("^15 s$")); time.sleep(1); press(reach("^Write the scene list$")); wait("Leo dances", 60); time.sleep(1); shot("scenes")
     press(reach("^Paid$", 14)); time.sleep(1.5); press(reach("same character")); time.sleep(1); b = reach("^Yes, make it for"); shot("cost")
     print("gap cost shown:", [t for t, _ in nodes() if "Estimated" in t or t.startswith("Yes")]); press(b); time.sleep(6); shot("making")
-    press(reach("^Try again$", 14)); time.sleep(3); shot("retrying"); wait(r"^3 of 3", 90); print("gap jobs:", open("ai.log").read().split("\n"))
+    press(reach("^Try again$", 14)); time.sleep(3); shot("retrying"); wait(r"3 of 3", 90); print("gap jobs:", open("ai.log").read().split("\n"))
     press(reach("^Put it on the timeline$", 14)); time.sleep(4); done = wait("It is on your timeline|voice|speech|did not", 180); shot("placed"); print("gap placed:", done[0][0])
     if "It is on" not in done[0][0]:
         press(reach("^Voice over", 8, down=False)); time.sleep(1); press(reach("^Put it on the timeline")); wait("It is on your timeline", 120); print("gap this emulator has no voice; tried without")
