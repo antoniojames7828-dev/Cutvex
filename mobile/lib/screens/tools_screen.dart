@@ -44,8 +44,7 @@ class ToolsScreen extends StatelessWidget {
           child: Column(children: [
             Row(children: [
               IconButton(onPressed: () => Navigator.pop(context), icon: const Icon(Icons.close_rounded, semanticLabel: 'Close list')),
-              const Text('All 100 tools', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
-              const Spacer(),
+              const Expanded(child: Text('All 100 tools', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700))),
               TextButton(onPressed: () => _report(context), child: const Text('Speed report')),
               const SizedBox(width: 6),
             ]),
