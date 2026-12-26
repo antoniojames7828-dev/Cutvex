@@ -1,0 +1,36 @@
+{
+  "about": "The AI models of Cutvex. Edit this file to add, lock or rename a model; the app reads the list from the server, so no new APK is needed. A model with \"locked\": true is shown with a lock and refused by the server. usd is the price of one unit.",
+  "checked": "2026-12-26",
+  "models": [
+    {"id": "gemini", "kind": "text", "tier": "free", "name": "Gemini 3.8 Flash", "company": "Google", "needs": ["GEMINI_API_KEY"], "speaks": "GEMINI_URL", "model": "gemini-3.8-flash", "unit": "request", "usd": 0, "resets": "pacific",
+     "note": "Free up to limits that Google sets for each project and shows in AI Studio. In Europe the free plan is for your own use only: Google asks for its paid plan once other people use the app."},
+    {"id": "gemini-lite", "kind": "text", "tier": "free", "name": "Gemini 3.5 Flash-Lite", "company": "Google", "needs": ["GEMINI_API_KEY"], "speaks": "GEMINI_URL", "model": "gemini-3.5-flash-lite", "unit": "request", "usd": 0, "resets": "pacific",
+     "note": "Smaller and faster, with the same key and its own daily limit. The same rule for Europe."},
+    {"id": "groq", "kind": "text", "tier": "free", "name": "GPT-OSS 120B", "company": "Groq", "needs": ["GROQ_API_KEY"], "speaks": "GROQ_URL", "model": "openai/gpt-oss-120b", "unit": "request", "usd": 0, "resets": "day", "tokens": 7600,
+     "note": "Free for 100 requests a day and 8,000 word pieces a minute, so only for short projects. Groq's terms say that it is not for consumer use."},
+    {"id": "sambanova", "kind": "text", "tier": "free", "name": "DeepSeek V3.1", "company": "SambaNova", "needs": ["SAMBANOVA_API_KEY"], "speaks": "SAMBANOVA_URL", "model": "DeepSeek-V3.1", "unit": "request", "usd": 0, "resets": "day",
+     "note": "Free for 20 requests a day, meant for trying out."},
+    {"id": "openrouter", "kind": "text", "tier": "free", "name": "A free model chosen by OpenRouter", "company": "OpenRouter", "needs": ["OPENROUTER_API_KEY"], "speaks": "OPENROUTER_URL", "model": "openrouter/free", "unit": "request", "usd": 0, "resets": "utc",
+     "note": "Free for 50 requests a day. Which model answers changes, and some companies behind it may keep what is sent."},
+
+    {"id": "cloudflare", "kind": "image", "tier": "free", "name": "FLUX.1 schnell", "company": "Cloudflare", "needs": ["CLOUDFLARE_ACCOUNT_ID", "CLOUDFLARE_API_TOKEN"], "model": "@cf/black-forest-labs/flux-1-schnell", "unit": "picture", "usd": 0, "resets": "utc",
+     "note": "Free for about 170 pictures a day. The pictures are square."},
+    {"id": "moving-pictures", "kind": "video", "tier": "free", "name": "Moving pictures", "company": "Cloudflare + your phone", "needs": ["CLOUDFLARE_ACCOUNT_ID", "CLOUDFLARE_API_TOKEN"], "model": "@cf/black-forest-labs/flux-1-schnell", "unit": "picture", "usd": 0, "still": true, "resets": "utc",
+     "note": "AI pictures with a moving camera, transitions, your phone's voice and captions. This is not real video: no video company we checked has a dependable free plan."},
+    {"id": "flux2-edit", "kind": "edit", "tier": "free", "locked": true, "name": "FLUX.2 klein 4B", "company": "Cloudflare", "needs": ["CLOUDFLARE_ACCOUNT_ID", "CLOUDFLARE_API_TOKEN"], "model": "@cf/black-forest-labs/flux-2-klein-4b", "unit": "picture", "usd": 0, "resets": "utc",
+     "note": "Changes a photo with words, within Cloudflare's free allowance. Locked until it has been tried with a real key."},
+
+    {"id": "nano-banana-3", "kind": "image", "tier": "paid", "locked": true, "name": "Nano Banana 3", "company": "Google", "needs": [], "model": "", "unit": "picture", "usd": 0.034, "note": "Pictures, and photos changed with words. Price for about 1000 x 1000 dots."},
+    {"id": "gpt-image-2.6", "kind": "image", "tier": "paid", "locked": true, "name": "GPT Image 2.6", "company": "OpenAI", "needs": [], "model": "", "unit": "picture", "usd": 0.053, "note": "Pictures, and photos changed with words. Billed by size and quality; about $0.03 to $0.21 a picture."},
+    {"id": "mai-image-2.6", "kind": "image", "tier": "paid", "locked": true, "name": "MAI-Image 2.6", "company": "Microsoft", "needs": [], "model": "", "unit": "picture", "usd": null, "note": "Pictures, and photos changed with words. The price will be checked before it opens."},
+    {"id": "gemini-omni-1.2-flash", "kind": "video", "tier": "paid", "locked": true, "name": "Gemini Omni 1.2 Flash", "company": "Google", "needs": [], "model": "", "unit": "second", "usd": 0.07, "note": "Real video with sound, 3 to 15 seconds, 720p."},
+    {"id": "pixverse-v7", "kind": "video", "tier": "paid", "locked": true, "name": "PixVerse V7", "company": "PixVerse", "needs": [], "model": "", "unit": "second", "usd": 0.071, "note": "Real video, up to 60 seconds, 720p at this price."},
+    {"id": "muse-video-2", "kind": "video", "tier": "paid", "locked": true, "name": "Muse Video 2", "company": "Meta", "needs": [], "model": "", "unit": "second", "usd": 0.08, "note": "Real video with sound, 4 to 30 seconds, 720p."},
+    {"id": "magi-2", "kind": "video", "tier": "paid", "locked": true, "name": "MAGI-2", "company": "Sand", "needs": [], "model": "", "unit": "second", "usd": 0.08, "note": "Real video, 4 to 30 seconds, 1080p."},
+    {"id": "happywan", "kind": "video", "tier": "paid", "locked": true, "name": "HappyWan", "company": "Alibaba", "needs": [], "model": "", "unit": "second", "usd": 0.10, "note": "Real video with sound, 2 to 45 seconds, 720p."},
+    {"id": "seedance-2.5", "kind": "video", "tier": "paid", "locked": true, "name": "Seedance 2.5", "company": "ByteDance", "needs": [], "model": "", "unit": "second", "usd": 0.23, "note": "Real video with sound, 4 to 30 seconds, 720p."},
+    {"id": "fal-h3-turbo", "kind": "video", "tier": "paid", "locked": true, "name": "MiniMax H3 Max Turbo", "company": "fal", "needs": ["FAL_KEY"], "model": "minimax/h3-max-turbo/text-to-video", "unit": "second", "usd": 0.04, "note": "Real video with sound, 768p. The character is only described in words and can look a little different in each clip."},
+    {"id": "fal-h3-character", "kind": "video", "tier": "paid", "locked": true, "name": "MiniMax H3 Max Turbo, same character", "company": "fal", "needs": ["FAL_KEY"], "model": "minimax/h3-max-turbo/reference-to-video", "unit": "second", "usd": 0.08, "character": true, "note": "First makes one picture of the character and shows it to the model for every clip."},
+    {"id": "fal-h3-animate", "kind": "animate", "tier": "paid", "locked": true, "name": "MiniMax H3 Max Turbo", "company": "fal", "needs": ["FAL_KEY"], "model": "minimax/h3-max-turbo/image-to-video", "unit": "second", "usd": 0.04, "note": "Brings a photo to life."}
+  ]
+}

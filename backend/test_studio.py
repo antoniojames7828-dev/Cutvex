@@ -3,67 +3,146 @@ import base64
 import json
 import httpx, pytest
 from fastapi.testclient import TestClient
-import studio
+import limits, models, studio
 from main import app
 from models import MODELS
 
 client = TestClient(app)
-AUTH = {"Authorization": "Bearer secret"}
-TOOLS = [{"name": "splitClip", "description": "", "input_schema": {"type": "object"}}, {"name": "pasteClips", "input_schema": {"type": "object"}}]
-KEYS = ("OPENAI_API_KEY", "FAL_KEY", "ELEVENLABS_API_KEY", "GEMINI_API_KEY", "CLOUDFLARE_ACCOUNT_ID", "CLOUDFLARE_API_TOKEN")
+AUTH = {"Authorization": "Bearer secretsecret", "X-Device": "phone-1"}
+TOOLS = [{"name": "splitClip", "description": "Cuts a clip. Long story about it.", "input_schema": {"type": "object", "properties": {"timeSec": {"type": "number", "description": "where"}}}},
+         {"name": "pasteClips", "input_schema": {"type": "object"}}]
+KEYS = sorted({k for m in MODELS for k in m["needs"]})
 
 
 @pytest.fixture(autouse=True)
 def clean(monkeypatch):
-    for k in KEYS: monkeypatch.delenv(k, raising=False)
-    monkeypatch.setenv("APP_TOKEN", "secret")
+    for k in (*KEYS, "USER_REQUESTS_A_DAY", "USER_PICTURES_A_DAY"): monkeypatch.delenv(k, raising=False)
+    monkeypatch.setenv("APP_TOKEN", "secretsecret"); models.wake_all(); limits.clear()
 
 
 def fake(monkeypatch, handler):
     monkeypatch.setattr(studio, "http", httpx.AsyncClient(transport=httpx.MockTransport(handler)))
 
 
-def post(path, body): return client.post(f"/v1/{path}", headers=AUTH, json=body)
+def post(path, body=None, **head): return client.post(f"/v1/{path}", headers=AUTH | head, json=body)
 def answer(content, calls=()): return httpx.Response(200, json={"choices": [{"message": {"content": content, "tool_calls": [{"function": {"name": n, "arguments": a}} for n, a in calls]}}]})
+def listed(): return {x["id"]: x for x in client.get("/v1/status", headers=AUTH).json()["models"]}
 
 
 def test_needs_password(monkeypatch):
     assert client.get("/v1/status").status_code == 401
+    assert client.get("/v1/status", headers={"Authorization": "Bearer secretsecres"}).status_code == 401
+    monkeypatch.setenv("APP_TOKEN", "short")
+    r = client.get("/v1/status", headers={"Authorization": "Bearer short"}); assert r.status_code == 503 and "too short" in r.json()["detail"]
     monkeypatch.delenv("APP_TOKEN")
     assert client.get("/v1/status", headers=AUTH).status_code == 503
 
 
-def test_models_say_what_they_cost_and_what_is_missing(monkeypatch):
-    monkeypatch.setenv("GEMINI_API_KEY", "verysecret"); monkeypatch.setenv("OPENAI_API_KEY", "sk-your-openai-key")
-    r = client.get("/v1/status", headers=AUTH)
-    m = {x["id"]: x for x in r.json()["models"]}
-    assert "verysecret" not in r.text
-    assert m["gemini-free"]["ready"] and m["gemini-free"]["tier"] == "free" and m["gemini-free"]["usd"] == 0
-    assert m["openai"]["missing"] == ["OPENAI_API_KEY"] and m["openai"]["tier"] == "paid"
-    for x in m.values(): assert (x["tier"] == "free") == (x["usd"] == 0) and x["note"]
-    # The free way to make a video says that it is not real video.
+def test_list_of_models(monkeypatch):
+    monkeypatch.setenv("GEMINI_API_KEY", "verysecret")
+    assert "verysecret" not in client.get("/v1/status", headers=AUTH).text
+    m = listed()
+    assert [x["id"] for x in m.values() if x["kind"] == "text"] == ["gemini", "gemini-lite", "groq", "sambanova", "openrouter"]
+    assert m["gemini"]["ready"] and not m["groq"]["ready"] and m["groq"]["missing"] == ["GROQ_API_KEY"]
+    for x in m.values():
+        assert x["note"] and (x["tier"] == "free") == (x["usd"] == 0)
+        if x["tier"] == "paid": assert x["locked"] and not x["ready"]
     assert m["moving-pictures"]["still"] and "not real video" in m["moving-pictures"]["note"]
-    r = post("script", {"topic": "x", "model": "openai"})
-    assert r.status_code == 503 and "OPENAI_API_KEY" in r.json()["detail"]
 
 
-@pytest.mark.parametrize("which,host,key", [("openai", "api.openai.com", "OPENAI_API_KEY"), ("gemini-free", "generativelanguage.googleapis.com", "GEMINI_API_KEY")])
-def test_agent(monkeypatch, which, host, key):
-    monkeypatch.setenv(key, "k")
+def test_paid_models_are_refused_whatever_the_app_sends(monkeypatch):
+    for k in KEYS: monkeypatch.setenv(k, "k")
+    fake(monkeypatch, lambda q: pytest.fail("a locked model was asked"))
+    for m in MODELS:
+        if m.get("locked"):
+            for path, body in (("image", {"prompt": "x"}), ("video", {"prompt": "x"}), ("script", {"topic": "x"}), ("storyboard", {"idea": "a boy"}), ("agent", {"messages": [{"role": "user", "text": "x"}], "project": {}, "tools": TOOLS})):
+                r = post(path, body | {"model": m["id"]}, **{"X-Device": m["id"] + path, "X-Forwarded-For": m["id"] + path}); assert r.status_code in (403, 422), (m["id"], path, r.text)
+    assert post("video", {"prompt": "x"}).status_code == 403
+    assert post("video", {"prompt": "x", "image": "data:image/jpeg;base64,AAAA"}).status_code == 403
+    assert client.get("/v1/video/tabcd-1234-ef", headers=AUTH).status_code == 403
+    assert post("voice").status_code == 403
+
+
+def test_agent(monkeypatch):
+    monkeypatch.setenv("GEMINI_API_KEY", "k")
     name = "splitClip"
     def handler(q):
         body = json.loads(q.content)
-        assert q.url.host == host and q.headers["authorization"] == "Bearer k"
-        assert body.get("reasoning_effort") == ("none" if which == "openai" else None)
+        assert q.url.host == "generativelanguage.googleapis.com" and q.headers["authorization"] == "Bearer k" and body["model"] == "gemini-3.8-flash"
         assert [t["function"]["name"] for t in body["tools"]] == ["splitClip"]
         assert [m["role"] for m in body["messages"]] == ["system", "user", "assistant", "user"] and "Project now" in body["messages"][-1]["content"]
         return answer("I will split it.", [(name, '{"timeSec": 2}')])
     fake(monkeypatch, handler)
     talk = [{"role": "user", "text": "hi"}, {"role": "assistant", "text": "Hello"}, {"role": "user", "text": "cut"}]
-    body = {"messages": talk, "project": {}, "tools": TOOLS, "model": which}
-    assert post("agent", body).json() == {"commands": [{"command": "splitClip", "params": {"timeSec": 2}}], "message": "I will split it."}
+    body = {"messages": talk, "project": {}, "tools": TOOLS}
+    assert post("agent", body).json() == {"commands": [{"command": "splitClip", "params": {"timeSec": 2}}], "message": "I will split it.",
+                                          "used": {"id": "gemini", "name": "Gemini 3.8 Flash", "company": "Google"}}
     name = "rm"
     assert post("agent", body).status_code == 502
+
+
+def test_switches_to_the_next_free_model_and_back(monkeypatch):
+    for k in ("GEMINI_API_KEY", "GROQ_API_KEY", "SAMBANOVA_API_KEY", "OPENROUTER_API_KEY"): monkeypatch.setenv(k, k)
+    asked, full = [], {"gemini-3.8-flash", "gemini-3.5-flash-lite"}
+    def handler(q):
+        m = json.loads(q.content)["model"]; asked.append(m)
+        if m in full: return httpx.Response(429, json={"error": {"message": "Quota exceeded: GenerateRequestsPerDayPerProject", "details": [{"retryDelay": "20s"}]}})
+        return answer("Hi from " + m)
+    fake(monkeypatch, handler)
+    r = post("script", {"topic": "sea"}).json()
+    assert r["used"]["id"] == "groq" and "Gemini 3.8 Flash (Google): its free limit is used up" in r["used"]["instead"]
+    assert asked == ["gemini-3.8-flash", "gemini-3.5-flash-lite", "openai/gpt-oss-120b"]
+    # The ones that are used up rest; they are not asked again before their reset at midnight in California.
+    asked.clear(); post("script", {"topic": "sea"}); assert asked == ["openai/gpt-oss-120b"]
+    assert listed()["gemini"]["resting"]["why"] == "its free limit is used up"
+    assert 0 < models.until_reset(models.find("gemini")) <= 90061
+    later = studio.time.time() + 90100
+    monkeypatch.setattr(models.time, "time", lambda: later); full.clear(); asked.clear()
+    assert post("script", {"topic": "sea"}).json()["used"]["id"] == "gemini"
+    # Everything used up: said plainly.
+    full |= {m["model"] for m in MODELS if m["kind"] == "text"}
+    r = post("script", {"topic": "sea"}); assert r.status_code == 429 and "Editing by hand always works" in r.json()["detail"]
+
+
+def test_a_short_limit_is_only_a_short_rest(monkeypatch):
+    monkeypatch.setenv("GEMINI_API_KEY", "k")
+    fake(monkeypatch, lambda q: httpx.Response(429, json={"error": {"message": "Too many requests per minute", "details": [{"retryDelay": "20s"}]}}))
+    post("script", {"topic": "sea"})
+    assert 0 < models._rest["gemini"][0] - models.time.time() < 30
+
+
+def test_a_wrong_key_is_named_and_never_shown(monkeypatch):
+    monkeypatch.setenv("GEMINI_API_KEY", "topsecret")
+    fake(monkeypatch, lambda q: httpx.Response(400, text="API key not valid: topsecret"))
+    r = post("script", {"topic": "sea"}); assert r.status_code == 502 and "does not accept the key" in r.json()["detail"] and "topsecret" not in r.text
+
+
+def test_long_projects_skip_the_small_model(monkeypatch):
+    monkeypatch.setenv("GROQ_API_KEY", "g"); monkeypatch.setenv("OPENROUTER_API_KEY", "o"); asked = []
+    def handler(q): asked.append(json.loads(q.content)); return answer("ok")
+    fake(monkeypatch, handler)
+    body = {"messages": [{"role": "user", "text": "cut"}], "project": {"x": "y" * 20000}, "tools": [TOOLS[0] | {"description": "Cuts a clip. " + "z" * 14000}]}
+    assert post("agent", body).json()["used"]["id"] == "groq" and "description" not in str(asked[0]["tools"][0]["function"]["parameters"])
+    assert post("agent", body | {"project": {"x": "y" * 40000}}).json()["used"]["id"] == "openrouter"
+
+
+def test_connection_test(monkeypatch):
+    monkeypatch.setenv("GEMINI_API_KEY", "g"); monkeypatch.setenv("GROQ_API_KEY", "bad")
+    monkeypatch.setenv("CLOUDFLARE_ACCOUNT_ID", "a"); monkeypatch.setenv("CLOUDFLARE_API_TOKEN", "t")
+    fake(monkeypatch, lambda q: httpx.Response(401) if "groq" in q.url.host else httpx.Response(200, json={"result": []}) if q.method == "GET" else answer("OK"))
+    r = {x["id"]: x for x in post("test").json()["results"]}
+    assert set(r) == {"gemini", "gemini-lite", "groq", "sambanova", "openrouter", "cloudflare"}
+    assert r["gemini"]["works"] and r["cloudflare"]["works"] and not r["groq"]["works"] and r["groq"]["problem"] == "it does not accept the key"
+    assert r["openrouter"]["missing"] == ["OPENROUTER_API_KEY"]
+
+
+def test_one_person_cannot_use_up_everything(monkeypatch):
+    monkeypatch.setenv("GEMINI_API_KEY", "k"); monkeypatch.setenv("USER_REQUESTS_A_DAY", "3")
+    fake(monkeypatch, lambda q: answer("ok"))
+    codes = [post("script", {"topic": "x"}).status_code for _ in range(4)]; assert codes == [200, 200, 200, 429]
+    assert post("script", {"topic": "x"}, **{"X-Device": "phone-2"}).status_code == 200
+    # Inventing new device names does not go on for ever.
+    codes = [post("script", {"topic": "x"}, **{"X-Device": f"made-up-{i}"}).status_code for i in range(12)]; assert codes[-1] == 429
 
 
 def test_storyboard(monkeypatch):
@@ -75,7 +154,7 @@ def test_storyboard(monkeypatch):
     answers = ["not json", "```json\n" + json.dumps(good) + "\n```"]
     fake(monkeypatch, lambda q: answer(answers.pop(0)))
     s = post("storyboard", {"idea": "Make a 1 minute video of a boy who loves to dance.", "seconds": 60}).json()
-    assert sum(x["seconds"] for x in s["scenes"]) == 60 and s["music"] == "big_energy"
+    assert sum(x["seconds"] for x in s["scenes"]) == 60 and s["music"] == "big_energy" and s["used"]["id"] == "gemini"
     answers = ["{}", "{}"]
     r = post("storyboard", {"idea": "a boy dances", "seconds": 60}); assert r.status_code == 502 and "scene list" in r.json()["detail"]
 
@@ -87,12 +166,16 @@ def test_pictures(monkeypatch):
         assert str(q.url) == "https://api.cloudflare.com/client/v4/accounts/acc/ai/run/@cf/black-forest-labs/flux-1-schnell"
         return httpx.Response(200, json={"result": {"image": pic}, "success": True})
     fake(monkeypatch, handler)
-    for m in ("", "cloudflare-free", "moving-pictures"): assert post("image", {"prompt": "sea", "model": m}).json()["url"] == f"data:image/jpeg;base64,{pic}"
+    for m in ("", "cloudflare", "moving-pictures"): assert post("image", {"prompt": "sea", "model": m}).json()["url"] == f"data:image/jpeg;base64,{pic}"
     fake(monkeypatch, lambda q: httpx.Response(429))
-    r = post("image", {"prompt": "sea"}); assert r.status_code == 502 and "allowance" in r.json()["detail"]
+    r = post("image", {"prompt": "sea"}); assert r.status_code == 429 and "midnight" in r.json()["detail"]
+    fake(monkeypatch, lambda q: pytest.fail("asked again before the reset"))
+    assert post("image", {"prompt": "sea", "model": "moving-pictures"}).status_code == 429
 
 
-def test_video_jobs(monkeypatch):
+def test_video_jobs_once_the_owner_opens_them(monkeypatch):
+    for m in MODELS:
+        if m["id"].startswith("fal"): monkeypatch.setitem(m, "locked", False)
     monkeypatch.setenv("FAL_KEY", "k"); sent = []
     def handler(q):
         u = str(q.url)
@@ -104,22 +187,7 @@ def test_video_jobs(monkeypatch):
     assert r["usd"] == .28 and sent[-1][1]["duration"] == 7 and sent[-1][1]["aspect_ratio"] == "9:16"
     assert client.get(f"/v1/video/{r['id']}", headers=AUTH).json() == {"ready": True, "url": "https://x/v.mp4"}
     r = post("video", {"prompt": "he dances", "seconds": 5, "model": "fal-h3-character", "character": "https://x/boy.jpg"}).json()
-    assert r["usd"] == .4 and sent[-1][0].endswith("reference-to-video") and sent[-1][1]["reference_image_urls"] == ["https://x/boy.jpg"] and "Image 1" in sent[-1][1]["prompt"]
-    assert client.get(f"/v1/video/{r['id']}", headers=AUTH).json()["ready"]
+    assert r["usd"] == .4 and sent[-1][1]["reference_image_urls"] == ["https://x/boy.jpg"] and "Image 1" in sent[-1][1]["prompt"]
     assert post("video", {"prompt": "a street", "model": "fal-h3-character"}).json()["usd"] == .2   # nobody in this scene: the cheaper model
     assert post("video", {"prompt": "x", "model": "moving-pictures"}).status_code in (422, 503)
-    assert post("video", {"prompt": "x", "seconds": 60}).status_code == 422
     assert client.get("/v1/video/t..%2Fx", headers=AUTH).status_code == 404
-
-
-def test_errors_never_show_the_key(monkeypatch):
-    monkeypatch.setenv("FAL_KEY", "topsecret")
-    fake(monkeypatch, lambda q: httpx.Response(401, text="bad key topsecret"))
-    r = post("image", {"prompt": "sea", "model": "fal-flux"})
-    assert r.status_code == 502 and "topsecret" not in r.text
-
-
-def test_voice_needs_consent(monkeypatch):
-    monkeypatch.setenv("ELEVENLABS_API_KEY", "k")
-    r = client.post("/v1/voice", headers=AUTH, data={"consent": "no"}, files={"file": b"x"})
-    assert r.status_code == 403

@@ -1,0 +1,21 @@
+# Lets Render set up the Cutvex server with one link:
+# https://render.com/deploy?repo=https://github.com/antoniojames7828-dev/Cutvex/tree/phase-6
+services:
+  - type: web
+    name: cutvex-server
+    runtime: python
+    plan: free
+    region: frankfurt
+    branch: phase-6
+    rootDir: backend
+    buildCommand: pip install -r requirements.txt
+    startCommand: uvicorn main:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /
+    envVars:
+      # Render asks for these two; they are never written into this file.
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: APP_TOKEN
+        sync: false
+      - key: PYTHON_VERSION
+        value: 3.13.5

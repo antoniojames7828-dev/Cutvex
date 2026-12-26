@@ -1,34 +1,15 @@
-"""The AI models the server can use. Prices and free allowances were checked on 25 December 2026; they can change."""
+"""Reads the list of AI models from models.json and knows which of them can be used right now."""
+import json
 import os
+import time
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from zoneinfo import ZoneInfo
 
-CHECKED = "2026-12-25"
-GEMINI, CLOUDFLARE, OPENAI, FAL = ["GEMINI_API_KEY"], ["CLOUDFLARE_ACCOUNT_ID", "CLOUDFLARE_API_TOKEN"], ["OPENAI_API_KEY"], ["FAL_KEY"]
-
-# A model is only called free when its provider has a free allowance today.
-# usd is the price of one unit; unit is "request", "picture" or "second".
-MODELS = [
-    dict(id="gemini-free", kind="text", tier="free", name="Gemini 3.8 Flash", company="Google", needs=GEMINI,
-         model=os.getenv("FREE_TEXT_MODEL", "gemini-3.8-flash"), unit="request", usd=0,
-         note="Free up to a daily limit set by Google. For your own use: Google asks for its paid tier once you give the app to other people in Europe."),
-    dict(id="openai", kind="text", tier="paid", name="GPT-6 Luna", company="OpenAI", needs=OPENAI,
-         model=os.getenv("TEXT_MODEL", "gpt-6-luna"), unit="request", usd=.01, note="Less than 1 cent for most requests."),
-    dict(id="cloudflare-free", kind="image", tier="free", name="FLUX.1 schnell", company="Cloudflare", needs=CLOUDFLARE,
-         model="@cf/black-forest-labs/flux-1-schnell", unit="picture", usd=0,
-         note="Free for about 170 pictures a day. The pictures are square."),
-    dict(id="fal-flux", kind="image", tier="paid", name="FLUX.1 schnell", company="fal", needs=FAL,
-         model=os.getenv("IMAGE_MODEL", "fal-ai/flux/schnell"), unit="picture", usd=.003, note="Pictures in the shape of your video."),
-    dict(id="moving-pictures", kind="video", tier="free", name="Moving pictures", company="Cloudflare + your phone", needs=CLOUDFLARE,
-         model="@cf/black-forest-labs/flux-1-schnell", unit="picture", usd=0, still=True,
-         note="AI pictures with a moving camera, not real video. No video company we checked has a free allowance for apps."),
-    dict(id="fal-h3-turbo", kind="video", tier="paid", name="MiniMax H3 Max Turbo", company="fal", needs=FAL,
-         model=os.getenv("VIDEO_MODEL", "minimax/h3-max-turbo/text-to-video"), unit="second", usd=.04,
-         note="Real video with sound, 768p. The character is only described in words and can look a little different in each clip."),
-    dict(id="fal-h3-character", kind="video", tier="paid", name="MiniMax H3 Max Turbo, same character", company="fal", needs=FAL,
-         model=os.getenv("CHARACTER_MODEL", "minimax/h3-max-turbo/reference-to-video"), unit="second", usd=.08, character=True,
-         note="First makes one picture of the character and shows it to the model for every clip."),
-    dict(id="fal-h3-animate", kind="animate", tier="paid", name="MiniMax H3 Max Turbo", company="fal", needs=FAL,
-         model=os.getenv("ANIMATE_MODEL", "minimax/h3-max-turbo/image-to-video"), unit="second", usd=.04, note="Brings a photo to life."),
-]
+_file = Path(os.getenv("MODELS_FILE") or Path(__file__).with_name("models.json"))
+_list = json.loads(_file.read_text("utf-8"))
+MODELS: list[dict] = _list["models"]
+CHECKED: str = _list["checked"]
 
 
 def key(name: str) -> str:
@@ -40,15 +21,54 @@ def missing(m: dict) -> list[str]:
     return [k for k in m["needs"] if not key(k)]
 
 
+def locked(m: dict) -> bool:
+    return bool(m.get("locked"))
+
+
+# ---- models that need a rest: their free allowance is used up, or they do not answer ----
+
+_rest: dict[str, tuple[float, str]] = {}   # id -> until when, and why
+
+
+def rest(m: dict, seconds: float, why: str) -> None:
+    _rest[m["id"]] = (time.time() + max(5.0, seconds), why)
+
+
+def awake(m: dict) -> bool:
+    return _rest.get(m["id"], (0, ""))[0] <= time.time()
+
+
+def resting(m: dict) -> dict | None:
+    until, why = _rest.get(m["id"], (0, ""))
+    return None if until <= time.time() else {"until": datetime.fromtimestamp(until, timezone.utc).isoformat(timespec="minutes"), "why": why}
+
+
+def wake_all() -> None:
+    _rest.clear()
+
+
+def until_reset(m: dict) -> float:
+    """Seconds until the free allowance of this company starts again."""
+    zone = ZoneInfo("America/Los_Angeles") if m.get("resets") == "pacific" else timezone.utc
+    now = datetime.now(zone)
+    if m.get("resets") == "day":
+        return 3600   # counted from the first request, so it is simply tried again every hour
+    return ((now + timedelta(days=1)).replace(hour=0, minute=1, second=0, microsecond=0) - now).total_seconds()
+
+
 def public(m: dict) -> dict:
     """What the app may know: never a key, only which setting is still empty."""
+    shut = locked(m)
     return {k: m[k] for k in ("id", "kind", "tier", "name", "company", "unit", "usd", "note")} | {
-        "still": m.get("still", False), "character": m.get("character", False), "missing": missing(m), "ready": not missing(m), "checked": CHECKED}
+        "still": m.get("still", False), "character": m.get("character", False), "locked": shut, "missing": [] if shut else missing(m),
+        "ready": not shut and not missing(m), "resting": resting(m), "checked": CHECKED}
 
 
-def pick(kind: str, wanted: str = "") -> dict | None:
-    """The chosen model, or the first one of its kind that is set up (free ones first)."""
-    of = [m for m in MODELS if m["kind"] == kind]
-    if wanted:
-        return next((m for m in of if m["id"] == wanted), None)
-    return next((m for m in of if not missing(m)), of[0])
+def chain(kind: str, wanted: str = "") -> list[dict]:
+    """The open models of a kind in the order of the file. The one that was chosen comes first, the others stand in for it."""
+    of = [m for m in MODELS if m["kind"] == kind and not locked(m)]
+    return sorted(of, key=lambda m: m["id"] != wanted)
+
+
+def find(model_id: str) -> dict | None:
+    return next((m for m in MODELS if m["id"] == model_id), None)
