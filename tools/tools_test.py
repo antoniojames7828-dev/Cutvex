@@ -90,7 +90,10 @@ def skin(f):
         for (u, v, w, h) in r[:1]: c = g[v + h // 2:v + h * 3 // 4, u + w // 5:u + w * 4 // 5]; out.append(cv2.Laplacian(c, cv2.CV_64F).var())
     return float(np.mean(out)) if out else 0
 a, b = skin(source("face.mp4")), skin(part(2)); verdict("smooth skin (fine detail in the cheeks)", round(a, 1), round(b, 1), 0 < b < a * .8)
-clean = source("clean.mp4"); n = source("noisy.mp4"); e = part(3); k = min(len(clean), len(n), len(e)); psnr = lambda x: float(np.mean([max(cv2.PSNR(x[i], clean[j]) for j in range(max(0, i - 2), min(len(clean), i + 3))) for i in range(5, k - 5, 9)]))
+clean = source("clean.mp4"); n = source("noisy.mp4"); e = part(3); k = min(len(clean), len(n), len(e)); def level(a, b):
+    """Phones and ffmpeg turn colours into numbers a little differently: only what is left after evening that out is noise."""
+    return np.stack([np.polyval(np.polyfit(a[..., c].ravel().astype("f4"), b[..., c].ravel().astype("f4"), 1), a[..., c]) for c in range(3)], -1).clip(0, 255).astype("u1")
+psnr = lambda x: float(np.mean([max(cv2.PSNR(level(x[i], clean[j]), clean[j]) for j in range(max(0, i - 2), min(len(clean), i + 3))) for i in range(5, k - 5, 9)]))
 a, b = psnr(n), psnr(e); verdict("less noise (dB against the clean video)", round(a, 1), round(b, 1), b > a + 2)
 x, y_ = source("body.mp4"), part(4); cv2.imwrite(f"{OUT}/93-body.png", np.hstack([x[40], y_[40]])); d = float(np.abs(x[40].astype(int) - y_[40]).mean()); verdict("body shape (difference to the original)", 0, round(d, 2), d > 1.2)
 slow = part(5, 7); same = lambda f: float(np.mean([np.abs(p.astype(int) - q).mean() < .6 for p, q in zip(f, f[1:])])); a = 1 - 1 / 6; b = same(slow); verdict("smooth slow motion (share of repeated frames)", round(a, 2), round(b, 2), b < .35)
@@ -106,14 +109,19 @@ film = export("faces"); f = frames(film, .5, 4)
 hits = sum(len(faces.detectMultiScale(cv2.cvtColor(x, cv2.COLOR_BGR2GRAY), 1.1, 6)) > 0 for x in f[::10]); was = sum(len(faces.detectMultiScale(cv2.cvtColor(x, cv2.COLOR_BGR2GRAY), 1.1, 6)) > 0 for x in source("face.mp4", 4)[::10])
 verdict("hidden faces (frames where a face is still found)", was, hits, was > 3 and hits <= was * .15)
 go(2); tool("Adjust"); time.sleep(1); shot("adjust-tabs")
-for t, b in [(t, b) for t, b in nodes() if re.match("LUT|Files", t)][:1]: press(b)
-hit = [b for t, b in nodes() if "cube" in t.lower()]
+for t, b in [(t, b) for t, b in nodes() if re.match("LUT", t)][:1]: press(b)
+time.sleep(2); hit = [b for t, b in nodes() if t.startswith("Choose a .cube")]
 if not hit:
     for t in [t for t, _ in nodes() if "\n" in t]: print("tab", repr(t))
 else:
     press(hit[0]); time.sleep(6); shot("file-chooser"); found = [b for t, b in nodes() if "swap" in t]
-    if found: press(found[0]); time.sleep(6)
-tap("^Done$"); time.sleep(1); view("cube")
+    if found: press(found[0]); time.sleep(6); press(wait("^Done$")[0][1]); time.sleep(1); before_, after_ = None, None
+    print("gap cube file:", [t for t, _ in found], [t for t, _ in nodes() if "swap" in t][:2])
+    shot("cube-chosen")
+if [1 for t, _ in nodes() if t == "Done"]: tap("^Done$")
+time.sleep(1); view("cube"); f = f"{OUT}/{shots_now():02d}-cube.png"; b_ = region()
+px = np.frombuffer(sh("ffmpeg", "-v", "error", "-i", f, "-vf", f"crop={int(b_[2]*.12)}:20:{int(b_[2]*.46)}:{int(b_[1]+b_[3]*.55)},scale=1:1,format=rgb24", "-f", "rawvideo", "-", binary=True), "u1")[:3]
+print("gap skin with red and blue swapped:", px); (None if int(px[2]) > int(px[0]) + 8 else failures.append("the .cube file does not change the colours"))
 
 # ---- sound: speech in noise, a song with a voice in the middle, an equaliser and a voice effect; exported as mp4 and measured
 speech = f"{here}/english.m4a"

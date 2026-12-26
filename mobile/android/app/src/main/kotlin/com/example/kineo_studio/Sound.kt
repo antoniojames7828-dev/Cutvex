@@ -441,12 +441,14 @@ object Clean {
             for (i in 0 until N) { pcm.sample(at + i, p); l[i * 2] = p[0] * window[i]; l[i * 2 + 1] = 0f; r[i * 2] = p[1] * window[i]; r[i * 2 + 1] = 0f }
             fft(l, false); fft(r, false)
         }
-        // The quietest fifth of each frequency is taken to be the background noise.
-        val floor = FloatArray(N / 2 + 1)
+        // The quietest fifth of each frequency tells how strong the background noise is there (its power, on average).
+        val floor = FloatArray(N / 2 + 1); val before = FloatArray(N / 2 + 1)
         if (mode == "noise") {
             val looks = 200; val seen = Array(N / 2 + 1) { FloatArray(looks) }
             for (k in 0 until looks) { load((total - N) * k / looks); for (b in floor.indices) seen[b][k] = Math.hypot(l[b * 2].toDouble(), l[b * 2 + 1].toDouble()).toFloat() }
-            for (b in floor.indices) { seen[b].sort(); floor[b] = seen[b][looks / 5] * 1.6f }
+            for (b in floor.indices) { seen[b].sort(); val q = seen[b][looks / 5] / .668f; floor[b] = 2 * q * q }
+            val rough = floor.copyOf()
+            for (b in floor.indices) { var s = 0f; for (d in -2..2) s += rough[(b + d).coerceIn(0, N / 2)]; floor[b] = maxOf(s / 5, 1e-9f) }
         }
         val gain = FloatArray(N / 2 + 1) { 1f }
         val mixL = FloatArray(N); val mixR = FloatArray(N)
@@ -462,7 +464,9 @@ object Clean {
                     val ml = kotlin.math.sqrt(lx * lx + ly * ly); val mr = kotlin.math.sqrt(rx * rx + ry * ry)
                     var g = 1f
                     if (mode == "noise") {
-                        val e = maxOf(ml, mr); g = if (e <= 0f) 0f else maxOf(.06f, 1 - (floor[b] / e) * (floor[b] / e))
+                        // How far the voice stands above the noise, judged together with the moment before: this keeps soft sounds and leaves no chirping.
+                        val e = maxOf(ml, mr); val now = e * e / floor[b]; val voice = .92f * before[b] + .08f * maxOf(now - 1, 0f)
+                        g = maxOf(.06f, voice / (1 + voice)); before[b] = g * g * now; gain[b] = g
                     } else {
                         // Voices usually sit in the middle: alike on the left and the right.
                         val same = if (ml + mr < 1e-6f) 0f else (2 * (lx * rx + ly * ry) / (ml * ml + mr * mr + 1e-9f)).coerceIn(0f, 1f)

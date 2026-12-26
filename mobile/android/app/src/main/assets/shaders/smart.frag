@@ -28,14 +28,29 @@ vec4 even(float radius, float range) {   // smooths flat areas and keeps edges
   }
   return sum / total;
 }
+vec4 calm(float amount) {      // takes noise away: compares small patches instead of single points, so noise does not pass for detail
+  vec4 around = vec4(0.0);
+  for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) around += texture(image, uv + texel * vec2(x, y));
+  around /= 9.0;
+  vec4 sum = vec4(0.0); float total = 0.0, range = 0.0015 + 0.010 * amount * amount, reach = 3.0 + 4.0 * amount;
+  for (int i = 0; i < 28; i++) {
+    float r = reach * sqrt((float(i) + 0.5) / 28.0), a = float(i) * 2.39996;
+    vec2 at = uv + texel * r * vec2(cos(a), sin(a));
+    vec4 near = (texture(image, at + texel * vec2(0.5, 0.5)) + texture(image, at - texel * vec2(0.5, 0.5))) * 0.5;   // four points at once
+    vec3 d = near.rgb - around.rgb;
+    float w = exp(-dot(d, d) / range);
+    sum += near * w; total += w;
+  }
+  return (sum + around * 0.6) / (total + 0.6);
+}
 void main() {
   vec4 c = texture(image, uv);
-  if (denoise > 0.0) c = mix(c, even(2.0 + 3.0 * denoise, 0.004 + 0.02 * denoise), min(1.0, denoise * 1.4));
+  if (denoise > 0.0) c = mix(c, calm(denoise), min(1.0, denoise * 1.6));
   for (int i = 0; i < faceCount; i++) {
     float f = face(i);
     if (f <= 0.0) continue;
     if (privacy == 1) {
-      vec2 cell = faces[i].zw / 5.0;
+      vec2 cell = faces[i].zw / 2.6;
       vec2 u = faces[i].xy + (floor((uv - faces[i].xy) / cell) + 0.5) * cell;
       c = mix(c, texture(image, u), f);
     } else if (privacy == 2) {
