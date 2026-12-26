@@ -203,7 +203,7 @@ class VideoPicture(context: Context, uri: Uri, private val blit: Program, maxSid
             val a = small.floorEntry(us + frameUs / 2); val b = small.higherEntry(us + frameUs / 2)
             return if (a == null) b else if (b == null || us - a.key <= b.key - us) a else b
         }
-        closest()?.let { if (kotlin.math.abs(it.key - us) <= frameUs * 2) return it.value }
+        closest()?.let { if (kotlin.math.abs(it.key - us) <= frameUs * 2) { time = it.key; return it.value } }
         // Go on decoding when the place is just ahead, or else start from the key frame before it.
         if (reached < 0 || us < reached || us > reached + 1500000) { jump(us); reached = -1 }
         aheadUs = -1
@@ -223,13 +223,21 @@ class VideoPicture(context: Context, uri: Uri, private val blit: Program, maxSid
             if (there || System.nanoTime() > until && small.isNotEmpty()) break
         }
         shown = -1   // the full-size frame is no longer the one the decoder stands at
-        return closest()?.value ?: current
+        return closest()?.also { time = it.key }?.value ?: current
     }
 
     private fun part(us: Long, a: Long, b: Long) = if (b <= a) 0f else ((us - a).toFloat() / (b - a)).coerceIn(0f, 1f)
 
-    override fun at(sourceUs: Long, reversed: Boolean): Tex? {
-        if (reversed) return backwards(sourceUs)
+    /** The time of the frame that was given last. Corrections made for single frames go by this, never by the time asked for. */
+    var time = -1L; private set
+
+    override fun at(asked: Long, reversed: Boolean): Tex? {
+        if (reversed) return backwards(asked)
+        // Times in files are rounded: a frame that begins half a millisecond later is the one that was meant.
+        return forwards(asked + 500).also { time = shown }
+    }
+
+    private fun forwards(sourceUs: Long): Tex? {
         if (aheadUs >= 0) {
             if (sourceUs >= aheadUs) { val t = current; current = ahead; ahead = t; shown = aheadUs; aheadUs = -1 }
             else if (sourceUs >= shown) return current
@@ -262,7 +270,7 @@ class VideoPicture(context: Context, uri: Uri, private val blit: Program, maxSid
 
     private fun backwards(sourceUs: Long): Tex? {
         fun pick() = run.lastOrNull { it.first <= sourceUs + 1000 } ?: run.firstOrNull()
-        if (run.isNotEmpty() && sourceUs >= runFrom && sourceUs <= run.last().first + frameUs * 2) return pick()?.second
+        if (run.isNotEmpty() && sourceUs >= runFrom && sourceUs <= run.last().first + frameUs * 2) return pick()?.also { time = it.first }?.second
         run.forEach { it.second.release() }
         run.clear()
         // One more jump backwards costs a key-frame seek, so keep several frames each time.
@@ -276,7 +284,7 @@ class VideoPicture(context: Context, uri: Uri, private val blit: Program, maxSid
             if (show(t)) run.add(shown to t) else t.release()
         }
         shown = -1
-        return pick()?.second
+        return pick()?.also { time = it.first }?.second
     }
 
     private fun jump(us: Long) {

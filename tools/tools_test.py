@@ -2,7 +2,7 @@
 Each result is measured in the exported file. Footage: github.com/intel-iot-devkit/sample-videos (CC BY 4.0), the photo is NASA's."""
 import math, random, urllib.request
 from phone import *
-sh(sys.executable, "-m", "pip", "install", "-q", "opencv-python-headless", "numpy", "scipy")
+sh(sys.executable, "-m", "pip", "install", "-q", "opencv-python-headless<5", "numpy", "scipy")
 import site; sys.path.append(site.getusersitepackages())
 import cv2, numpy as np
 here = os.path.dirname(os.path.abspath(__file__)); os.makedirs("files", exist_ok=True)

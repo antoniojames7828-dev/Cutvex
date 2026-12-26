@@ -248,10 +248,10 @@ class Compositor(private val context: Context, private val exporting: Boolean = 
         }
         l.optJSONObject("look")?.optJSONObject("steady")?.let { k ->
             // Zoomed in a little, so the correction never shows an empty edge.
-            val at = path(k.getJSONArray("path"), l.getLong("sourceTimeUs"))
+            val time = l.optLong("frameTimeUs", l.getLong("sourceTimeUs")); val at = path(k.getJSONArray("path"), time)
             grow *= 1.16f
             x += at.first * width * grow / canvas.width; y += at.second * height * grow / canvas.height
-            k.optJSONArray("turn")?.let { turn += path(it, l.getLong("sourceTimeUs")).first }
+            k.optJSONArray("turn")?.let { turn += path(it, time).first }
         }
         x += pose.x; y += pose.y; turn += pose.turn; grow *= pose.scale
         val wide = width * grow; val high = height * grow
@@ -408,9 +408,10 @@ class Compositor(private val context: Context, private val exporting: Boolean = 
         val us = l.getLong("sourceTimeUs"); val back = l.optBoolean("reversed")
         val look = l.optJSONObject("look")
         val smooth = look?.optBoolean("smoothSlow") ?: false; val blur = (look?.optDouble("motionBlur", 0.0) ?: 0.0).toFloat()
-        if (hurry && p is VideoPicture && !back) return p.near(us)
+        if (hurry && p is VideoPicture && !back) return p.near(us).also { l.put("frameTimeUs", p.time) }
         // Working out movement is too slow for playback on many phones: paused pictures and exports have it.
-        if (p !is VideoPicture || live || !smooth && blur <= 0f) return p.at(us, back)
+        if (p !is VideoPicture) return p.at(us, back)
+        if (live || !smooth && blur <= 0f) return p.at(us, back).also { l.put("frameTimeUs", p.time) }
         return p.between(us, back)?.let { motion.apply(key, us, it, smooth, blur * 1.5f) }
     }
 

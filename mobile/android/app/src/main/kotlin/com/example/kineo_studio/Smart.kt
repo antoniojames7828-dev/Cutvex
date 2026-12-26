@@ -59,7 +59,7 @@ class Smart(private val context: Context, private val pool: TexPool, private val
         val look = l.getJSONObject("look")
         val shape = look.optJSONObject("body")?.takeIf { b -> SHAPES.any { b.optDouble(it, 0.0) != 0.0 } }
         val first = if (KEYS.any { it != "body" && look.has(it) }) light(t, l, look) else t
-        val pose = shape?.optJSONArray("track")?.let { bodyAt(it, l.getLong("sourceTimeUs")) } ?: return if (first === t) copied(t) else first
+        val pose = shape?.optJSONArray("track")?.let { bodyAt(it, frameTime(l)) } ?: return if (first === t) copied(t) else first
         val out = pool.take(t.width, t.height)
         out.target(); glDisable(GL_BLEND)
         reshape.use().bind("image", 0, first.id).set("aspect", t.width.toFloat() / t.height)
@@ -70,6 +70,7 @@ class Smart(private val context: Context, private val pool: TexPool, private val
         if (first !== t) pool.give(first)
         return out
     }
+    private fun frameTime(l: JSONObject) = l.optLong("frameTimeUs", l.getLong("sourceTimeUs"))
     private val reshape by lazy { Program(context, "body.frag") }
 
     private fun copied(t: Tex): Tex {
@@ -96,7 +97,7 @@ class Smart(private val context: Context, private val pool: TexPool, private val
     private fun light(t: Tex, l: JSONObject, look: JSONObject): Tex {
         val cut = look.optJSONObject("cutout")
         val person = if (cut != null) mask(t, l.getString("clipId"), "${l.getString("source")} ${l.getLong("sourceTimeUs")}") else null
-        val boxes = faces(look.optJSONArray("faces"), l.getLong("sourceTimeUs"))
+        val boxes = faces(look.optJSONArray("faces"), frameTime(l))
         val skin = look.optJSONObject("retouch"); val lamp = look.optJSONObject("light")
         val out = pool.take(t.width, t.height)
         out.target(); glDisable(GL_BLEND)
@@ -106,7 +107,7 @@ class Smart(private val context: Context, private val pool: TexPool, private val
             .set("faceCount", boxes.size)
             .set("privacy", when (look.optString("privacy")) { "mosaic" -> 1; "blur" -> 2; else -> 0 })
             .set("smoothSkin", (skin?.optDouble("smooth", 0.0) ?: 0.0).toFloat()).set("brighten", (skin?.optDouble("brighten", 0.0) ?: 0.0).toFloat())
-            .set("gain", look.optJSONObject("flicker")?.let { gain(it.getJSONArray("gain"), l.getLong("sourceTimeUs")) } ?: 1f)
+            .set("gain", look.optJSONObject("flicker")?.let { gain(it.getJSONArray("gain"), frameTime(l)) } ?: 1f)
             .set("denoise", look.optDouble("denoise", 0.0).toFloat())
             .set("light", (lamp?.optDouble("x", .3) ?: .5).toFloat(), 1 - (lamp?.optDouble("y", .2) ?: .5).toFloat(),
                 (lamp?.optDouble("strength", 0.0) ?: 0.0).toFloat(), (lamp?.optDouble("size", .5) ?: .5).toFloat())
@@ -216,7 +217,7 @@ class Analysis(private val context: Context, private val source: String, private
                 for (f in found) f.boundingBox.let { r ->
                     boxes.put(JSONArray(listOf(r.exactCenterX().toDouble() / b.width, r.exactCenterY().toDouble() / b.height, r.width() * .58 / b.width, r.height() * .66 / b.height)))
                 }
-                out.put(JSONObject().put("t", t).put("b", boxes))
+                out.put(JSONObject().put("t", stamp(t)).put("b", boxes))
                 if (image) break
                 t += step
             }
@@ -251,7 +252,7 @@ class Analysis(private val context: Context, private val source: String, private
                     // The finder trembles a little; the shape must not.
                     val v = calm?.let { c -> DoubleArray(8) { i -> if (abs(now[0] - c[0]) > .12) now[i] else c[i] + (now[i] - c[i]) * .45 } } ?: now
                     calm = v
-                    out.put(JSONObject().put("t", t).put("p", JSONArray(v.map { Math.round(it * 1e4) / 1e4 })))
+                    out.put(JSONObject().put("t", stamp(t)).put("p", JSONArray(v.map { Math.round(it * 1e4) / 1e4 })))
                 }
                 if (image) break
                 t += step
@@ -259,6 +260,10 @@ class Analysis(private val context: Context, private val source: String, private
         } finally { finder.close() }
         return out.toString()
     }
+
+    /** When the frame that was read last really begins. */
+    private fun stamp(asked: Long) = (picture as? VideoPicture)?.time?.takeIf { it >= 0 } ?: asked
+    private val step get() = (picture as? VideoPicture)?.frameUs ?: 33333L
 
     private fun gray(us: Long, w: Int, h: Int): FloatArray? {
         val t = picture.at(us, false) ?: return null
@@ -337,7 +342,7 @@ class Analysis(private val context: Context, private val source: String, private
                 if (ns != large || na != turned) { large = ns; turned = na; original = seen(large, turned) }
                 model = FloatArray(model.size) { original[it] * .5f + model[it] * .3f + now[it] * .2f }
             } else { lost++; vx = 0; vy = 0; if (lost > 12) break }
-            if (lost == 0) put(t)
+            if (lost == 0) put(stamp(t))
             t += step
         }
         return out.toDoubleArray()
@@ -348,18 +353,18 @@ class Analysis(private val context: Context, private val source: String, private
      * Flat list of time, x, y as fractions of the picture, and degrees.
      */
     fun steady(from: Long, to: Long): DoubleArray {
-        val (w, h) = size(160)
-        val step = 33333L
+        val (w, h) = size(320)
         val times = ArrayList<Long>(); val xs = ArrayList<Float>(); val ys = ArrayList<Float>(); val turns = ArrayList<Float>()
         var before = gray(from, w, h) ?: throw IllegalStateException("the video cannot be read")
         var x = 0f; var y = 0f; var a = 0f
-        times.add(from); xs.add(0f); ys.add(0f); turns.add(0f)
+        times.add(stamp(from)); xs.add(0f); ys.add(0f); turns.add(0f)
         var t = from + step
         while (t <= to) {
             val g = gray(t, w, h) ?: break
+            if (stamp(t) <= times.last()) { t += step; continue }   // the same frame again
             val (dx, dy, da) = shift(before, g, w, h)
             x += dx; y += dy; a += da
-            times.add(t); xs.add(x); ys.add(y); turns.add(a)
+            times.add(stamp(t)); xs.add(x); ys.add(y); turns.add(a)
             before = g
             t += step
         }
@@ -376,44 +381,51 @@ class Analysis(private val context: Context, private val source: String, private
 
     /** How bright every frame is. Flat list of time and brightness, 0 to 255. */
     fun brightness(from: Long, to: Long): DoubleArray {
-        val out = ArrayList<Double>()
-        val step = (picture as? VideoPicture)?.frameUs ?: 33333L
+        val out = ArrayList<Double>(); var last = -1L
         var t = from
-        while (t <= to) { val g = gray(t, 32, 32) ?: break; out.add(t.toDouble()); out.add(g.average()); t += step }
+        while (t <= to) { val g = gray(t, 32, 32) ?: break; if (stamp(t) > last) { last = stamp(t); out.add(last.toDouble()); out.add(g.average()) }; t += step }
         return out.toDoubleArray()
     }
 
     /** The movement and the tilt most parts of the picture agree on: pixels, pixels and radians. */
     private fun shift(a: FloatArray, b: FloatArray, w: Int, h: Int): Triple<Float, Float, Float> {
-        val votes = ArrayList<Pair<Float, Float>>(); val places = ArrayList<Pair<Float, Float>>()
-        val r = 7
-        for (gy in 1..4) for (gx in 1..5) {
-            val cx = w * gx / 6; val cy = h * gy / 5
-            if (cx < r + 11 || cy < r + 11 || cx > w - r - 12 || cy > h - r - 12) continue
-            var mean = 0f; var vary = 0f
-            for (j in -r..r) for (i in -r..r) mean += a[(cy + j) * w + cx + i]
-            mean /= (2 * r + 1) * (2 * r + 1)
-            for (j in -r..r) for (i in -r..r) vary += abs(a[(cy + j) * w + cx + i] - mean)
-            if (vary < 900) continue                 // too plain to follow
+        val r = 7; val reach = 9; val edge = r + reach + 2; val across = 6; val down = 5
+        val vx = FloatArray(across * down); val vy = FloatArray(vx.size); val px = FloatArray(vx.size); val py = FloatArray(vx.size); var n = 0
+        for (gy in 0 until down) for (gx in 0 until across) {
+            // The strongest corner of this part: a plain wall or a straight edge does not tell where it went.
+            var strong = 900f; var cx = -1; var cy = 0
+            for (y in h * gy / down until h * (gy + 1) / down step 4) for (x in w * gx / across until w * (gx + 1) / across step 4) {
+                if (x < edge || y < edge || x >= w - edge || y >= h - edge) continue
+                var xx = 0f; var yy = 0f; var xy = 0f
+                for (j in -r..r step 2) for (i in -r..r step 2) { val q = (y + j) * w + x + i; val dx = a[q + 1] - a[q - 1]; val dy = a[q + w] - a[q - w]; xx += dx * dx; yy += dy * dy; xy += dx * dy }
+                val e = (xx + yy) / 2 - sqrt((xx - yy) * (xx - yy) / 4 + xy * xy)
+                if (e > strong) { strong = e; cx = x; cy = y }
+            }
+            if (cx < 0) continue
             fun cost(dx: Int, dy: Int): Float { var s = 0f; for (j in -r..r) for (i in -r..r) s += abs(a[(cy + j) * w + cx + i] - b[(cy + j + dy) * w + cx + i + dx]); return s }
             var best = Float.MAX_VALUE; var bx = 0; var by = 0
-            for (dy in -9..9) for (dx in -9..9) { val c = cost(dx, dy); if (c < best) { best = c; bx = dx; by = dy } }
-            fun fine(l: Float, c: Float, n: Float) = if (l + n - 2 * c <= 0) 0f else ((l - n) / (2 * (l + n - 2 * c))).coerceIn(-.5f, .5f)
-            votes.add(bx + fine(cost(bx - 1, by), best, cost(bx + 1, by)) to by + fine(cost(bx, by - 1), best, cost(bx, by + 1)))
-            places.add(cx - w / 2f to cy - h / 2f)
+            for (dy in -reach..reach) for (dx in -reach..reach) { val c = cost(dx, dy); if (c < best) { best = c; bx = dx; by = dy } }
+            fun fine(l: Float, c: Float, m: Float) = if (l + m - 2 * c <= 0) 0f else ((l - m) / (2 * (l + m - 2 * c))).coerceIn(-.5f, .5f)
+            vx[n] = bx + fine(cost(bx - 1, by), best, cost(bx + 1, by)); vy[n] = by + fine(cost(bx, by - 1), best, cost(bx, by + 1))
+            px[n] = cx - w / 2f; py[n] = cy - h / 2f; n++
         }
-        if (votes.size < 3) return Triple(0f, 0f, 0f)
-        val mx = votes.map { it.first }.sorted()[votes.size / 2]; val my = votes.map { it.second }.sorted()[votes.size / 2]
-        // Parts that move on their own, such as people, do not count for the tilt.
-        val good = votes.indices.filter { abs(votes[it].first - mx) < 3.5f && abs(votes[it].second - my) < 3.5f }
-        if (good.size < 6) return Triple(mx, my, 0f)
-        val cx = good.map { places[it].first }.average().toFloat(); val cy = good.map { places[it].second }.average().toFloat()
-        val ux = good.map { votes[it].first }.average().toFloat(); val uy = good.map { votes[it].second }.average().toFloat()
-        var cross = 0f; var size = 1e-3f
-        for (i in good) { val px = places[i].first - cx; val py = places[i].second - cy; cross += px * (votes[i].second - uy) - py * (votes[i].first - ux); size += px * px + py * py }
-        val tilt = (cross / size).coerceIn(-.05f, .05f)
-        // What the middle of the picture did, without the part that the tilt causes elsewhere.
-        return Triple(ux + tilt * cy, uy - tilt * cx, tilt)
+        if (n < 3) return Triple(0f, 0f, 0f)
+        val mx = vx.copyOf(n).sorted()[n / 2]; val my = vy.copyOf(n).sorted()[n / 2]
+        var found = Triple(mx, my, 0f)
+        // Parts that move on their own, such as people, are left out more strictly each time.
+        for (limit in floatArrayOf(-1f, 1f, .6f)) {
+            val good = (0 until n).filter {
+                abs(vx[it] - mx) < 3.5f && abs(vy[it] - my) < 3.5f && (limit < 0 || kotlin.math.hypot(vx[it] - (found.first - found.third * py[it]), vy[it] - (found.second + found.third * px[it])) <= limit)
+            }
+            if (good.size < 5) break
+            val cx = good.map { px[it] }.average().toFloat(); val cy = good.map { py[it] }.average().toFloat()
+            val ux = good.map { vx[it] }.average().toFloat(); val uy = good.map { vy[it] }.average().toFloat()
+            var cross = 0f; var size = 1e-3f
+            for (i in good) { val x = px[i] - cx; val y = py[i] - cy; cross += x * (vy[i] - uy) - y * (vx[i] - ux); size += x * x + y * y }
+            val tilt = (cross / size).coerceIn(-.05f, .05f)
+            found = Triple(ux + tilt * cy, uy - tilt * cx, tilt)   // what the middle of the picture did
+        }
+        return found
     }
 
     /** Average red, green, blue, spread of brightness and saturation, 0 to 1. */
