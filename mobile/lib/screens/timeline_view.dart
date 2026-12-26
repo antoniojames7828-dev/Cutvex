@@ -864,10 +864,10 @@ child: Center(child: KeyframeIcon(filled: true, size: t == here ? 20 : 13, color
         height: h + 6,
         child: IgnorePointer(
           child: Container(
-            alignment: Alignment.bottomLeft,
+            alignment: c.onMain ? Alignment.bottomLeft : Alignment.bottomRight, // the name of a layer stands on the left
             decoration: const BoxDecoration(
                 border: Border.symmetric(horizontal: BorderSide(color: Colors.white, width: 3))),
-            child: w < 48
+            child: w < (c.onMain ? 48 : 110)
                 ? null
                 : Container(
                     margin: const EdgeInsets.all(3),

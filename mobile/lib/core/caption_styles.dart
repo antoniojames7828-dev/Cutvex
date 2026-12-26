@@ -6,7 +6,11 @@ const kCaptionPlain = <String, Object?>{
 };
 
 /// How new captions look: bold and white with a thick black edge, the spoken word red.
-const kCaptionStyle = <String, Object?>{...kCaptionPlain, 'font': 'asset:ArchivoBlack', 'size': .08, 'stroke': .11};
+const kCaptionStyle = <String, Object?>{
+  'font': 'asset:ArchivoBlack', 'bold': false, 'italic': false, 'caps': false, 'size': .08, 'color': '#FFFFFF', 'color2': '', 'stroke': .11,
+  'strokeColor': '#000000', 'shadow': 0.0, 'shadowColor': '#000000', 'box': '', 'radius': .2, 'spacing': 0.0, 'wordMode': 'colour', 'wordColor': '#FF2D2D',
+  'align': 'center', 'fx': 'none', 'glowColor': '', 'boxMode': 'block', 'wordIn': 'none', 'wide': .92, 'in': 'none', 'loop': 'none',
+};
 
 class CaptionLook {
   final String name;

@@ -544,11 +544,11 @@ void _newYear(TemplateKit k) {
   // The numbers count down to the last scene, however many pictures there are.
   final numbers = [k.word(0), k.word(1), k.word(2)];
   for (var i = 0; i < 3 && i < n - 1; i++) {
-    final scene = n - 1 - math.min(3, n - 1) + i;
+    final scene = n - 1 - math.min<int>(3, n - 1) + i;
     k.shape(scene, 'ring', {'color': gold, 'stroke': .02, 'in': 'zoom', 'animSec': .3}, w: .74, h: .74 * k.canvas, z: 4);
     k.text(scene, numbers[i], _t('Anton', .52, '#FFFFFF', {'in': 'zoom', 'animSec': .22, 'out': 'none', 'shadow': .1}));
   }
-  k.text(0, k.word(3), _t('Barlow', .055, gold, {'spacing': .3, 'caps': true}), y: -.38, until: math.max(0, n - 2));
+  k.text(0, k.word(3), _t('Barlow', .055, gold, {'spacing': .3, 'caps': true}), y: -.38, until: math.max<int>(0, n - 2));
   k.grade(k.last, k.last, effect: 'fireworks');
   k.text(k.last, k.word(4), _t('Limelight', .105, gold, {'fx': 'shimmer', 'in': 'slideDown', 'animSec': .8}), at: .2, y: -.15);
   k.text(k.last, k.word(5), _t('Monoton', .27, '#FFFFFF', {'fx': 'neon', 'glowColor': '#FF9D2E', 'in': 'pop'}), at: .7, y: .03);
@@ -711,8 +711,8 @@ void _love(TemplateKit k) {
     }
     k.cut('heartZoom', .8);
   }
-  k.text(0, k.word(0), _t('Courgette', .11, '#FFFFFF', {'box': '#D92B57', 'radius': .9, 'in': 'pop'}), at: .5, until: math.max(0, k.last - 1));
-  k.text(0, k.word(1), _t('Satisfy', .08, '#FFC9D6', {'in': 'fade'}), at: .9, y: .43, until: math.max(0, k.last - 1));
+  k.text(0, k.word(0), _t('Courgette', .11, '#FFFFFF', {'box': '#D92B57', 'radius': .9, 'in': 'pop'}), at: .5, until: math.max<int>(0, k.last - 1));
+  k.text(0, k.word(1), _t('Satisfy', .08, '#FFC9D6', {'in': 'fade'}), at: .9, y: .43, until: math.max<int>(0, k.last - 1));
   k.text(k.last, k.word(2), _t('GreatVibes', .19, '#FFFFFF', {'fx': 'glow', 'glowColor': '#FF6B93', 'in': 'fade', 'animSec': 1.2}), at: .4, y: .38);
   k.grade(k.last, k.last, effect: 'floatingHearts');
 }
@@ -874,7 +874,7 @@ void _topFive(TemplateKit k) {
   for (var i = 0; i < n; i++) {
     k.scene(i, i == n - 1 ? 3.4 : 2.4, w: .8, h: .84, x: .1, y: .08, filter: 'vivid', much: .35, zoom: .09);
     k.cut('pushUp', .45);
-    final place = math.max(1, n - i);
+    final place = math.max<int>(1, n - i);
     k.shape(i, 'rect', {'color': c[i % 5]}, w: .2, x: -.4, z: 3);
     k.text(i, '$place', _t('PassionOne', .36, '#FFFFFF', {'in': 'slideDown', 'animSec': .3, 'out': 'none', 'shadow': .06}), x: -.38, y: -.22);
     k.text(i, k.word(1 + i % 5), _t('Kanit', .08, '#FFFFFF', {'box': c[i % 5], 'boxMode': 'word', 'radius': .1, 'wordIn': 'side', 'in': 'none', 'wide': .7}), at: .35, x: .1, y: .36);
