@@ -291,17 +291,21 @@ class _ChatState extends State<_Chat> {
           padding: const EdgeInsets.fromLTRB(12, 0, 8, 8),
           child: Row(children: [
             Expanded(
-              child: TextField(
-                controller: _wish,
-                enabled: chat.busy == null,
-                minLines: 1,
-                maxLines: 3,
-                textInputAction: TextInputAction.send,
-                onSubmitted: (_) => _send(),
-                inputFormatters: [LengthLimitingTextInputFormatter(2000)],
-                decoration: InputDecoration(
-                    isDense: true, hintText: 'What should I change?', filled: true, fillColor: Look.black.line,
-                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(20), borderSide: BorderSide.none)),
+              // Its own place for screen readers; without this it takes the size of the whole page.
+              child: Semantics(
+                container: true,
+                child: TextField(
+                  controller: _wish,
+                  enabled: chat.busy == null,
+                  minLines: 1,
+                  maxLines: 3,
+                  textInputAction: TextInputAction.send,
+                  onSubmitted: (_) => _send(),
+                  inputFormatters: [LengthLimitingTextInputFormatter(2000)],
+                  decoration: InputDecoration(
+                      isDense: true, hintText: 'What should I change?', filled: true, fillColor: Look.black.line,
+                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(20), borderSide: BorderSide.none)),
+                ),
               ),
             ),
             IconButton(onPressed: chat.busy == null ? _send : null, icon: const Icon(Icons.arrow_upward_rounded, semanticLabel: 'Send')),

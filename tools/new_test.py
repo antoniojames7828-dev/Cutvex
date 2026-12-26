@@ -89,7 +89,6 @@ if PART == "agent":
         for _ in range(4):
             boxes = [q for t, q in nodes() if t.startswith("FIELD")]; print("gap fields before:", boxes); press(max(boxes, key=lambda q: q[3])); time.sleep(4)      # the panel moves up with the keyboard
             shot("agent-keyboard"); boxes = [q for t, q in nodes() if t.startswith("FIELD")]; print("gap fields with the keyboard:", boxes)
-            print("\n".join(l.strip()[:200] for l in adb("shell", "dumpsys input_method", check=False).splitlines() if re.search("inputType|mServedView|mInputShown|privateImeOptions|fieldId", l))[:1500])
             adb("shell", f"input text '{text.replace(' ', '%s')}'"); time.sleep(3)
             if any(t.startswith("FIELD") and text in t for t, _ in nodes()): break
             print("typing went wrong:", [t for t, _ in nodes()][:12])

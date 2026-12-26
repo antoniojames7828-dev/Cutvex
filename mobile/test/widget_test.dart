@@ -1027,6 +1027,10 @@ void main() {
     await t.tap(find.text('Server'));
     await settle(t);
     final password = find.byWidgetPredicate((w) => w is TextField && w.obscureText);
+    for (var i = 0; i < 12 && password.evaluate().isEmpty; i++) {
+      await t.drag(find.text('For pictures').evaluate().isEmpty ? find.byType(TabBarView) : find.text('For pictures'), const Offset(0, -160));
+      await settle(t);
+    }
     await t.ensureVisible(password);
     await settle(t);
     await t.tap(password);
@@ -1039,6 +1043,7 @@ void main() {
     await settle(t);
     final field = find.byType(TextField);
     expect(field, findsOneWidget);
+    expect(t.getSemantics(field).rect.height, lessThan(90)); // or screen readers and tests tap beside it
     await t.tap(field); // a real tap, and the panel moves up with the keyboard
     await t.pump();
     t.view.viewInsets = const FakeViewPadding(bottom: 800);
