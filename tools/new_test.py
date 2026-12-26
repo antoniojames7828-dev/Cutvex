@@ -84,7 +84,7 @@ if PART != "templates":
     fill(0, "http://10.0.2.2:8000"); fill(1, "testpassword1"); press(reach("^Connect$")); time.sleep(4); shot("models")
     wait("^Free$", 30); tap("^Agent\\n"); time.sleep(1.5); shot("agent-ready")
     def ask(text):
-for _ in range(4):
+        for _ in range(4):
             press(max((q for t, q in nodes() if t.startswith("FIELD")), key=lambda q: q[3])); time.sleep(4)      # the panel moves up with the keyboard
             press(max((q for t, q in nodes() if t.startswith("FIELD")), key=lambda q: q[3])); time.sleep(2)
             adb("shell", f"input text '{text.replace(' ', '%s')}'"); time.sleep(3)
