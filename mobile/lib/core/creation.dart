@@ -310,9 +310,8 @@ class Creation extends ChangeNotifier {
           }
           if (note != null) {
             // Without a voice the words are spread over the scene.
-            final parts = s.voice.trim().split(RegExp(r'\s+')), each = math.min(450000, room ~/ parts.length);
-            for (final (k, w) in parts.indexed) {
-              words.add((text: w, start: (from + k * each) / 1e6, end: (from + (k + 1) * each) / 1e6));
+            for (final w in spokenWords(s.voice, const [], room)) {
+              words.add((text: w.text, start: (from + w.startUs) / 1e6, end: (from + w.endUs) / 1e6));
             }
             continue;
           }
@@ -321,12 +320,8 @@ class Creation extends ChangeNotifier {
           error = await c.addSound(uri, atUs: from);
           if (error != null) return error;
           final end = c.selected?.endUs ?? clip.endUs;
-          for (var k = 0; k + 2 < marks.length; k += 3) {
-            words.add((
-              text: s.voice.substring(marks[k], marks[k + 1]),
-              start: (from + marks[k + 2]) / 1e6,
-              end: math.min((from + (k + 5 < marks.length ? marks[k + 5] : marks[k + 2] + 450000)) / 1e6, end / 1e6),
-            ));
+          for (final w in spokenWords(s.voice, marks, (end - from).clamp(100000, 1 << 40))) {
+            words.add((text: w.text, start: (from + w.startUs) / 1e6, end: math.min(from + w.endUs, end) / 1e6));
           }
         }
         if (note != null) {

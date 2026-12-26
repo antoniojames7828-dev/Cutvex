@@ -27,7 +27,7 @@ tap("^All 100 tools$"); time.sleep(2); shot("all-tools"); tap("^Close list$"); t
 if PART == "templates":
     tap("^Templates"); wait("^Birthday$"); began = time.time()
     for k in range(9):
-        time.sleep(11); shot(f"templates-{k}")
+        time.sleep(16); shot(f"templates-{k}")
         adb("shell", f"input swipe {size[0]//2} {int(size[1]*.84)} {size[0]//2} {int(size[1]*.52)} 900"); time.sleep(1.5)
     print("gap seeing all previews took", round(time.time() - began), "s")
     adb("root", check=False); time.sleep(4)

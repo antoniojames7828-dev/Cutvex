@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:kineo_studio/core/media.dart';
 import 'package:kineo_studio/core/server.dart';
 import 'package:kineo_studio/core/smart.dart';
 
@@ -59,5 +60,18 @@ void main() {
     await expectLater(StudioServer(at, 'no').status(), throwsA(predicate((e) => '$e'.contains('password'))));
     await expectLater(const StudioServer('http://example.com', 'pw').status(), throwsA(predicate((e) => '$e'.contains('https'))));
     await s.close();
+  });
+
+  test('the words of the phone voice get their times, whatever the voice reports', () {
+    final good = spokenWords('Leo wakes up', [0, 3, 0, 4, 9, 300000, 10, 12, 700000], 1000000);
+    expect([for (final w in good) w.text], ['Leo', 'wakes', 'up']);
+    expect(good.last.endUs, 1000000);
+    // Places outside the text, backwards, or nothing at all.
+    for (final bad in [[0, 3, 0, 4, 99, 300000], [5, 2, 0], [-1, 3, 0], [0, 3, 5000000], <int>[]]) {
+      final w = spokenWords('Leo wakes up', bad, 900000);
+      expect([for (final x in w) x.text], ['Leo', 'wakes', 'up']);
+      expect(w.last.endUs, 900000);
+    }
+    expect(spokenWords('  ', [], 900000), isEmpty);
   });
 }

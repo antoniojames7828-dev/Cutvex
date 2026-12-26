@@ -341,15 +341,10 @@ extension SmartTools on EditorController {
         final from = playhead.value >= project.durationUs - 200000 ? 0 : playhead.value;
         final marks = await Media.speak(text, path, language, rate, pitch);
         final error = await addSound(Uri.file(path).toString(), atUs: from);
-        if (error != null || !captions || marks.length < 6) return error;
-        final words = [
-          for (var i = 0; i + 2 < marks.length; i += 3)
-            (
-              text: text.substring(marks[i], marks[i + 1]),
-              start: marks[i + 2] / 1e6,
-              end: (i + 5 < marks.length ? marks[i + 5] : marks[i + 2] + 400000) / 1e6
-            )
-        ];
+        if (error != null || !captions) return error;
+        final long = selected?.durationUs ?? 0;
+        final words = [for (final w in spokenWords(text, marks, long)) (text: w.text, start: w.startUs / 1e6, end: w.endUs / 1e6)];
+        if (words.isEmpty) return null;
         return addCaptions(words, atUs: from);
       });
 

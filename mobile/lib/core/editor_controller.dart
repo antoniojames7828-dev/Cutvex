@@ -199,6 +199,9 @@ class EditorController extends ChangeNotifier {
       error = e.message;
     } on PlatformException catch (e) {
       error = e.message ?? 'this did not work on this phone';
+    } catch (e, at) {
+      debugPrint('$e\n$at');
+      error = 'Something went wrong inside the app, so nothing was changed: $e';
     } finally {
       holding = null;
       working = false;

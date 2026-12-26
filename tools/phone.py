@@ -24,7 +24,7 @@ def diagnose():
     """Says what every thread of the app is doing, and why it ended if it did."""
     print("EXIT", adb("shell", f"dumpsys activity exit-info {APP}", check=False)[:2500])
     print("CRASH", adb("logcat", "-b", "crash", "-d", check=False)[-6000:])
-    print("LOG", "\n".join(l for l in adb("logcat", "-d", check=False).splitlines() if re.search(r"Cutvex |ANR|AudioTrack|am_kill|MediaCodec: |kineo", l))[-6000:])
+    print("LOG", "\n".join(l for l in adb("logcat", "-d", check=False).splitlines() if re.search(r"Cutvex |ANR|AudioTrack|am_kill|MediaCodec: |kineo|flutter ", l))[-6000:])
     pid = adb("shell", f"pidof {APP}", check=False).strip()
     if pid:
         adb("root", check=False); time.sleep(3)

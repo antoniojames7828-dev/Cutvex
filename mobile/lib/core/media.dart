@@ -26,6 +26,25 @@ class GalleryItem {
 }
 
 /// Android gallery picker, media information and thumbnails.
+/// The words of [text] with their time, from what the voice of the phone reports: from letter, to letter, time.
+/// Some voices report nothing, or places outside the text; then the words are spread evenly over [longUs].
+List<({String text, int startUs, int endUs})> spokenWords(String text, List<int> marks, int longUs) {
+  final good = [
+    for (var k = 0; k + 2 < marks.length; k += 3)
+      if (marks[k] >= 0 && marks[k] < marks[k + 1] && marks[k + 1] <= text.length && marks[k + 2] >= 0 && marks[k + 2] < longUs)
+        (text: text.substring(marks[k], marks[k + 1]), startUs: marks[k + 2])
+  ];
+  if (good.length * 3 == marks.length && good.isNotEmpty) {
+    return [
+      for (final (i, w) in good.indexed) (text: w.text, startUs: w.startUs, endUs: i + 1 < good.length ? good[i + 1].startUs : (w.startUs + 450000).clamp(w.startUs, longUs))
+    ];
+  }
+  final parts = text.trim().split(RegExp(r'\s+')).where((w) => w.isNotEmpty).toList();
+  if (parts.isEmpty || longUs <= 0) return const [];
+  final each = (longUs ~/ parts.length).clamp(1, 450000);
+  return [for (final (i, w) in parts.indexed) (text: w, startUs: i * each, endUs: (i + 1) * each)];
+}
+
 class Media {
   static const _channel = MethodChannel('cutvex/media');
 
