@@ -6,8 +6,7 @@ sh(sys.executable, "-m", "pip", "install", "-q", "opencv-python-headless<5", "nu
 import site; sys.path.append(site.getusersitepackages())
 import cv2, numpy as np
 here = os.path.dirname(os.path.abspath(__file__)); os.makedirs("files", exist_ok=True)
-for n in ("face-demographics-walking", "head-pose-face-detection-female", "car-detection"):
-    urllib.request.urlretrieve(f"https://raw.githubusercontent.com/intel-iot-devkit/sample-videos/master/{n}.mp4", f"files/{n}.mp4")
+footage("face-demographics-walking", "head-pose-face-detection-female", "car-detection")
 R = random.Random(3)
 
 

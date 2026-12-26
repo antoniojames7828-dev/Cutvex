@@ -4,8 +4,7 @@ import base64, socket, urllib.request
 from phone import *
 here = os.path.dirname(os.path.abspath(__file__)); root = os.path.dirname(here); os.makedirs("files", exist_ok=True)
 sh(sys.executable, "-m", "pip", "install", "-q", "-r", f"{root}/backend/requirements.txt")
-FOOTAGE = "https://raw.githubusercontent.com/intel-iot-devkit/sample-videos/master/"
-for n in ("face-demographics-walking", "head-pose-face-detection-female", "car-detection"): urllib.request.urlretrieve(FOOTAGE + n + ".mp4", f"files/{n}.mp4")
+footage("face-demographics-walking", "head-pose-face-detection-female", "car-detection")
 for name, src, at in (("walk.mp4", "face-demographics-walking", 4), ("face.mp4", "head-pose-face-detection-female", 20), ("cars.mp4", "car-detection", 3)):
     ffmpeg("-ss", str(at), "-t", "6", "-i", f"files/{src}.mp4", "-f", "lavfi", "-t", "6", "-i", "sine=330", "-vf", "fps=30,scale=1280:720", "-pix_fmt", "yuv420p", "-c:v", "libx264", "-c:a", "aac", "-shortest", name)
 for i, src in enumerate(("walk.mp4", "cars.mp4", "face.mp4")): ffmpeg("-i", src, "-t", "5.2", "-vf", "crop=405:720,scale=768:1366,setsar=1", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", f"files/gen{i}.mp4")

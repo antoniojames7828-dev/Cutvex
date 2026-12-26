@@ -124,6 +124,13 @@ def press(box): adb("shell", f"input tap {(box[0]+box[2])//2} {(box[1]+box[3])//
 def tap(pattern, seconds=30): press(wait(pattern, seconds)[0][1])
 
 
+def footage(*names):
+    """Real footage for testing: github.com/intel-iot-devkit/sample-videos (CC BY 4.0)."""
+    os.makedirs("files", exist_ok=True)
+    for n in names:
+        sh("curl", "-sfL", "--retry", "8", "--retry-all-errors", "--retry-delay", "7", "-o", f"files/{n}.mp4", f"https://raw.githubusercontent.com/intel-iot-devkit/sample-videos/master/{n}.mp4")
+
+
 def ffmpeg(*a): sh("ffmpeg", "-y", "-v", "error", *a)
 
 size = [0, 0]
