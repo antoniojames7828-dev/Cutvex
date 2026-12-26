@@ -82,7 +82,7 @@ const kFeatures = [
   Feature(58, '8-channel HSL color mixer', 'GPU Color Grading, Filters & Adjustments', FeatureState.ready),
   Feature(59, 'RGB & Luma tone curves', 'GPU Color Grading, Filters & Adjustments', FeatureState.ready),
   Feature(60, '3-Way color wheels (Shadows, Midtones, Highlights)', 'GPU Color Grading, Filters & Adjustments', FeatureState.ready),
-  Feature(61, 'Custom .cube 3D LUT shader importer', 'GPU Color Grading, Filters & Adjustments', FeatureState.partly),
+  Feature(61, 'Custom .cube 3D LUT shader importer', 'GPU Color Grading, Filters & Adjustments', FeatureState.ready),
   Feature(62, 'Sharpen, clarity & texture', 'GPU Color Grading, Filters & Adjustments', FeatureState.ready),
   Feature(63, 'Vignette & organic film grain', 'GPU Color Grading, Filters & Adjustments', FeatureState.ready),
   Feature(64, 'Adjustment layers', 'GPU Color Grading, Filters & Adjustments', FeatureState.ready),
