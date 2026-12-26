@@ -22,7 +22,7 @@ final kTemplates = <VideoTemplate>[
   VideoTemplate('slideshow', 'Photo Slideshow', 'photos pinned on paper', 8, ['Our album', 'Thank you for watching'], 'soft_morning', _slideshow),
   VideoTemplate('gaming', 'Gaming', 'arcade letters, glitch and score', 5, ['PLAYER ONE', 'READY?', '+100', 'COMBO x3', 'GAME OVER', 'Subscribe'], 'big_energy', _gaming, ratio: '16:9', premium: true),
   VideoTemplate('realestate', 'Real Estate', 'rooms with details and a price', 5, ['For sale', 'Sunny flat by the park', '3 rooms', '92 m2', 'Balcony', '320 000', 'Call to visit'], 'lofi_desk', _realEstate, premium: true),
-  VideoTemplate('holiday', 'Holiday', 'snow, lights and a red ribbon', 5, ['Season\'s Greetings', 'from our family', 'Warm wishes', 'See you next year'], 'soft_morning', _holiday),
+  VideoTemplate('holiday', 'Holiday', 'snow, lights and a red ribbon', 5, ['Season\'s\nGreetings', 'from our family', 'Warm wishes', 'See you next year'], 'soft_morning', _holiday),
 ];
 
 const _soft = {'in': 'fade', 'out': 'fade'};
@@ -171,13 +171,13 @@ void _fashion(TemplateKit k) {
             : k.scene(i, 2.4, w: .66, h: .74, x: -.13, y: .05, filter: i % 4 == 2 ? 'mono' : 'fade', much: .8);
     k.cut(i == 0 ? 'doors' : 'wipeUp', .7);
   }
-  k.text(0, k.word(0), _t('AbrilFatface', .3, '#F2F0EC', {'in': 'slideDown', 'animSec': .9, 'spacing': .04}), y: -.37);
+  k.text(0, k.word(0), _t('AbrilFatface', .23, '#F2F0EC', {'in': 'slideDown', 'animSec': .9, 'spacing': .02}), y: -.36);
   k.shape(0, 'rect', {'color': '#F2F0EC', ..._soft}, w: .84, h: .0015, y: .36, at: .5);
   k.text(0, k.word(1), _t('', .035, '#F2F0EC', {'spacing': .35, 'bold': false, 'caps': true}), at: .5, y: .39, x: -.25);
   for (var i = 1; i <= k.last; i++) {
     final odd = i.isOdd;
-    k.text(i, i == k.last ? k.word(4) : k.word(2 + (i - 1) % 2), _t('AbrilFatface', .1, '#161616', {'in': odd ? 'slideRight' : 'slideLeft', 'animSec': .8}),
-        at: .3, x: odd ? -.12 : .12, y: odd ? .4 : -.4);
+    k.text(i, i == k.last ? k.word(4) : k.word(2 + (i - 1) % 2), _t('AbrilFatface', .08, '#161616', {'in': odd ? 'slideRight' : 'slideLeft', 'animSec': .8}),
+        at: .3, x: odd ? -.08 : .08, y: odd ? .4 : -.4);
     k.shape(i, 'outline', {'color': '#161616', 'stroke': .004, 'in': 'fade', 'animSec': .8}, w: .66, h: .74, x: odd ? .09 : -.09, y: odd ? -.03 : .03, z: 3, at: .2);
     k.text(i, i.toString().padLeft(2, '0'), _t('AbrilFatface', .2, '#1F161616', {'animSec': .8}), x: odd ? -.36 : .36, y: odd ? -.38 : .38, z: 1);
   }
@@ -422,13 +422,13 @@ void _holiday(TemplateKit k) {
   final n = k.count(5);
   for (var i = 0; i < n; i++) {
     i == 0
-        ? k.scene(i, 3.6, w: .8, h: .5, y: .1, frame: {'radius': .05, 'border': .025, 'color': gold, 'shadow': .5}, filter: 'warm', much: .5)
+        ? k.scene(i, 3.6, w: .8, h: .48, y: .13, frame: {'radius': .05, 'border': .025, 'color': gold, 'shadow': .5}, filter: 'warm', much: .5)
         : k.scene(i, 2.7, w: .9, h: .78, y: .02, frame: {'radius': .04, 'border': .015, 'color': '#FFFFFF'}, filter: 'warm', much: .4, zoom: .04);
     k.cut(i.isEven ? 'dissolve' : 'iris', .8);
   }
   k.shape(0, 'snow', {'color': '#FFFFFF', 'count': 30, 'loop': 'float'}, until: k.last, z: 6);
-  k.text(0, k.word(0), _t('Pacifico', .125, '#FFFFFF', {'shadow': .2, 'in': 'zoom', 'animSec': .9}), at: .3, y: -.32);
-  k.text(0, k.word(1), _t('CaveatBrush', .07, gold), at: .8, y: -.22);
+  k.text(0, k.word(0), _t('Pacifico', .125, '#FFFFFF', {'shadow': .2, 'in': 'zoom', 'animSec': .9}), at: .3, y: -.35);
+  k.text(0, k.word(1), _t('CaveatBrush', .07, gold), at: .8, y: -.17);
   k.emoji(0, '🎄', x: -.35, y: .37, size: .28, at: .6);
   k.emoji(0, '🎁', x: .34, y: .39, size: .2, at: .8);
   for (var i = 1; i <= k.last; i++) {
