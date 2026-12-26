@@ -39,7 +39,15 @@ open("draft.json", "w").write(json.dumps(j)); adb("push", "draft.json", f"{home}
 adb("shell", f"rm -f {home}/draft.json.bak; chown -R $(stat -c %u:%g {base}) {home}; restorecon -R {home}")
 adb("shell", f"am start -W -n {APP}/.MainActivity"); time.sleep(8)
 opened = [b for t, b in wait(r"03:0\d|3:0\d", 60)]; press(opened[0])
-clip1 = line_up("^Clip 1"); time.sleep(10); shot("long-project")
+wait("^Clip 1", 60); time.sleep(15); shot("long-project")
+import phone
+def aim():
+    """How high the main track lies on the screen now."""
+    global line_y
+    at = [b for t, b in nodes() if t.startswith("Clip ") and b[1] > size[1] * .35 and b[3] > b[1]]
+    if not at: raise SystemExit("FAILED: no clip on the timeline")
+    line_y = phone.line_y = (at[0][1] + at[0][3]) // 2; print("gap main track at", line_y, "of", size[1])
+aim()
 print("gap on the timeline:", [t[:40] for t, _ in nodes() if re.match("Clip|Layer", t)][:14], wait(r"^\d\d:\d\d / ")[0][0])
 if wait(r"^\d\d:\d\d / ")[0][0][-5:] < "02:59": failures.append("the long project did not open whole")
 
@@ -65,7 +73,7 @@ a = where(); swipe(.8, .45, 500, dy=int(size[0] * .40)); time.sleep(3); b = wher
 if a == b: failures.append("a slanted swipe does nothing")
 for d in ((60, 330), (330, 60), (330, 40), (60, 330)): pinch(*d)
 time.sleep(5); shot("zoomed")
-none(); box = wait("^Clip \\d")[0][1]; adb("shell", f"input tap {size[0]//2+60} {line_y}"); time.sleep(3)
+none(); aim(); adb("shell", f"input tap {size[0]//2+60} {line_y}"); time.sleep(3)
 for name, d in (("Trim end", -.3), ("Trim start", .25)):
     for _ in range(9):
         h = [q for t, q in nodes() if t == name and 0 < q[0] < size[0] - 60]
