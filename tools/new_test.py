@@ -105,7 +105,7 @@ if PART == "agent":
     press(reach("^15 s$")); time.sleep(1); press(reach("^Write the scene list$")); wait("Leo dances", 60); time.sleep(1); shot("scenes")
     press(reach("^Paid$", 14)); time.sleep(1.5); press(reach("same character")); time.sleep(1); b = reach("^Yes, make it for"); shot("cost")
     print("gap cost shown:", [t for t, _ in nodes() if "Estimated" in t or t.startswith("Yes")]); press(b); time.sleep(6); shot("making")
-    press(reach("^Try again$", 14)); time.sleep(3); shot("retrying"); wait(r"3 of 3", 90); print("gap jobs:", open("ai.log").read().split("\n"))
+    press(wait("^Try again$", 40)[0][1]); time.sleep(3); shot("retrying"); wait(r"2 of 2", 90); print("gap jobs:", open("ai.log").read().split("\n"))
     press(reach("^Put it on the timeline$", 14)); time.sleep(4); done = wait("It is on your timeline|voice|speech|did not", 180); shot("placed"); print("gap placed:", done[0][0])
     if "It is on" not in done[0][0]:
         press(reach("^Voice over", 8, down=False)); time.sleep(1); press(reach("^Put it on the timeline")); wait("It is on your timeline", 120); print("gap this emulator has no voice; tried without")

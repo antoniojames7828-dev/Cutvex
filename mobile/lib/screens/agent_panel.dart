@@ -329,6 +329,7 @@ class _Create extends StatefulWidget {
 class _CreateState extends State<_Create> {
   late final _idea = TextEditingController(text: widget.creation.idea);
   final _prompt = TextEditingController();
+  final _page = ScrollController();
   int _seconds = 30;
   late String _ratio = c.project.clips.isEmpty ? '9:16' : c.project.ratio;
   bool _voice = true, _captions = true, _song = true;
@@ -341,6 +342,7 @@ class _CreateState extends State<_Create> {
   void dispose() {
     _idea.dispose();
     _prompt.dispose();
+    _page.dispose();
     super.dispose();
   }
 
@@ -502,7 +504,10 @@ class _CreateState extends State<_Create> {
             Text('Model: ${m.name} (${m.free ? 'Free' : 'Paid'})\nClips: ${k.shots.length}, together ${clock(k.seconds * 1000000)}\nEstimated cost: ${m.free ? r'$0, it uses your free daily pictures' : dollars(cost)}'),
             if (!m.free) Text('Paid from your credit at ${m.company}. Taxes can be added.', style: TextStyle(fontSize: 12, color: Look.black.dim)),
             const SizedBox(height: 10),
-            FilledButton(onPressed: m.ready && k.busy == null ? () => k.approve(m) : null, child: Text(m.free ? 'Yes, make ${k.shots.length} pictures' : 'Yes, make it for ${dollars(cost)}')),
+            FilledButton(onPressed: m.ready && k.busy == null ? () {
+              k.approve(m);
+              _page.jumpTo(0); // to the progress of each clip
+            } : null, child: Text(m.free ? 'Yes, make ${k.shots.length} pictures' : 'Yes, make it for ${dollars(cost)}')),
             if (!m.ready) Text('Your server still needs ${m.missing.join(' and ')}', style: const TextStyle(fontSize: 12.5, color: Color(0xFFFFB86B))),
           ]),
         ),
@@ -531,7 +536,7 @@ class _CreateState extends State<_Create> {
   @override
   Widget build(BuildContext context) {
     final set = c.app.studio.isSet && c.app.models != null, text = c.app.model('text');
-    return ListView(key: const ValueKey('create'), padding: const EdgeInsets.fromLTRB(16, 10, 16, 18), children: [
+    return ListView(key: const ValueKey('create'), controller: _page, padding: const EdgeInsets.fromLTRB(16, 10, 16, 18), children: [
       if (!set) ConnectFirst(c.app.modelsError ?? 'It makes the videos, pictures and texts below. The keys of the AI companies stay there, never in this app.', widget.onServer),
       if (k.shots.isNotEmpty)
         ..._story()
