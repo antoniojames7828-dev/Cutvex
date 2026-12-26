@@ -513,7 +513,7 @@ class _CreateState extends State<_Create> {
         ),
       ] else ...[
         const SizedBox(height: 6),
-        LinearProgressIndicator(value: k.shots.isEmpty ? 0 : k.done / k.shots.length, minHeight: 6, borderRadius: BorderRadius.circular(3)),
+        LinearProgressIndicator(value: k.shots.isEmpty ? 0 : k.done / k.shots.length, minHeight: 6, backgroundColor: Look.black.line, borderRadius: BorderRadius.circular(3)),
         const SizedBox(height: 6),
         Text(k.busy ?? '${k.done} of ${k.shots.length} clips are ready${k.running ? '. You can edit meanwhile, but keep this project open.' : ''}', style: TextStyle(color: Look.black.dim)),
         if (!k.running && k.done < k.shots.length && !k.failed) OutlinedButton(onPressed: k.run, child: const Text('Go on')),
@@ -527,6 +527,7 @@ class _CreateState extends State<_Create> {
             child: Text(k.placed ? 'Put it on the timeline again' : k.done < k.shots.length ? 'Use the ${k.done} finished clips' : 'Put it on the timeline'),
           ),
           if (k.placed && k.error == null) const Text('It is on your timeline. Every part can be edited, and Undo takes it all back.', textAlign: TextAlign.center),
+          if (k.placed && k.note != null) Padding(padding: const EdgeInsets.only(top: 6), child: Text(k.note!, style: const TextStyle(color: Color(0xFFFFB86B)))),
         ],
       ],
       if (k.error != null) Padding(padding: const EdgeInsets.only(top: 6), child: Text(k.error!, style: const TextStyle(color: Color(0xFFFF6B7D)))),

@@ -18,6 +18,7 @@ import 'package:kineo_studio/screens/text_sheet.dart';
 void main() {
   late Directory dir;
   late List<String> gallery;
+  var noVoice = false;
   var access = 'full';
   final exports = <Map<dynamic, dynamic>>[];
   Map<String, dynamic>? heard; // what the speech recognition was given
@@ -68,6 +69,7 @@ void main() {
       if (c.method == 'colors') return <double>[.4, .4, .4, .2, .2];
       if (c.method == 'faces') return '[{"t":0,"b":[[0.5,0.4,0.1,0.1]]}]';
       if (c.method == 'peaks') return Uint8List(200);
+      if (c.method == 'speak' && noVoice) throw PlatformException(code: 'VOICE', message: 'the voice of this phone does not answer');
       if (c.method == 'speak') return <int>[0, 3, 100000, 4, 8, 500000];
       if (c.method == 'beats') return <double>[1, 1.5, 2, 2.5, 3];
       return true;
@@ -1132,6 +1134,20 @@ void main() {
     expect(p.all.where((c) => c.isText && c.style['caption'] == true).map((c) => c.text), ['Leo wake', 'Big nigh']);
     expect(p.all.where((c) => c.isAudio && c.source.contains('voice_')), hasLength(2));
     expect(p.all.where((c) => c.isAudio && c.source.contains('music_big_energy')), hasLength(1));
+    // A phone without a voice: everything else is still placed, and the app says what is missing.
+    noVoice = true;
+    addTearDown(() => noVoice = false);
+    await t.scrollUntilVisible(find.text('Put it on the timeline again'), 80, scrollable: list);
+    await settle(t);
+    await t.tap(find.text('Put it on the timeline again'));
+    await settle(t);
+    await settle(t);
+    final q = saved();
+    expect(q.clips, hasLength(4));
+    expect(q.clips.last.prop('volume'), 1);
+    expect(q.all.where((c) => c.isAudio && c.source.contains('voice_')), hasLength(2));
+    expect(q.all.where((c) => c.isText && c.style['caption'] == true).length, greaterThan(2));
+    await t.scrollUntilVisible(find.textContaining('There is no voice over'), 80, scrollable: list);
     await close(t);
   });
 

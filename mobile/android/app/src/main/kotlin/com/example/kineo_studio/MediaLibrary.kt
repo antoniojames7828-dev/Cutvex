@@ -307,8 +307,11 @@ class MediaLibrary(var activity: Activity, messenger: BinaryMessenger) {
     private fun speak(call: MethodCall, result: MethodChannel.Result) {
         val text = call.argument<String>("text")!!; val file = File(call.argument<String>("path")!!)
         val words = ArrayList<Long>()
-        fun fail(m: String) = main.post { result.error("VOICE", m, null) }
         lateinit var tts: android.speech.tts.TextToSpeech
+        var answered = false                    // on the main thread only; some voices report twice, or never
+        fun answer(give: () -> Unit) = main.post { if (!answered) { answered = true; give(); tts.shutdown() } }
+        fun fail(m: String) { answer { result.error("VOICE", m, null) } }
+        main.postDelayed({ fail("the voice of this phone does not answer") }, 30000L + text.length * 60L)
         tts = android.speech.tts.TextToSpeech(activity) { status ->
             if (status != android.speech.tts.TextToSpeech.SUCCESS) { fail("this phone has no voice installed"); return@TextToSpeech }
             val locale = java.util.Locale.forLanguageTag(call.argument<String>("language")!!)
@@ -319,9 +322,9 @@ class MediaLibrary(var activity: Activity, messenger: BinaryMessenger) {
                 override fun onStart(id: String?) {}
                 override fun onBeginSynthesis(id: String?, r: Int, format: Int, channels: Int) { rate = r }
                 override fun onRangeStart(id: String?, start: Int, end: Int, frame: Int) { words.add(start.toLong()); words.add(end.toLong()); words.add(frame * 1000000L / rate) }
-                override fun onDone(id: String?) { main.post { result.success(words.toLongArray()); tts.shutdown() } }
-                @Deprecated("Deprecated in Java") override fun onError(id: String?) { fail("the voice could not be created"); tts.shutdown() }
-                override fun onError(id: String?, code: Int) { fail("the voice could not be created"); tts.shutdown() }
+                override fun onDone(id: String?) { answer { result.success(words.toLongArray()) } }
+                @Deprecated("Deprecated in Java") override fun onError(id: String?) { fail("the voice could not be created") }
+                override fun onError(id: String?, code: Int) { fail("the voice could not be created") }
             })
             file.parentFile?.mkdirs()
             if (tts.synthesizeToFile(text, android.os.Bundle(), file, "cutvex") != android.speech.tts.TextToSpeech.SUCCESS) fail("the voice could not be created")

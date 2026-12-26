@@ -4,6 +4,7 @@ import 'dart:io';
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart' show PlatformException;
 
 import 'editor_controller.dart';
 import 'media.dart';
@@ -66,6 +67,9 @@ class Creation extends ChangeNotifier {
   /// The model that was agreed to, and the picture of the main character.
   String? modelId, face;
   bool approved = false, placed = false;
+
+  /// What is missing from the result, in plain words.
+  String? note;
   String? busy, error;
   bool _closed = false, _running = false;
 
@@ -253,6 +257,7 @@ class Creation extends ChangeNotifier {
     final ready = [for (final s in shots) if (s.state == ShotState.done) s];
     if (ready.isEmpty) return 'No clip is ready yet';
     busy = 'Putting it on the timeline...';
+    note = null;
     notifyListeners();
     final result = await c.asOne(() async {
       final infos = <MediaInfo>[for (final s in ready) await Media.probe(Uri.file(s.file!).toString())];
@@ -293,8 +298,24 @@ class Creation extends ChangeNotifier {
           final clip = c.project.clips[first + i], from = clip.startUs + (i == 0 ? 300000 : 550000);
           final room = clip.endUs - from - 200000;
           final path = c.app.projectFile(c.draftId, 'voice_${DateTime.now().microsecondsSinceEpoch}.wav'), uri = Uri.file(path).toString();
-          var marks = await Media.speak(s.voice, path, language, 1, 1);
-          final long = (await Media.probe(uri)).durationUs;
+          var marks = const <int>[], long = 0;
+          if (note == null) {
+            try {
+              marks = await Media.speak(s.voice, path, language, 1, 1);
+              long = (await Media.probe(uri)).durationUs;
+            } on PlatformException catch (e) {
+              note = 'There is no voice over: ${e.message ?? 'it could not be made'}. The clips${captions ? ', captions' : ''} and the rest are on the timeline. '
+                  'Check the voice under Text-to-speech in the settings of your phone, or record your own voice.';
+            }
+          }
+          if (note != null) {
+            // Without a voice the words are spread over the scene.
+            final parts = s.voice.trim().split(RegExp(r'\s+')), each = math.min(450000, room ~/ parts.length);
+            for (final (k, w) in parts.indexed) {
+              words.add((text: w, start: (from + k * each) / 1e6, end: (from + (k + 1) * each) / 1e6));
+            }
+            continue;
+          }
           // A little faster when the sentence is longer than its scene.
           if (long > room) marks = await Media.speak(s.voice, path, language, math.min(1.6, long / room + .05), 1);
           error = await c.addSound(uri, atUs: from);
@@ -307,6 +328,14 @@ class Creation extends ChangeNotifier {
               end: math.min((from + (k + 5 < marks.length ? marks[k + 5] : marks[k + 2] + 450000)) / 1e6, end / 1e6),
             ));
           }
+        }
+        if (note != null) {
+          final louder = [
+            for (final (i, s) in ready.indexed)
+              if (infos[i].type == 'video' && s.voice.isNotEmpty) {'command': 'setClipProperties', 'params': {'clipId': c.project.clips[first + i].id, 'volume': 1.0}}
+          ];
+          if (louder.isNotEmpty) error = c.edit('batch', {'commands': louder});
+          if (error != null) return error;
         }
         if (captions && words.isNotEmpty) {
           error = c.addCaptions(words);
