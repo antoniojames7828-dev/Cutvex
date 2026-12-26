@@ -7,7 +7,8 @@ os.makedirs(OUT, exist_ok=True)
 
 
 def sh(*a, check=True, binary=False):
-    r = subprocess.run(a, capture_output=True)
+    try: r = subprocess.run(a, capture_output=True, timeout=300 if a[0] == "adb" else 1500)
+    except subprocess.TimeoutExpired: raise SystemExit(f"FAILED: the emulator hangs ({' '.join(map(str, a))[:90]})")
     if check and r.returncode:
         raise SystemExit(f"FAILED {' '.join(a)}\n{r.stdout.decode(errors='replace')}{r.stderr.decode(errors='replace')}")
     return r.stdout if binary else r.stdout.decode(errors="replace")
