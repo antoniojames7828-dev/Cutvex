@@ -40,7 +40,7 @@ class Handler(BaseHTTPRequestHandler):
                                           "language": "en", "scenes": [{"seconds": 5, "title": t, "picture": q, "voice": v} for t, q, v in SCENES[:int(re.search(r"Exactly (\d+)", body["messages"][0]["content"])[1])]]}), []
             return self.answer({"choices": [{"message": {"content": said, "tool_calls": [{"function": {"name": n, "arguments": json.dumps(a)}} for n, a in calls]}}]})
         if "/ai/run/" in p: return self.answer({"result": {"image": base64.b64encode(open(os.path.join(FILES, "boy.jpg"), "rb").read()).decode()}})
-        if p.startswith("/fal/"): return self.answer({"images": [{"url": "http://10.0.2.2:9001/files/boy.jpg"}]})
+        if p.startswith("/fal/"): return self.answer({"images": [{"url": "data:image/jpeg;base64," + base64.b64encode(open(os.path.join(FILES, "boy.jpg"), "rb").read()).decode()}]})
         n = next((i for i, (_, q, _) in enumerate(SCENES) if q[:40] in body["prompt"]), 0)
         print("job", p, "scene", n, "character", bool(body.get("reference_image_urls")), body["duration"], flush=True)
         if n == 1 and n not in failed: failed.add(n); return self.answer({"detail": "busy"}, 500)   # one clip fails the first time
