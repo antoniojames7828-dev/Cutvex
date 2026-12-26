@@ -84,7 +84,13 @@ if PART != "templates":
     fill(0, "http://10.0.2.2:8000"); fill(1, "testpassword1"); press(reach("^Connect$")); time.sleep(4); shot("models")
     wait("^Free$", 30); tap("^Agent\\n"); time.sleep(1.5); shot("agent-ready")
     def ask(text):
-        b = max((q for t, q in nodes() if t.startswith("FIELD")), key=lambda q: q[3]); press(b); time.sleep(2); adb("shell", f"input text '{text.replace(' ', '%s')}'"); time.sleep(1.5); shot("agent-typing"); tap("^Send$")
+for _ in range(4):
+            press(max((q for t, q in nodes() if t.startswith("FIELD")), key=lambda q: q[3])); time.sleep(4)      # the panel moves up with the keyboard
+            press(max((q for t, q in nodes() if t.startswith("FIELD")), key=lambda q: q[3])); time.sleep(2)
+            adb("shell", f"input text '{text.replace(' ', '%s')}'"); time.sleep(3)
+            if any(t.startswith("FIELD") and text in t for t, _ in nodes()): break
+            print("typing went wrong:", [t for t, _ in nodes()][:12])
+        shot("agent-typing"); tap("^Send$")
     before = clips(); ask("Put the last clip first"); wait("^Apply$", 60); time.sleep(1); shot("agent-plan"); tap("^Apply$"); wait("Applied\\. Undo", 90); time.sleep(1); shot("agent-applied")
     ask("Do something impossible"); wait("nothing was changed", 60); shot("agent-honest"); tap("^Done$"); time.sleep(3); view("agent-result"); now = clips(); print("gap agent: before", before, "after", now, [t for t, _ in nodes() if t.startswith("Seam")])
     tap("^Undo$"); time.sleep(3); back = clips(); print("gap agent undone:", back)

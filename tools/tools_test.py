@@ -117,8 +117,8 @@ if not hit:
     for t in [t for t, _ in nodes() if "\n" in t]: print("tab", repr(t))
 else:
     press(hit[0]); time.sleep(6); shot("file-chooser"); found = [b for t, b in nodes() if "swap" in t]
-    if found: press(found[0]); time.sleep(6); press(wait("^Done$")[0][1]); time.sleep(1); before_, after_ = None, None
-    print("gap cube file:", [t for t, _ in found], [t for t, _ in nodes() if "swap" in t][:2])
+    if found: press(found[0]); time.sleep(8)
+    print("gap cube file found:", len(found), [t for t, _ in nodes() if "swap" in t][:2])
     shot("cube-chosen")
 if [1 for t, _ in nodes() if t == "Done"]: tap("^Done$")
 time.sleep(1); view("cube"); f = f"{OUT}/{shots_now():02d}-cube.png"; b_ = region()

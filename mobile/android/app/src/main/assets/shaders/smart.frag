@@ -29,14 +29,13 @@ vec4 even(float radius, float range) {   // smooths flat areas and keeps edges
   return sum / total;
 }
 vec4 calm(float amount) {      // takes noise away: compares small patches instead of single points, so noise does not pass for detail
-  vec4 around = vec4(0.0);
-  for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) around += texture(image, uv + texel * vec2(x, y));
-  around /= 9.0;
+  vec2 h = texel * 0.5;         // a look between four points gives their average for the price of one
+  vec4 around = (texture(image, uv + h) + texture(image, uv - h) + texture(image, uv + vec2(h.x, -h.y)) + texture(image, uv + vec2(-h.x, h.y))) * 0.25;
   vec4 sum = vec4(0.0); float total = 0.0, range = 0.0015 + 0.010 * amount * amount, reach = 3.0 + 4.0 * amount;
   for (int i = 0; i < 28; i++) {
     float r = reach * sqrt((float(i) + 0.5) / 28.0), a = float(i) * 2.39996;
-    vec2 at = uv + texel * r * vec2(cos(a), sin(a));
-    vec4 near = (texture(image, at + texel * vec2(0.5, 0.5)) + texture(image, at - texel * vec2(0.5, 0.5))) * 0.5;   // four points at once
+    vec2 at = uv - h + texel * r * vec2(cos(a), sin(a));
+    vec4 near = texture(image, (floor(at / texel + 0.5)) * texel);
     vec3 d = near.rgb - around.rgb;
     float w = exp(-dot(d, d) / range);
     sum += near * w; total += w;
