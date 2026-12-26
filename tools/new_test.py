@@ -82,7 +82,12 @@ if PART == "agent":
     for _ in range(5): tap("^Next"); time.sleep(1)
     shot("guide-connect")
     def fill(k, text):
-        b = [q for t, q in nodes() if t.startswith("FIELD")][k]; press(b); time.sleep(1.5); adb("shell", f"input text '{text}'"); time.sleep(1.5); adb("shell", "input keyevent 111", check=False); time.sleep(1.5)
+        for _ in range(4):   # a slow emulator can swallow letters
+            press([q for t, q in nodes() if t.startswith("FIELD")][k]); time.sleep(2)
+            adb("shell", "input keyevent KEYCODE_MOVE_END " + " ".join(["67"] * 40)); time.sleep(1); adb("shell", f"input text '{text}'"); time.sleep(2)
+            now = [t for t, _ in nodes() if t.startswith("FIELD")][k][6:].strip(); adb("shell", "input keyevent 111", check=False); time.sleep(1.5)
+            if now == text or now == "\u2022" * len(text): return
+            print("typed wrong:", repr(now))
     fill(0, "http://10.0.2.2:8000"); fill(1, "testpassword1"); press(reach("^Connect$")); time.sleep(4); shot("models")
     wait("^Free$", 30); tap("^Agent\\n"); time.sleep(1.5); shot("agent-ready")
     def ask(text):
