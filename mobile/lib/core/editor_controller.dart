@@ -944,6 +944,32 @@ class EditorController extends ChangeNotifier {
     }
   }
 
+  /// Repeats one clip, so that what is changed on it can be watched.
+  void loopClip(Clip c) {
+    _loop = (start: c.startUs, end: math.max(c.startUs + 400000, math.min(c.endUs, project.durationUs)));
+    playhead.value = _loop!.start;
+    if (!_showing) unawaited(_player.invokeMethod('loop', {'startUs': _loop!.start, 'endUs': _loop!.end}));
+  }
+
+  /// While held, the video is shown without its filters and colours.
+  void compare(bool on) {
+    if (playing) pause();
+    if (_showing) return;
+    var text = _text;
+    if (on) {
+      final j = jsonDecode(_text) as Map<String, dynamic>;
+      for (final t in j['tracks'] as List) {
+        for (final c in ((t as Map)['clips'] as List).cast<Map<dynamic, dynamic>>()) {
+          c['filter'] = '';
+          c['adjustments'] = <String, dynamic>{};
+          (c['look'] as Map?)?.removeWhere((k, _) => const {'hsl', 'curves', 'wheels', 'lut'}.contains(k));
+        }
+      }
+      text = jsonEncode(j);
+    }
+    unawaited(_player.invokeMethod('setProject', {'json': text, 'posUs': playhead.value}));
+  }
+
   void _onPlayer(dynamic raw) {
     if (_closed) return;
     final e = raw as Map<dynamic, dynamic>;

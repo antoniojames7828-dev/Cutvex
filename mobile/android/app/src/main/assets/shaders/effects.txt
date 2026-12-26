@@ -1,0 +1,682 @@
+# Every effect as data: name for the app | name for people | category | options, then its drawing in the words of effect.glsl.
+# options: own = it uses the strength itself; tint = its colour; words = text it draws (rows with ;), cell = shape of one row; len = seconds of its preview; body = needs a person; still = nothing moves by itself, so its preview drifts; bg = picture of its preview.
+@ vhs | Tape | Retro | own bg=beach
+  float beat = floor(secs * 12.0), tick = floor(secs * 24.0);
+  float wob = (noise(vec2(uv.y * 40.0, secs * 7.0)) - 0.5) * 0.012 + (step(0.985, noise(vec2(uv.y * 6.0 - secs * 1.4, 2.0)))) * 0.04;
+  vec2 u = uv + vec2(wob * power, 0.0);
+  o = split(u, vec2(0.006, 0.0) * power);
+  o.rgb = mix(o.rgb, mix(vec3(lum(o.rgb)), o.rgb, 0.8) * vec3(1.05, 1.0, 0.95) + (hash(uv * 900.0 + tick) - 0.5) * 0.12, power);
+  o.rgb *= 1.0 - 0.18 * power * step(0.5, fract(uv.y * 240.0));
+
+@ oldFilm | Old film | Retro | own bg=couple
+  float beat = floor(secs * 12.0), tick = floor(secs * 24.0);
+  float l = lum(c.rgb), jump = (hash(vec2(beat, 1.0)) - 0.5) * 0.008;
+  l = lum(at(uv + vec2(0.0, jump * power)).rgb) * (0.92 + 0.12 * hash(vec2(beat, 5.0)));
+  float line = smoothstep(0.0012, 0.0, abs(uv.x - hash(vec2(floor(secs * 6.0), 3.0)))) * step(0.5, hash(vec2(floor(secs * 6.0), 9.0)));
+  float dust = smoothstep(0.012, 0.004, length(square(uv) - (vec2(hash(vec2(beat, 11.0)), hash(vec2(beat, 13.0))) - 0.5)));
+  vec3 f = l * vec3(1.05, 0.9, 0.68) + (hash(uv * 700.0 + beat) - 0.5) * 0.14 + line * 0.35 - dust * 0.6;
+  f *= smoothstep(1.05, 0.35, length(uv - 0.5) * 1.25);
+  o.rgb = mix(c.rgb, f * c.a, power);
+
+@ oldTv | Old TV | Retro | still own bg=city
+  vec2 v = uv - 0.5; vec2 u = v * (1.0 + dot(v, v) * 0.28 * power) + 0.5;
+  o = split(u, vec2(0.0025 * power, 0.0));
+  float row = 0.5 + 0.5 * sin(u.y * 900.0), roll = smoothstep(0.0, 0.25, fract(u.y + secs * 0.12)) * 0.12;
+  o.rgb *= mix(1.0, 0.72 + 0.4 * row, power * 0.8) * (1.0 + roll * power);
+  o *= mix(1.0, smoothstep(0.0, 0.012, min(min(u.x, 1.0 - u.x), min(u.y, 1.0 - u.y))), step(0.05, power));
+
+@ newsprint | Newsprint | Retro | still own bg=portrait
+  float n = mix(150.0, 60.0, power); vec2 g = square(uv) * n, r = mat2(0.7071, 0.7071, -0.7071, 0.7071) * g;
+  float d = length(fract(r) - 0.5), l = lum(at(back(g / n)).rgb), dot1 = smoothstep(0.08, -0.08, d - sqrt(1.0 - clamp(l, 0.0, 1.0)) * 0.68);
+  o.rgb = mix(c.rgb, mix(vec3(0.96, 0.94, 0.88), vec3(0.09, 0.09, 0.12), dot1) * c.a, clamp(power * 1.6, 0.0, 1.0));
+
+@ pixels | Pixels | Glitch | still own bg=flowers
+  float n = mix(110.0, 20.0, power); o = at(back((floor(square(uv) * n) + 0.5) / n));
+
+@ glitch | Glitch | Glitch | own bg=night_portrait
+  float beat = floor(secs * 12.0), tick = floor(secs * 24.0);
+  float burst = step(0.45, noise(vec2(secs * 3.0, 4.0))), row = floor(uv.y * 14.0 + hash(vec2(beat, 2.0)) * 5.0);
+  float push = (hash(vec2(row, beat)) - 0.5) * step(0.62, hash(vec2(row + 31.0, beat))) * 0.28 * power * burst;
+  o = split(uv + vec2(push, 0.0), vec2(0.012 * power * (0.35 + burst), 0.0));
+  o.rgb += step(0.985, hash(vec2(floor(uv.y * 60.0), beat))) * 0.25 * power * burst * o.a;
+
+@ colourSplit | Colour split | Glitch | own bg=boxer
+  float a = secs * 1.7; o = split(uv, vec2(cos(a) / aspect, sin(a)) * 0.022 * power * (0.7 + 0.3 * sin(secs * 5.0)));
+
+@ slices | Slices | Glitch | own bg=dancer
+  float n = 9.0, row = floor(uv.y * n); o = at(uv + vec2(sin(secs * 2.4 + row * 1.9) * 0.13 * power, 0.0));
+
+@ badSignal | Bad signal | Glitch | own bg=mountains
+  float beat = floor(secs * 12.0), tick = floor(secs * 24.0);
+  float n = hash(floor(uv * vec2(aspect, 1.0) * 220.0) + tick), bar = smoothstep(0.35, 0.8, noise(vec2(uv.y * 5.0 - secs * 2.0, floor(secs * 5.0))));
+  o = split(uv + vec2((noise(vec2(uv.y * 90.0, secs * 20.0)) - 0.5) * 0.05 * bar * power, 0.0), vec2(0.004 * power, 0.0));
+  o.rgb = mix(o.rgb, vec3(n) * o.a, power * (0.14 + 0.62 * bar));
+
+@ glow | Dream glow | Light | still own bg=portrait
+  vec4 b = disc(uv, 0.035 + 0.02 * power); vec3 h = max(b.rgb - 0.35, 0.0) * 1.7;
+  o.rgb = mix(c.rgb, 1.0 - (1.0 - clamp(c.rgb, 0.0, 1.0)) * (1.0 - clamp(h + b.rgb * 0.25, 0.0, 1.0)), power);
+  o.rgb = min(o.rgb, vec3(1.0)) ; o.a = c.a; o.rgb = min(o.rgb, vec3(max(o.a, 0.0)));
+
+@ sunRays | Sun rays | Light | own bg=forest
+  vec2 sun = vec2(0.2 + 0.05 * sin(secs * 0.5), 0.92); vec3 s = vec3(0.0); vec2 d = (uv - sun) / 22.0, u = uv; float w = 1.0;
+  for (int i = 0; i < 22; i++) { u -= d; vec3 q = at(u).rgb; s += q * smoothstep(0.45, 0.95, lum(q)) * w; w *= 0.93; }
+  float fan = 0.6 + 0.4 * noise(vec2(atan(uv.y - sun.y, uv.x - sun.x) * 9.0, secs * 0.5));
+  o = light(c, (s / 9.0 * vec3(1.0, 0.86, 0.62) + 0.42 * fan * exp(-2.2 * length(square(uv) - square(sun))) * vec3(1.0, 0.8, 0.5)) * power);
+
+@ lightLeak | Warm leak | Light | own bg=beach
+  float n = cloud(vec2(uv.x * 1.4 - secs * 0.35, uv.y * 1.1 + secs * 0.2)), e = smoothstep(0.35, 0.95, n + 0.45 * abs(uv.x - 0.5));
+  o = light(c, mix(vec3(1.0, 0.25, 0.1), vec3(1.0, 0.75, 0.3), n) * e * 0.95 * power);
+
+@ neon | Neon lines | Light | own bg=city
+  float e = smoothstep(0.06, 0.4, edges(uv, 0.004)), g = smoothstep(0.03, 0.35, edges(uv, 0.012));
+  vec3 t = 0.5 + 0.5 * cos(TAU * (uv.x * 0.6 + uv.y * 0.4 + secs * 0.18 + vec3(0.0, 0.33, 0.67)));
+  o.rgb = mix(c.rgb, (c.rgb * 0.22 + (t * 1.25 + 0.15) * (e + g * 0.45)) * c.a, power);
+
+@ bokeh | Light dots | Light | own bg=night_portrait
+  vec3 s = vec3(0.0);
+  for (int i = 0; i < 16; i++) {
+    float k = float(i); vec2 q = vec2(hash(vec2(k, 1.0)), fract(hash(vec2(k, 2.0)) + secs * (0.02 + 0.03 * hash(vec2(k, 3.0)))));
+    float r = 0.03 + 0.06 * hash(vec2(k, 4.0)), d = length(square(uv) - square(q * vec2(1.0, 1.2) - vec2(0.0, 0.1)));
+    s += (smoothstep(r, r * 0.86, d) * 0.55 + smoothstep(r * 0.14, 0.0, abs(d - r * 0.92)) * 0.4) * (0.5 + 0.5 * sin(secs * 1.3 + k)) * (0.5 + 0.5 * cos(TAU * (hash(vec2(k, 5.0)) * 0.35 + vec3(0.0, 0.1, 0.25))));
+  }
+  o = light(c, s * 0.75 * power);
+
+@ strobe | Strobe | Light | own bg=concert
+  float f = pow(max(0.0, 1.0 - fract(secs * 2.0) * 2.4), 2.0); o.rgb = mix(c.rgb, vec3(c.a), f * power * 0.85);
+
+@ sparkle | Sparkle | Particles | own bg=dancer
+  vec3 s = vec3(0.0);
+  for (int i = 0; i < 18; i++) {
+    float k = float(i), life = fract(secs * 0.7 + hash(vec2(k, 8.0))), turn = floor(secs * 0.7 + hash(vec2(k, 8.0)));
+    vec2 d = square(uv) - square(vec2(hash(vec2(k, turn + 1.0)), hash(vec2(k + 50.0, turn + 1.0)))); float z = sin(life * 3.14159) * (0.5 + hash(vec2(k, 6.0)));
+    s += z * (0.0045 / (abs(d.x) + 0.0025) * exp(-abs(d.y) * 60.0 - abs(d.x) * 16.0) + 0.0045 / (abs(d.y) + 0.0025) * exp(-abs(d.x) * 60.0 - abs(d.y) * 16.0));
+  }
+  o = light(c, min(s, 1.6) * vec3(1.0, 0.95, 0.8) * power);
+
+@ softBlur | Soft blur | Blur | still own bg=sea
+  o = disc(uv, 0.05 * power);
+
+@ speedBlur | Speed blur | Blur | still own bg=road
+  vec4 s = vec4(0.0); vec2 v = uv - 0.5;
+  for (int i = 0; i < 18; i++) s += at(0.5 + v * (1.0 - 0.32 * power * smoothstep(0.05, 0.7, length(v)) * (float(i) + hash(uv * 500.0)) / 18.0));
+  o = s / 18.0;
+
+@ miniature | Miniature | Blur | still own bg=beach
+  float d = smoothstep(0.1, 0.42, abs(uv.y - 0.45)); o = disc(uv, 0.035 * d * power);
+  o.rgb = mix(o.rgb, clamp((mix(vec3(lum(o.rgb)), o.rgb, 1.35) - 0.5) * 1.08 + 0.52, 0.0, 1.0) * o.a, power);
+
+@ focus | Focus | Blur | still own bg=cafe
+  float d = smoothstep(0.2, 0.6, length(square(uv) / vec2(min(aspect, 1.0), 1.0))); o = disc(uv, 0.05 * d * power); o.rgb *= 1.0 - 0.45 * d * power;
+
+@ shake | Shake | Camera | own bg=party
+  vec2 s = vec2(noise(vec2(secs * 11.0, 1.0)), noise(vec2(secs * 11.0, 7.0))) - 0.5; float r = (noise(vec2(secs * 9.0, 3.0)) - 0.5) * 0.09 * power;
+  o = at(back(mat2(cos(r), sin(r), -sin(r), cos(r)) * square(uv) * (1.0 - 0.1 * power)) + s * 0.09 * power);
+
+@ heartbeat | Heartbeat | Zoom | own bg=couple
+  float t = fract(secs * 1.1), z = exp(-t * 7.0) + 0.7 * exp(-fract(t - 0.22) * 9.0) * step(0.22, t);
+  vec2 u = (uv - 0.5) * (1.0 - 0.16 * z * power) + 0.5; o = split(u, (uv - 0.5) * 0.035 * z * power);
+
+@ water | Water | Distort | own bg=sea
+  o = at(uv + vec2(sin(uv.y * 24.0 + secs * 3.0) + sin(uv.y * 11.0 - secs * 2.1), cos(uv.x * 20.0 + secs * 2.6)) * 0.011 * power);
+
+@ swing | Swing | Camera | own bg=balloonsky
+  float r = sin(secs * 2.2) * 0.13 * power; o = at(back(mat2(cos(r), sin(r), -sin(r), cos(r)) * square(uv) * (1.0 - 0.2 * power)));
+
+@ mirror | Mirror | Distort | still own bg=boxer
+  float x = uv.x < 0.5 ? uv.x : 1.0 - uv.x; o = mix(c, at(vec2(x, uv.y)), smoothstep(0.0, 0.3, power));
+
+@ kaleidoscope | Kaleidoscope | Distort | own bg=flowers
+  vec2 v = square(uv); float a = atan(v.y, v.x) + secs * 0.25, n = TAU / 6.0; a = abs(mod(a, n) - n * 0.5);
+  o = mix(c, at(back(vec2(cos(a), sin(a)) * length(v) * 0.9)), smoothstep(0.0, 0.4, power));
+
+@ fourScreens | Four screens | Split screen | still own bg=boxer
+  vec2 u = fract(uv * 2.0); vec4 q = at(u); vec2 id = floor(uv * 2.0);
+  vec3 t = id.x + id.y == 1.0 ? vec3(1.0) : (id.x > 0.5 ? vec3(1.05, 0.88, 1.12) : vec3(0.88, 1.03, 1.12));
+  o = mix(c, vec4(q.rgb * t, q.a), smoothstep(0.0, 0.4, power));
+
+@ threeStrips | Three strips | Split screen | still own bg=dancer
+  float y = uv.y * 3.0, m = fract(y); vec4 q = at(vec2(uv.x, 0.333 + m * 0.334));
+  if (floor(y) != 1.0) q.rgb = vec3(lum(q.rgb));
+  o = mix(c, q * smoothstep(0.0, 0.015, min(m, 1.0 - m)), smoothstep(0.0, 0.4, power));
+
+@ fisheye | Fisheye | Distort | still own bg=road
+  vec2 v = square(uv); float r = length(v) / 0.62; o = at(back(v * mix(1.0, 0.45 + 0.55 * r * r, power * step(r, 1.0))));
+
+@ ghosts | Ghosts | Split screen | own bg=dancer
+  o = c * 0.52; for (int i = 1; i < 5; i++) { float k = float(i); o += at((uv - 0.5) * (1.0 - 0.07 * k * power * (1.0 + 0.25 * sin(secs * 2.0))) + 0.5) * (0.12); }
+
+@ snow | Snow | Weather | own bg=mountains
+  float s = 0.0;
+  for (int i = 0; i < 5; i++) {
+    float k = float(i), n = 5.0 + k * 3.5; vec2 g = square(uv) * n + vec2(sin(secs * 0.6 + k) * 0.8, secs * (2.4 + k * 0.3)), id = floor(g);
+    vec2 q = fract(g) - 0.5 - (vec2(hash(id + k * 17.0), hash(id + k * 29.0 + 5.0)) - 0.5) * 0.6;
+    s += smoothstep(0.13, 0.02, length(q)) * step(0.45, hash(id + k * 7.0 + 2.0)) * (1.0 - k * 0.12);
+  }
+  o = light(c, vec3(s * power * 1.3)); o.rgb = min(o.rgb, vec3(o.a));
+
+@ rain | Rain | Weather | own bg=city
+  float s = 0.0;
+  for (int i = 0; i < 3; i++) {
+    float k = float(i); vec2 g = vec2(square(uv).x * (26.0 + k * 16.0) + uv.y * 2.5, uv.y * (2.4 + k * 0.7) + secs * (4.2 + k)), id = floor(g); g = fract(g);
+    s += smoothstep(0.12, 0.0, abs(g.x - 0.2 - 0.6 * hash(id + k))) * smoothstep(0.0, 0.5, g.y) * smoothstep(0.75, 0.5, g.y) * step(0.55, hash(id + 9.0 + k)) * (0.5 - k * 0.1);
+  }
+  o.rgb = mix(c.rgb, c.rgb * vec3(0.75, 0.82, 0.95), power * 0.7); o = light(o, vec3(0.8, 0.9, 1.0) * s * power);
+
+@ fog | Fog | Weather | own bg=forest
+  float n = cloud(vec2(square(uv).x * 2.0 + secs * 0.22, uv.y * 2.6 - secs * 0.05)); o.rgb = mix(c.rgb, vec3(0.86, 0.89, 0.93) * c.a, clamp(n * 1.5 - 0.35 + (0.5 - uv.y) * 0.5, 0.0, 0.88) * power);
+
+@ heat | Heat camera | Color | still own bg=boxer
+  float l = lum(c.rgb); vec3 h = l < 0.25 ? mix(vec3(0.0, 0.0, 0.25), vec3(0.45, 0.0, 0.7), l * 4.0) : l < 0.5 ? mix(vec3(0.45, 0.0, 0.7), vec3(0.95, 0.15, 0.2), l * 4.0 - 1.0)
+    : l < 0.75 ? mix(vec3(0.95, 0.15, 0.2), vec3(1.0, 0.7, 0.0), l * 4.0 - 2.0) : mix(vec3(1.0, 0.7, 0.0), vec3(1.0, 1.0, 0.85), l * 4.0 - 3.0);
+  o.rgb = mix(c.rgb, h * c.a, power);
+
+@ negative | Negative | Color | still own bg=portrait
+  o.rgb = mix(c.rgb, c.a - c.rgb, step(0.01, power) * (0.72 + 0.28 * power));
+
+@ comic | Comic | Retro | still own bg=portrait
+  vec3 q = floor(clamp(c.rgb * 1.12, 0.0, 1.0) * 4.0 + 0.5) / 4.0; q = mix(vec3(lum(q)), q, 1.4);
+  o.rgb = mix(c.rgb, clamp(q * (1.0 - smoothstep(0.1, 0.28, edges(uv, 0.0028))), 0.0, 1.0) * c.a, power);
+
+@ pencil | Pencil | Retro | still own bg=mountains
+  float e = smoothstep(0.02, 0.3, edges(uv, 0.0024)), l = lum(c.rgb), hatch = smoothstep(0.2, 0.7, sin((uv.x + uv.y) * 420.0 + noise(uv * 60.0) * 2.0)) * smoothstep(0.55, 0.15, l) * 0.35;
+  o.rgb = mix(c.rgb, vec3(clamp(0.97 - e * 1.1 - hatch - (hash(uv * 800.0 + floor(secs * 8.0)) - 0.5) * 0.05, 0.0, 1.0)) * c.a, power);
+
+@ twoColours | Two colours | Color | own bg=sea
+  float l = smoothstep(0.05, 0.95, lum(c.rgb)); float w = 0.5 + 0.5 * sin(secs * 0.9); vec3 a = mix(vec3(0.42, 0.1, 0.85), vec3(0.05, 0.25, 0.8), w);
+  o.rgb = mix(c.rgb, mix(a * 0.45, mix(vec3(1.0, 0.72, 0.62), vec3(1.0, 0.88, 0.6), w), l) * c.a, power);
+
+# ---------------------------------------------------------------- Zoom
+@ slowCinema | Slow cinema | Zoom | own bg=mountains len=5
+  o = cam(vec2(0.02 * secs, 0.0) * power, 1.0 + 0.36 * power * ease(secs / 5.0), 0.0); o.rgb = mix(o.rgb, o.rgb * vec3(1.06, 0.98, 0.90) * smoothstep(1.0, 0.30, length(v)), power);
+@ zoomPulse | Pulse zoom | Zoom | own bg=party
+  o = cam(vec2(0.0), 1.0 + 0.16 * power * (0.5 - 0.5 * cos(secs * TAU)), 0.0);
+@ zoomPunch | Punch | Zoom | own bg=boxer
+  float k = hit(secs * 1.25); vec2 d = (uv - 0.5) * 0.22 * k * power;
+  o = vec4(0.0); for (int i = 0; i < 10; i++) o += at(0.5 + (uv - 0.5) / (1.0 + 0.45 * k * power) - d * float(i) / 10.0); o /= 10.0;
+@ zoomBounce | Bounce zoom | Zoom | own bg=dancer
+  float f = fract(secs * 0.8); o = cam(vec2(0.0), 1.0 + 0.42 * power * abs(cos(f * 11.0)) * exp(-3.5 * f), 0.0);
+@ pushIn | Push in | Zoom | own bg=road
+  float f = fract(secs * 0.55); o = cam(vec2(0.0, 0.05 * f * power), 1.0 + 0.95 * power * f * f * f, 0.0); o.rgb *= 1.0 - 0.8 * smoothstep(0.93, 1.0, f);
+@ pullOut | Pull out | Zoom | own bg=city
+  float f = fract(secs * 0.55); o = cam(vec2(0.0), 1.0 + 1.3 * power * pow(1.0 - f, 4.0), 0.0); o = mix(o, blurred(to(v / (1.0 + 1.3 * pow(1.0 - f, 4.0)))), power * pow(1.0 - f, 3.0));
+@ snapZoom | Snap zoom | Zoom | own bg=portrait
+  float n = mod(floor(secs * 2.0), 4.0); o = cam(vec2(0.0, -0.06 * n) * power, 1.0 + 0.38 * n * power, 0.0); o.rgb *= 1.0 + 0.5 * power * hit(secs * 2.0) * step(0.5, n);
+@ doubleZoom | Double zoom | Zoom | own bg=dancer
+  float a = cos(secs * 2.6) * 0.5 + 0.5, r = length(v); vec4 near2 = cam(vec2(0.0), 1.55, 0.0), far = cam(vec2(0.0), 1.0, 0.0);
+  o = mix(far, mix(near2, far, smoothstep(0.30, 0.31, r + a * 0.06)), power); o.rgb += power * 0.8 * smoothstep(0.012, 0.0, abs(r + a * 0.06 - 0.305));
+@ spiralZoom | Spiral | Zoom | own bg=flowers
+  float f = fract(secs * 0.45), z = exp(f * 1.6 * power); o = mix(cam(vec2(0.0), z, f * 3.14159 * power), cam(vec2(0.0), z / exp(1.6 * power), (f - 1.0) * 3.14159 * power), smoothstep(0.75, 1.0, f) * power);
+@ dollyZoom | Dolly zoom | Zoom | own bg=road
+  float r = length(v), k = sin(secs * 1.3) * power; o = at(to(v * (1.0 - k * 0.55 * smoothstep(0.12, 0.75, r)) / (1.0 + 0.10 * k)));
+@ zoomTrail | Zoom echo | Zoom | own bg=boxer
+  float f = fract(secs * 0.9); vec3 t2 = vec3(0.0); for (int i = 1; i < 6; i++) { float k = float(i); vec2 u = to(v / (1.0 + 0.20 * k * f)); t2 = max(t2, at(u).rgb * hue(k / 6.0 + 0.1) * edges(u, 0.006) * 4.5 * (1.0 - f)); } o.rgb = min(c.rgb * (1.0 - 0.25 * power) + t2 * power, 1.0);
+@ stepZoom | Stop motion zoom | Zoom | own bg=food
+  float n = floor(mod(secs * 5.0, 10.0)); o = cam((vec2(hash(n), hash(n + 9.0)) - 0.5) * 0.03 * power, 1.0 + 0.06 * n * power, (hash(n + 4.0) - 0.5) * 0.06 * power);
+# ---------------------------------------------------------------- Camera
+@ handheld | Handheld | Camera | own bg=cafe
+  o = cam((vec2(noise(vec2(secs * 1.3, 1.0)), noise(vec2(secs * 1.1, 7.0))) - 0.5) * 0.10 * power, 1.0 + 0.08 * power, (noise(vec2(secs * 0.9, 3.0)) - 0.5) * 0.09 * power);
+@ smallShake | Small shake | Camera | own bg=cafe
+  float n = floor(secs * 15.0); o = cam((vec2(hash(n), hash(n + 40.0)) - 0.5) * 0.026 * power, 1.03, 0.0);
+@ hardShake | Hard shake | Camera | own bg=concert
+  float n = floor(secs * 18.0); vec2 d = (vec2(hash(n), hash(n + 40.0)) - 0.5) * 0.17 * power; o = smear(to((v - d) / (1.0 + 0.13 * power)), d * 0.7);
+@ earthquake | Earthquake | Camera | own bg=city
+  float k = 0.4 + 0.6 * noise(vec2(secs * 2.0, 5.0)); o = cam(vec2(sin(secs * 61.0) * 0.022, abs(sin(secs * 47.0)) * 0.05) * k * power, 1.07, sin(secs * 39.0) * 0.045 * k * power);
+  float n = 0.0; MANY(2, 9.0, 1.4, 0.02) n += soften(length(p) - 0.05 * w, 0.03) * step(0.6, r); } o = lay(o, vec3(0.35, 0.28, 0.2), n * 0.8 * power);
+@ sway | Sway | Camera | own bg=forest
+  float a = sin(secs * 1.7) * power; vec2 q = v + vec2(0.0, unit.y * 0.5); q = rot(q, a * 0.11); o = at(to((q - vec2(0.0, unit.y * 0.5)) / (1.0 + 0.10 * power)));
+@ panRight | Pan | Camera | own bg=sea
+  o = cam(vec2(-0.16 * cos(secs * 1.25), 0.0) * power, 1.0 + 0.34 * power, 0.0);
+@ tiltUp | Tilt | Camera | own bg=mountains
+  o = cam(vec2(0.0, 0.17 * unit.y * cos(secs * 1.25)) * power, 1.0 + 0.34 * power, 0.0);
+@ swerve | Swerve | Camera | own bg=road
+  float x = sin(secs * 2.3), y = cos(secs * 2.3); o = smear(to(rot(v - vec2(x * 0.13, 0.0) * power, x * 0.16 * power) / (1.0 + 0.24 * power)), vec2(y * 0.09 * power, 0.0));
+@ wobble | Jelly | Camera | own bg=food
+  o = at(to(v + vec2(sin(v.y * 9.0 + secs * 6.0), sin(v.x * 9.0 + secs * 5.0)) * 0.022 * power) );
+@ orbit | Orbit | Camera | own bg=flowers
+  o = cam(vec2(cos(secs * 2.0), sin(secs * 2.0)) * 0.085 * power, 1.0 + 0.20 * power, 0.0);
+@ rollCamera | Barrel roll | Camera | own bg=mountains
+  float f = fract(secs * 0.5), e = f < 0.5 ? 8.0 * f * f * f * f : 1.0 - pow(-2.0 * f + 2.0, 4.0) * 0.5; float h = 1.0 + 0.55 * power * sin(e * 3.14159); o = cam(vec2(0.0), h, e * TAU * power);
+@ driftUp | Drift up | Camera | own bg=balloonsky
+  float f = fract(secs * 0.3); o = at(vec2(uv.x, uv.y - f * 2.0 * power)); o = mix(o, smear(vec2(uv.x, uv.y - f * 2.0 * power), vec2(0.0, 0.05)), power);
+@ driftDown | Drift down | Camera | own bg=forest
+  o = cam(vec2(sin(secs * 1.4) * 0.05, -0.13 * unit.y * sin(secs * 0.7)) * power, 1.0 + 0.27 * power, sin(secs * 1.4) * 0.035 * power); o.rgb *= 1.0 - 0.3 * power * (uv.y);
+@ droneTurn | Drone view | Camera | own bg=city
+  float k = 0.55 * power, a = secs * 0.35; vec2 q = vec2(v.x, v.y + 0.15); float d = 1.0 / (1.0 + k * q.y * 1.5); q = rot(vec2(q.x * d, q.y * d * (1.0 + 0.4 * k)), sin(a * 2.0) * 0.35 * power); o = at(to(q * 0.82));
+@ viewfinder | Recording | Camera | still tint=#FF3B30 bg=portrait
+  vec2 h = unit * 0.5 - 0.05, q = abs(v); float w = 0.004; float l = max(soften(abs(q.x - h.x) - w, 0.002) * step(h.y - 0.10, q.y) * step(q.y, h.y + w), soften(abs(q.y - h.y) - w, 0.002) * step(h.x - 0.10, q.x) * step(q.x, h.x + w));
+  l = max(l, soften(min(box(v, vec2(0.03, 0.002)), box(v, vec2(0.002, 0.03))), 0.002)); o = lay(c, vec3(1.0), l * 0.95);
+  o = lay(o, tint, soften(length(v - vec2(-h.x + 0.06, h.y - 0.06)) - 0.021, 0.003) * step(0.5, fract(secs)));
+@ focusPull | Autofocus hunt | Camera | own bg=portrait
+  float k = pow(abs(sin(secs * 3.1)), 2.0) * exp(-1.4 * fract(secs * 0.45)); o = disc(to(v / (1.0 + 0.05 * k)), 0.075 * k * power);
+  float b = abs(box(v, vec2(0.15, 0.13))) - 0.003; o = lay(o, vec3(1.0, 0.85, 0.1), soften(b, 0.002) * step(0.07, min(abs(v.x), abs(v.y))) * power * step(0.25, fract(secs * 2.0) + step(k, 0.08)));
+# ---------------------------------------------------------------- Blur
+@ blurIn | Blur in | Blur | own bg=flowers
+  float k = (1.0 - opens) * power; o = mix(disc(uv, 0.05 * k), blurred(uv), smoothstep(0.35, 0.9, k)); o.rgb *= 1.0 + 0.35 * k;
+@ blurOut | Blur out | Blur | own bg=sea
+  float k = (1.0 - shuts) * (1.0 - shuts); o = mix(disc(uv, 0.10 * power * k), blurred(uv), k * power); o.rgb = mix(o.rgb, vec3(1.0) * o.a, 0.35 * k * power);
+@ blurPulse | Blur pulse | Blur | own bg=concert
+  float k = hit(secs * 1.5); o = mix(c, blurred(to(v / (1.0 + 0.12 * k * power))), clamp(k * 1.5, 0.0, 1.0) * power); o.rgb *= 1.0 + 0.3 * k * power;
+@ focusSwitch | Focus switch | Blur | own bg=cafe
+  float side = smoothstep(-0.28, 0.28, v.y * 1.2 + v.x * 0.3), k = ease(0.5 + 1.2 * sin(secs * 1.7)); o = disc(uv, 0.055 * power * abs(side - k));
+@ slowShutter | Slow shutter | Blur | own bg=road
+  o = vec4(0.0); for (int i = 0; i < 12; i++) { float a = secs * 1.6 - float(i) * 0.09; o += cam(vec2(sin(a), cos(a * 1.3)) * 0.075 * power, 1.12, 0.0); } o = min(o / 12.0 * vec4(vec3(1.0 + 0.18 * power), 1.0), 1.0);
+@ tunnelBlur | Tunnel | Blur | own bg=road
+  float r = length(v); vec2 d = (uv - 0.5) * smoothstep(0.10, 0.55, r) * 0.55 * power; o = smear(uv + d * 0.2, d); o.rgb *= 1.0 - 0.75 * power * smoothstep(0.28, 0.75, r - 0.03 * sin(secs * 6.0));
+@ radialSpin | Spin blur | Blur | own bg=flowers
+  o = vec4(0.0); float r = length(v), k = smoothstep(0.10, 0.45, r) * 0.55 * power * (0.65 + 0.35 * sin(secs * 2.5)); for (int i = 0; i < 16; i++) o += at(to(rot(v, k * (float(i) / 15.0 - 0.5)))); o /= 16.0;
+@ whipBlur | Whip | Blur | own bg=dancer
+  float f = fract(secs * 0.8), k = exp(-40.0 * (f - 0.5) * (f - 0.5)); o = smear(uv + vec2(k * 0.25 * sign(f - 0.5) * power, 0.0), vec2(0.55 * k * power, 0.0));
+@ frosted | Frosted glass | Blur | own bg=snowcabin
+  vec2 g = vec2(noise(v * 95.0), noise(v * 95.0 + 31.0)) - 0.5; float clear = smoothstep(0.17, 0.23, length(v - vec2(sin(secs * 0.9) * 0.16, cos(secs * 0.7) * 0.2) * power) + noise(v * 14.0) * 0.06);
+  o = mix(c, vec4(mix(blurred(uv + g * 0.055).rgb, vec3(0.88, 0.95, 1.0) * c.a, 0.24), c.a), clear * power);
+@ smudge | Smudge | Blur | own bg=flowers
+  float a = cloud(v * 4.0 + secs * 0.15) * 9.0; vec2 d = vec2(cos(a), sin(a)) * 0.055 * power; o = smear(uv, d / vec2(aspect, 1.0));
+@ stripeBlur | Glass blinds | Blur | own bg=city
+  float n = 9.0 / size, g = fract(v.x * n + secs * 0.15) - 0.5; o = at(uv + vec2(g * 0.13 * power / aspect, 0.0)); o = mix(o, smear(uv + vec2(g * 0.13 / aspect, 0.0), vec2(0.05, 0.0)), 0.7 * power); o.rgb *= 1.0 - 0.45 * power * pow(abs(g) * 2.0, 6.0); o.rgb += 0.16 * power * smoothstep(0.12, 0.0, abs(g + 0.25));
+@ bubbleLens | Clear centre | Blur | own bg=portrait
+  float r = length(v * vec2(1.0, 0.8)); o = mix(c, vec4(blurred(uv).rgb * 0.72, c.a), smoothstep(0.25, 0.262, r) * power); o.rgb += power * 0.7 * smoothstep(0.006, 0.0, abs(r - 0.255 - 0.012 * sin(secs * 3.0)));
+# ---------------------------------------------------------------- Light
+@ flashLight | Flash | Light | own bg=party
+  float k = hit(secs * 0.9); o.rgb = mix(c.rgb, vec3(c.a), k * power); o.rgb = mix(o.rgb, c.rgb * 1.2, 0.25 * power * (1.0 - k));
+@ doubleFlash | Double flash | Light | own bg=concert
+  float f = fract(secs * 0.7), k = exp(-22.0 * f) + step(0.16, f) * exp(-14.0 * (f - 0.16)); o.rgb = c.rgb * (1.0 - 0.35 * power) + vec3(0.85, 0.93, 1.0) * k * power * (0.7 + 0.6 * smoothstep(0.7, 0.0, length(v - vec2(0.2, 0.35))));
+@ lensFlare | Lens flare | Light | tint=#FFC98A bg=mountains
+  vec2 s2 = vec2(0.22 * cos(secs * 0.6), 0.30 + 0.05 * sin(secs * 0.8)); vec3 l = tint * (0.10 / (length(v - s2) + 0.05)) * 0.55;
+  for (int i = 1; i < 7; i++) { float k = float(i); vec2 q = v + s2 * (k * 0.42 - 0.75); float rr = (0.025 + 0.035 * hash(k)) * size; l += hue(k * 0.17) * (0.20 * soften(length(q) - rr, 0.006) + 0.35 * smoothstep(0.006, 0.0, abs(length(q) - rr))); }
+  o = light(c, l);
+@ anamorphic | Blue streak | Light | tint=#4F9BFF bg=city
+  vec3 l = vec3(0.0); for (int i = -7; i <= 7; i++) l += max(blurred(uv + vec2(float(i) * 0.055, 0.0)).rgb - 0.42, 0.0); float y = 0.18 * sin(secs * 0.8);
+  o = light(c, tint * (l * 0.42 + 0.55 * exp(-abs(v.y - y) * 90.0 / size) * exp(-abs(v.x) * 2.0) + 0.35 * exp(-length(v - vec2(0.0, y)) * 11.0)));
+@ leakCool | Cool leak | Light | tint=#2E7BFF bg=sea
+  float k = cloud(vec2(uv.y * 1.6 + secs * 0.35, secs * 0.25)) * smoothstep(0.9, 0.0, uv.x * 1.2 + 0.25 * sin(secs)); o = light(c, mix(tint, vec3(0.1, 1.0, 0.85), uv.y) * k * 1.7);
+@ leakPink | Pink leak | Light | tint=#FF3D9A bg=portrait
+  float k = smoothstep(0.75, 0.0, length(v - vec2(0.45, -0.7 + 1.4 * fract(secs * 0.28)) )) ; o = light(c, mix(tint, vec3(1.0, 0.75, 0.3), k) * k * 1.35);
+@ lightBeam | Light beam | Light | tint=#FFF0C8 bg=cafe
+  float x = v.x * 0.8 + v.y * 0.45, k = 0.0; for (int i = 0; i < 4; i++) { float n = float(i); k += smoothstep(0.045 + 0.03 * hash(n), 0.0, abs(x - 0.34 + n * 0.17 + 0.03 * sin(secs * 0.8 + n))) * (0.55 + 0.45 * noise(vec2(secs + n * 9.0, n))); }
+  o.rgb = c.rgb * 0.78; o = light(o, tint * k * 0.72 * (0.7 + 0.5 * cloud(v * 6.0 + vec2(secs * 0.4, 0.0))));
+@ spotlight | Spotlight | Light | tint=#FFF6DC bg=dancer
+  vec2 q = vec2(0.17 * sin(secs * 1.3), -0.12); float r = length((v - q) * vec2(1.0, 1.25)), cone = smoothstep(0.04, 0.0, abs(v.x - q.x * (0.62 - v.y) / 0.74) - 0.27 * (0.62 - v.y) / 0.74 * size) * step(q.y, v.y);
+  float k = max(smoothstep(0.30 * size, 0.24 * size, r), cone * 0.42); o.rgb = c.rgb * (0.13 + 1.0 * k) + tint * cone * 0.10;
+@ flicker | Flicker | Light | own bg=cafe
+  float n = floor(secs * 14.0), k = step(0.42, hash(n)) * (0.6 + 0.4 * hash(n + 3.0)); o.rgb = c.rgb * mix(1.0, 0.12 + 1.02 * k, power);
+@ exposurePulse | Exposure pulse | Light | own bg=mountains
+  float k = 0.5 - 0.5 * cos(secs * 3.2); o.rgb = mix(c.rgb, c.a * (1.0 - exp(-c.rgb * mix(0.55, 4.2, k))), power);
+@ haloRing | Halo | Light | tint=#FFE9A8 bg=portrait
+  vec2 q = (v - vec2(0.0, 0.27)) * vec2(1.0, 3.1); float d = abs(length(q) - 0.19 * size) ; o = light(c, tint * (0.022 / (d + 0.012)) * (0.7 + 0.2 * sin(secs * 3.0)));
+@ bloom | Bloom | Light | own bg=flowers
+  vec3 b = pow(max(blurred(uv).rgb - 0.30, 0.0), vec3(1.4)) * 1.15; o = light(c, b * power * (0.85 + 0.25 * sin(secs * 2.0))); o.rgb = min(o.rgb, vec3(c.a));
+@ laserShow | Lasers | Light | tint=#35FF6B bg=concert
+  vec3 l = vec3(0.0); for (int i = 0; i < 7; i++) { float n = float(i); vec2 q = v - vec2((n - 3.0) * 0.05, 0.62); float a = 0.75 * sin(secs * (0.9 + 0.2 * n) + n * 1.9); float d = abs(rot(q, a).x); l += (mod(n, 2.0) < 0.5 ? tint : tint.brg) * (0.0021 / (d + 0.0018)) * step(q.y, 0.0); }
+  o.rgb = c.rgb * 0.62; o = light(o, l * 0.85);
+@ discoBall | Disco dots | Light | bg=party
+  o.rgb = c.rgb * 0.6; float r0 = length(v - vec2(0.0, 0.5)), a0 = atan(v.x, v.y - 0.5) + secs * 0.35; vec2 g = vec2(a0 * 9.0, log(r0 + 0.05) * 7.0 - secs * 0.3) / size, id = floor(g); g = fract(g) - 0.5;
+  o = light(o, party(hash(id)) * soften(box(g, vec2(0.24)), 0.08) * (0.5 + 0.6 * hash(id + floor(secs * 3.0))) * 0.95);
+@ policeLights | Red and blue | Light | own bg=city
+  float f = fract(secs * 1.4), k = step(0.5, fract(f * 4.0)); vec3 l = f < 0.5 ? vec3(1.0, 0.06, 0.08) * smoothstep(1.0, 0.0, uv.x) * k : vec3(0.08, 0.2, 1.0) * smoothstep(0.0, 1.0, uv.x) * k; o.rgb = c.rgb * (1.0 - 0.3 * power); o = light(o, l * 1.5 * power);
+@ candleGlow | Candle light | Light | tint=#FF9A3C bg=food
+  float k = 0.75 + 0.35 * noise(vec2(secs * 7.0, 2.0)), r = length(v - vec2(0.0, -0.25)); o.rgb = c.rgb * mix(tint * 0.35, vec3(1.0, 0.82, 0.6) * 1.35, smoothstep(0.85, 0.05, r / (k * size)));
+@ projectorLight | Projector dust | Light | tint=#CFE2FF bg=cafe
+  float a = atan(v.y - 0.45, v.x + 0.55), b = smoothstep(0.42, 0.30, abs(a + 0.72)); o.rgb = c.rgb * (0.65 + 0.4 * b); float n = 0.0; SPOTS(3, 11.0) n += soften(length(p + 0.25 * vec2(sin(secs * r + w * 9.0), cos(secs * w + r * 7.0))) - 0.045 * r, 0.03); }
+  o = light(o, tint * b * (0.18 + 0.12 * noise(vec2(a * 40.0, secs * 6.0)) + n * 0.8));
+# ---------------------------------------------------------------- Color
+@ fadeToMono | Colour fade | Color | own bg=flowers
+  float k = 0.5 - 0.5 * cos(secs * 1.9); o.rgb = mix(c.rgb, vec3(lum(c.rgb)), k * power);
+@ hueShift | Hue shift | Color | own bg=flowers
+  float a = secs * 1.5 * power; vec3 k = vec3(0.57735); o.rgb = clamp(c.rgb * cos(a) + cross(k, c.rgb) * sin(a) + k * dot(k, c.rgb) * (1.0 - cos(a)), 0.0, 1.0);
+@ rainbowWash | Rainbow | Color | bg=portrait
+  o.rgb = mix(c.rgb, hue(v.y * 0.9 / size + v.x * 0.5 - secs * 0.3) * (0.25 + lum(c.rgb)) * c.a, 0.62);
+@ colorWipe | Colour wipe | Color | own bg=mountains
+  float e = fract(secs * 0.4) * 1.5 - 0.25, d = uv.x * 0.8 + uv.y * 0.2 - e; o.rgb = mix(vec3(lum(c.rgb)), c.rgb * 1.12, soften(d, 0.004)); o.rgb = mix(c.rgb, o.rgb + 0.8 * smoothstep(0.012, 0.0, abs(d)), power);
+@ duotonePulse | Duotone | Color | own tint=#FF2E63 bg=dancer
+  float l = smoothstep(0.08, 0.9, lum(c.rgb)), k = step(0.5, fract(secs * 0.7)); vec3 a = mix(vec3(0.05, 0.06, 0.25), tint * 0.45, k), b = mix(tint, vec3(0.3, 1.0, 0.85), k); o.rgb = mix(c.rgb, mix(a, b, l) * c.a, power);
+@ neonTint | Neon tint | Color | own bg=city
+  vec3 k = mix(vec3(1.0, 0.1, 0.75), vec3(0.05, 0.75, 1.0), smoothstep(-0.4, 0.4, v.x + 0.25 * sin(secs * 1.5))); float l = lum(c.rgb); o.rgb = mix(c.rgb, clamp(k * (l * 1.5 + 0.12) + pow(l, 4.0), 0.0, 1.0) * c.a, 0.85 * power);
+@ thermal | Night vision | Color | own bg=forest
+  float n = hash(uv * 700.0 + floor(secs * 20.0)), l = pow(lum(c.rgb), 0.7) + (n - 0.5) * 0.22; float r = length(v * vec2(1.0, 0.85)); o.rgb = mix(c.rgb, vec3(0.16, 1.0, 0.28) * l * (0.85 + 0.15 * sin(uv.y * 600.0)) * smoothstep(0.62, 0.45, r) * c.a, power);
+@ colorSplash | One colour stays | Color | own tint=#FF3B30 bg=flowers
+  vec3 q = c.rgb / (max(max(c.r, c.g), c.b) + 0.001), w = tint / max(max(tint.r, tint.g), tint.b); float k = smoothstep(0.62 * size, 0.36 * size, distance(q, w)); o.rgb = mix(c.rgb, mix(vec3(lum(c.rgb)), c.rgb * 1.15, k), power); o.rgb *= 1.0 + 0.25 * k * power * sin(secs * 4.0);
+@ sunsetWash | Sunset wash | Color | own bg=sea
+  float y = uv.y + 0.08 * sin(secs * 1.2 + uv.x * 3.0); vec3 g = mix(vec3(0.42, 0.08, 0.42), mix(vec3(1.0, 0.36, 0.22), vec3(1.0, 0.82, 0.38), smoothstep(0.45, 0.95, y)), smoothstep(0.05, 0.55, y)); o.rgb = mix(c.rgb, 1.0 - (1.0 - c.rgb * 0.8) * (1.0 - g * 0.55), power);
+@ posterBlocks | Poster colours | Color | own bg=portrait
+  float l = lum(c.rgb) + 0.05 * sin(secs * 3.0); vec3 k = l < 0.22 ? vec3(0.09, 0.09, 0.32) : l < 0.45 ? vec3(0.86, 0.16, 0.36) : l < 0.7 ? vec3(1.0, 0.62, 0.18) : vec3(1.0, 0.95, 0.78); o.rgb = mix(c.rgb, k * c.a, power);
+@ xray | X-ray | Color | own bg=dancer
+  float l = 1.0 - lum(c.rgb), e = edges(uv, 0.004); float scan = smoothstep(0.03, 0.0, abs(uv.y - fract(secs * 0.4))); o.rgb = mix(c.rgb, (vec3(0.35, 0.72, 1.0) * (pow(l, 1.6) * 0.85 + e * 1.6) + scan * vec3(0.4, 0.8, 1.0)) * c.a, power);
+@ colourCycle | Pop art | Color | own bg=portrait
+  float n = floor(secs * 2.0), l = lum(c.rgb); vec3 a = party(n), b = party(n + 40.0); vec2 g = fract(rot(v, 0.78) * 42.0 / size) - 0.5; float dotty = soften(length(g) - 0.62 * (1.0 - l), 0.06); o.rgb = mix(c.rgb, mix(b, a * 0.55, dotty) * c.a, power);
+# ---------------------------------------------------------------- Retro
+@ filmGrain | Film grain | Retro | own bg=portrait
+  float n = floor(secs * 18.0), g = hash(floor(uv / texel * 0.5 / size) + n * 3.7) - 0.5; o.rgb = mix(c.rgb, (c.rgb * 0.92 + 0.03 + g * 0.34 * (1.0 - 0.5 * lum(c.rgb))) * vec3(1.03, 1.0, 0.95), power);
+@ dustScratches | Dust and scratches | Retro | own bg=road
+  float n = floor(secs * 9.0), k = 0.0; for (int i = 0; i < 4; i++) { float m = float(i) + n * 5.0; k += smoothstep(0.0055 * size, 0.0, abs(uv.x - hash(m) - 0.012 * sin(uv.y * 9.0 + m))) * step(0.45, hash(m + 3.0)) * step(hash(m + 8.0) * 0.6, uv.y); }
+  for (int i = 0; i < 6; i++) { float m = float(i) + n * 11.0; vec2 q = rot(v - (vec2(hash(m), hash(m + 1.0)) - 0.5) * unit, m); k -= soften(length(q * vec2(1.0, 1.0 + 7.0 * hash(m + 5.0))) - 0.034 * hash(m + 2.0) * size, 0.004); } o.rgb = clamp(c.rgb + k * 0.85 * power, 0.0, 1.0);
+@ washedOut | Washed out | Retro | still own bg=beach
+  vec3 q = mix(vec3(lum(c.rgb)), c.rgb, 0.45); q = q * 0.62 + vec3(0.30, 0.25, 0.21); q += vec3(0.18, 0.08, 0.02) * smoothstep(0.7, 0.0, length(uv - vec2(0.05, 0.95 + 0.05 * sin(secs)))); o.rgb = mix(c.rgb, q * c.a, power);
+@ super8 | 8 mm film | Retro | own bg=beach
+  float n = floor(secs * 12.0), j = (hash(n) - 0.5) * 0.018 * power; vec2 q = vec2(v.x, v.y + j); vec4 f = at(to(q / 0.86)); float in2 = soften(box(q, unit * vec2(0.40, 0.46)) - 0.0, 0.006);
+  vec3 w = mix(vec3(lum(f.rgb)), f.rgb, 0.8) * vec3(1.16, 1.0, 0.74) * (0.92 + 0.14 * hash(n + 2.0)); w *= smoothstep(0.85, 0.3, length(q)); vec3 rim = vec3(0.05, 0.035, 0.03);
+  float hole = soften(box(vec2(q.x + unit.x * 0.455, mod(q.y + 0.125, 0.25) - 0.125), vec2(0.016, 0.03)) - 0.004, 0.003); o.rgb = mix(c.rgb, mix(rim + hole * 0.85, w, in2) * c.a, power);
+@ sepiaProjector | Old projector | Retro | own bg=couple
+  float n = floor(secs * 16.0), fl = 0.88 + 0.16 * hash(n + 7.0); vec2 q = v - vec2(0.03, 0.05); q.x *= 1.0 + q.y * 0.22; q.y *= 1.0 + q.x * 0.16; q = q / 0.74; q.y += (hash(n) - 0.5) * 0.010; vec4 p2 = at(to(q)); float d = box(q, unit * 0.5 - 0.03) - 0.03; vec3 wall = vec3(0.12, 0.09, 0.075) * (0.8 + 0.3 * noise(v * vec2(4.0, 50.0))) + vec3(0.42, 0.32, 0.20) * exp(-max(d, 0.0) * 7.0) * 0.55 * fl; o.rgb = mix(c.rgb, mix(wall, mix(vec3(lum(p2.rgb)), p2.rgb, 0.35) * vec3(1.18, 0.98, 0.70) * fl, soften(d, 0.012)) * c.a, power);
+@ filmBurn | Film burn | Retro | own bg=road
+  float k = cloud(v * 2.6 + vec2(secs * 0.7, 0.0)) + 0.55 * sin(secs * 1.7) * 0.6 - 0.15; float a = smoothstep(0.32, 0.75, k + 0.35 * abs(v.x)); vec3 b = mix(vec3(0.85, 0.12, 0.0), vec3(1.0, 0.85, 0.35), smoothstep(0.35, 0.95, a)); o.rgb = mix(c.rgb, min(c.rgb * (1.0 - a * 0.5) + b * a * 1.35, 1.0) * c.a, power);
+@ dateStamp | Date stamp | Retro | still tint=#FF9A2E words=26 12 '26 cell=4.5 bg=party
+  o.rgb = c.rgb * vec3(1.05, 1.0, 0.9); vec2 q = (v - vec2(unit.x * 0.5 - 0.20 * size, -unit.y * 0.5 + 0.075)) / vec2(0.34, 0.075) / size + 0.5; float l = q.x > 0.0 && q.x < 1.0 && q.y > 0.0 && q.y < 1.0 ? texture(words, q).a : 0.0; o = light(o, tint * l * 1.4); o = lay(o, tint, l * 0.8);
+@ halftoneDots | Halftone | Retro | own bg=boxer
+  float n = 46.0 / size; vec3 ink = vec3(1.0); for (int i = 0; i < 3; i++) { float a = 0.26 + 0.52 * float(i) + 0.04 * sin(secs); vec2 q = rot(v, a) * n, g = fract(q) - 0.5; vec3 m = at(to(rot((floor(q) + 0.5) / n, -a))).rgb; float k = 1.0 - (i == 0 ? m.r : i == 1 ? m.g : m.b); vec3 w = i == 0 ? vec3(1.0, 0.0, 0.0) : i == 1 ? vec3(0.0, 1.0, 0.0) : vec3(0.0, 0.0, 1.0); ink -= w * soften(length(g) - sqrt(k) * 0.66, 0.08) * 0.94; } o.rgb = mix(c.rgb, ink * vec3(1.0, 0.98, 0.93) * c.a, power);
+@ typewriterPrint | Letters | Retro | own bg=portrait
+  vec2 n = vec2(48.0, 48.0 / aspect * 0.62) / size, id = floor(uv * n), g = fract(uv * n); float l = lum(at((id + 0.5) / n).rgb), h = 0.0; g = g * vec2(5.0, 7.0); vec2 b = floor(g);
+  h = step(1.0 - l * 0.95, hash(b + floor(l * 9.0) * 5.3 + floor(id * 0.0))) * step(0.5, b.x) * step(b.y, 5.5) * step(0.5, b.y); o.rgb = mix(c.rgb, vec3(0.25, 1.0, 0.45) * h * (0.35 + l) * (0.85 + 0.3 * hash(id + floor(secs * 6.0))) * c.a, power);
+@ gameBoy | Pocket game | Retro | own bg=mountains
+  vec2 n = vec2(110.0, 110.0 / aspect) / size, id = floor(uv * n); float l = lum(at((id + 0.5) / n).rgb), b = mod(id.x + 2.0 * mod(id.y, 2.0), 4.0) / 4.0 - 0.37; float q = clamp(floor(l * 3.4 + b), 0.0, 3.0); vec3 k = q < 0.5 ? vec3(0.06, 0.22, 0.06) : q < 1.5 ? vec3(0.19, 0.38, 0.19) : q < 2.5 ? vec3(0.55, 0.67, 0.06) : vec3(0.61, 0.74, 0.06); k *= 0.93 + 0.07 * sin(secs * 9.0); o.rgb = mix(c.rgb, k * c.a, power);
+@ polaroidFade | Developing photo | Retro | own bg=couple
+  float k = ease(fract(secs * 0.30) * 1.35); vec3 w = vec3(0.86, 0.80, 0.68); o.rgb = mix(c.rgb, mix(w, mix(vec3(lum(c.rgb)) * vec3(1.05, 0.95, 0.8), c.rgb, k), smoothstep(0.0, 0.8, k)) * c.a, power);
+@ camcorder | Camcorder | Retro | own words=PLAY cell=4 bg=beach
+  vec2 q = uv + vec2(0.0025 * sin(uv.y * 300.0 + secs * 30.0), 0.0) * power; o = split(q, vec2(0.0035 * power, 0.0)); o.rgb = mix(c.rgb, mix(vec3(lum(o.rgb)), o.rgb, 0.65) * vec3(0.93, 1.02, 1.1) + 0.05, power); float roll = fract(uv.y + secs * 0.35); o.rgb += power * 0.14 * smoothstep(0.05, 0.0, roll) * hash(vec2(floor(uv.y * 180.0), floor(secs * 20.0)));
+  vec2 w = (v - vec2(-unit.x * 0.5 + 0.17, unit.y * 0.5 - 0.075)) / vec2(0.26, 0.065) + 0.5; o = lay(o, vec3(1.0), (w.x > 0.0 && w.x < 1.0 && w.y > 0.0 && w.y < 1.0 ? texture(words, w).a : 0.0) * power);
+# ---------------------------------------------------------------- Glitch
+@ digitalGlitch | Digital glitch | Glitch | own bg=night_portrait
+  float n = floor(secs * 9.0), on = step(0.35, hash(n)); vec2 id = floor(uv * vec2(7.0, 16.0) + hash(n) * 5.0); float k = step(0.72, hash(id + n)) * on; vec2 d = (vec2(hash(id + n * 2.0), hash(id - n)) - 0.5) * vec2(0.35, 0.10) * k * power; o = split(uv + d, vec2(0.014 * k + 0.003, 0.0) * power); o.rgb = mix(o.rgb, o.gbr, step(0.9, hash(id + n * 5.0)) * k * power);
+@ scanlines | Scanlines | Glitch | tint=#6CF7FF bg=city
+  float y = uv.y * 150.0 / size, l = 0.5 + 0.5 * sin(y * TAU); float bar = smoothstep(0.10, 0.0, abs(fract(uv.y - secs * 0.25) - 0.5)); o.rgb = c.rgb * (0.55 + 0.6 * l) ; o = light(o, tint * bar * 0.35);
+@ rgbDrift | RGB drift | Glitch | own bg=dancer
+  float a = secs * 2.1; vec2 d = vec2(cos(a), sin(a)) * 0.030 * power; o = vec4(at(uv + d).r, at(uv + rot(d, 2.094)).g, at(uv + rot(d, 4.189)).b, c.a);
+@ pixelPulse | Pixel pulse | Glitch | own bg=boxer
+  float k = pow(0.5 - 0.5 * cos(secs * 3.0), 2.0), n = mix(240.0, 13.0, k * power); vec2 g = vec2(n, n / aspect); o = k * power < 0.02 ? c : at((floor(uv * g) + 0.5) / g);
+@ lowRes | Low resolution | Glitch | still own bg=food
+  vec2 n = vec2(64.0, 64.0 / aspect) / size, g = fract(uv * n); vec4 q = at((floor(uv * n) + 0.5) / n); vec3 w = floor(q.rgb * 5.0 + 0.5) / 5.0; float cell = fract(g.x * 3.0), led = floor(g.x * 3.0); vec3 mask3 = vec3(step(led, 0.5), step(abs(led - 1.0), 0.5), step(1.5, led)); o.rgb = mix(c.rgb, w * (0.45 + 1.25 * mask3) * step(0.12, g.y) * step(0.1, cell) * c.a, power);
+@ chromaBlur | Chroma blur | Glitch | own bg=night_portrait
+  float k = (0.05 + 0.03 * sin(secs * 2.4)) * power; vec4 l = smear(uv + vec2(k, 0.0), vec2(k * 1.6, 0.0)), r = smear(uv - vec2(k, 0.0), vec2(k * 1.6, 0.0)); o.rgb = mix(c.rgb, vec3(max(c.r * 0.55, l.r), c.g * 0.85, max(c.b * 0.55, r.b)), power);
+@ staticNoise | Static | Glitch | own bg=night
+  float n = floor(secs * 24.0), k = 0.35 + 0.65 * step(0.6, noise(vec2(secs * 3.0, 1.0))); float g = hash(floor(uv / texel / (2.0 * size)) + n * 1.3); o.rgb = mix(c.rgb, mix(c.rgb, vec3(g) * c.a, 0.75 * k), power);
+@ datamosh | Melting pixels | Glitch | own bg=dancer
+  vec2 q = uv; float f = fract(secs * 0.4); for (int i = 0; i < 4; i++) { vec2 id = floor(q * vec2(20.0, 26.0)); vec2 d = vec2(noise(id * 0.35 + float(i)), noise(id * 0.35 + 40.0)) - 0.5; q += d * 0.075 * f * power; } o = at(q); o.rgb = mix(o.rgb, at(q + 0.03 * f).rgb, 0.4 * f * power);
+@ hologram | Hologram | Glitch | tint=#3FE0FF bg=dancer
+  float j = step(0.96, noise(vec2(secs * 8.0, floor(uv.y * 14.0)))) * 0.05; vec4 q = split(uv + vec2(j, 0.0), vec2(0.006, 0.0)); float l = lum(q.rgb), line = 0.62 + 0.38 * sin(uv.y * 420.0 + secs * 9.0); o.rgb = (tint * (l * 1.25 + 0.10) * line + pow(l, 3.0) * 0.5 + tint * 0.25 * smoothstep(0.05, 0.0, abs(uv.y - fract(secs * 0.45)))) * (0.88 + 0.12 * sin(secs * 37.0)) * c.a;
+@ frameTear | Screen tear | Glitch | own bg=road
+  float n = floor(secs * 5.0), y0 = hash(n), y1 = hash(n + 9.0); float d = (step(y0, uv.y) - step(y1, uv.y)) * 0.13 * (hash(n + 3.0) > 0.5 ? 1.0 : -1.0); o = at(uv + vec2(d * power, 0.0)); o.rgb += 0.6 * power * smoothstep(0.005, 0.0, min(abs(uv.y - y0), abs(uv.y - y1)));
+@ blockShuffle | Shuffled blocks | Glitch | own bg=flowers
+  float f = secs * 0.9, n = floor(f), k = ease(fract(f) * 2.5) * (1.0 - ease(fract(f) * 2.5 - 1.5)); vec2 g = vec2(4.0, 4.0), id = floor(uv * g); vec2 d = floor(vec2(hash(id + n), hash(id - n - 3.0)) * g) - id; o = at(uv + d / g * k * power);
+@ binaryRain | Code rain | Glitch | tint=#30FF6A bg=night
+  vec2 n = vec2(26.0, 26.0 / aspect) / size, id = floor(uv * n), g = fract(uv * n); float h = hash(vec2(id.x, 3.0)), y = fract(uv.y + secs * (0.25 + 0.4 * h) + h * 5.0); float b = step(0.45, hash(floor(g * vec2(4.0, 5.0)) + id * 7.0 + floor(secs * 5.0 * h))) * step(0.12, g.x) * step(0.1, g.y); o.rgb = c.rgb * 0.45; o = light(o, tint * b * pow(1.0 - y, 3.0) * 1.3 + b * pow(1.0 - y, 26.0));
+# ---------------------------------------------------------------- Distort
+@ bulge | Bulge | Distort | own bg=portrait
+  vec2 q = v - vec2(0.12 * sin(secs * 1.2), 0.10 * cos(secs * 0.9)) * power; float r = length(q), k = smoothstep(0.36 * size, 0.0, r); o = at(to(v - q * k * 0.72 * power));
+@ pinch | Pinch | Distort | own bg=portrait
+  float r = length(v), k = smoothstep(0.52 * size, 0.0, r) * (0.75 + 0.25 * sin(secs * 2.6)); o = at(to(v * (1.0 + 1.9 * k * power)));
+@ rippleRings | Ripple | Distort | own bg=sea
+  float r = length(v), w = sin(r * 48.0 / size - secs * 7.0) * exp(-r * 2.2); o = at(to(v + normalize(v + 0.0001) * w * 0.026 * power)); o.rgb += w * 0.12 * power;
+@ heatWave | Heat wave | Distort | own bg=road
+  float n = noise(vec2(uv.x * 14.0 / size, uv.y * 24.0 / size - secs * 4.0)) - 0.5, m = noise(vec2(uv.x * 30.0, uv.y * 40.0 - secs * 7.0)) - 0.5; float k = smoothstep(1.05, 0.1, uv.y); o = at(uv + vec2(n * 0.055 + m * 0.018, m * 0.012) * k * power); o.rgb = mix(o.rgb, o.rgb * vec3(1.12, 1.0, 0.85), power);
+@ swirlTwist | Swirl | Distort | own bg=flowers
+  float r = length(v), k = smoothstep(0.55 * size, 0.0, r); o = at(to(rot(v, k * k * 5.0 * sin(secs * 1.1) * power)));
+@ mirrorTop | Reflection | Distort | own bg=city
+  float y = 0.42, w = (noise(vec2(uv.x * 22.0, uv.y * 60.0 - secs * 2.5)) - 0.5) * 0.03; if (uv.y < y) { vec2 q = vec2(uv.x + w, y + (y - uv.y) * 1.05); o = at(q); o.rgb = o.rgb * vec3(0.55, 0.68, 0.82) * smoothstep(-0.25, y, uv.y); o = mix(c, o, power); }
+@ mirrorQuad | Four mirrors | Distort | still own bg=flowers
+  vec2 q = abs(uv - 0.5) + 0.12 + 0.12 * sin(secs * 0.9); o = mix(c, at(q), power);
+@ prismView | Prism | Distort | own bg=night_portrait
+  o = c * 0.42; for (int i = 0; i < 6; i++) { float a = float(i) * TAU / 6.0 + secs * 0.45; vec4 q = at(to(v * 1.05 - vec2(cos(a), sin(a)) * 0.20 * size)); o.rgb += q.rgb * hue(float(i) / 6.0) * 0.30; } o.rgb = mix(c.rgb, o.rgb, power); o.a = c.a; o.rgb = mix(o.rgb, c.rgb, smoothstep(0.17, 0.10, length(v)) * power);
+@ lensDrop | Water drop | Distort | own bg=forest
+  float f = fract(secs * 0.35); vec2 q = v - vec2(0.05 * sin(secs * 2.0), 0.55 - 1.15 * f * f); q.y *= 0.86; float R = 0.19 * size, r = length(q); if (r < R) { float z = sqrt(1.0 - r * r / R / R); o = mix(c, at(to(v - q * 2.0 * (1.35 - 0.7 * z))), power); o.rgb += power * (0.55 * smoothstep(0.05, 0.0, length(q - vec2(-0.07, 0.08) * size)) - 0.35 * smoothstep(0.75, 1.0, r / R) * (0.5 - q.y / R * 0.5)); }
+@ glassTiles | Glass bricks | Distort | own bg=cafe
+  float n = 7.0 / size; vec2 g = fract(v * n) - 0.5; float e = max(abs(g.x), abs(g.y)); o = at(to(v - g * (0.55 + 0.25 * sin(secs * 1.4)) / n * power * 1.6)); o.rgb *= 1.0 - 0.6 * power * smoothstep(0.44, 0.5, e); o.rgb += 0.25 * power * smoothstep(0.40, 0.44, -g.x + 0.0) * smoothstep(0.5, 0.3, e);
+@ funhouse | Funhouse mirror | Distort | own bg=dancer
+  float k = 0.55 * power; o = at(to(vec2(v.x * (1.0 - k * sin(v.y * 7.0 + secs * 1.6)), v.y + 0.05 * k * sin(v.y * 12.0 - secs))));
+@ polarPlanet | Tiny planet | Distort | own bg=city
+  float r = length(v) * 1.7 / size, a = atan(v.x, v.y) + secs * 0.35; o = mix(c, at(vec2(a / TAU + 0.5, pow(r, 0.75) * 0.95)), power);
+@ liquidGlass | Liquid | Distort | own bg=sea
+  vec2 q = v * 3.2 / size; float t2 = secs * 0.55; for (int i = 1; i < 4; i++) { float n = float(i); q += vec2(sin(q.y * 1.4 * n + t2 * n), cos(q.x * 1.3 * n - t2)) * 0.45 / n; } vec2 d = q - v * 3.2 / size; o = at(uv + d * 0.085 * power); o.rgb += power * 0.32 * pow(max(0.0, sin(q.x * 2.2 + q.y * 1.7)), 14.0);
+@ slitWave | Venetian waves | Distort | own bg=beach
+  float n = floor(uv.y * 22.0 / size); o = at(uv + vec2(sin(n * 0.7 + secs * 3.6) * 0.075 * power, 0.0)); o.rgb *= 1.0 - 0.25 * power * smoothstep(0.85, 1.0, fract(uv.y * 22.0 / size));
+# ---------------------------------------------------------------- Split screen
+@ twoRows | Two rows | Split screen | bg=boxer
+  float f = step(0.5, uv.y); vec2 q = vec2(uv.x + (f - 0.5) * 0.28 * sin(secs * 1.4), 0.5 + (fract(uv.y * 2.0) - 0.5) * 0.55); q = (q - 0.5) / 1.12 + 0.5; o = at(q); o.rgb = mix(o.rgb, vec3(lum(o.rgb)), 1.0 - f); o.rgb *= step(0.005, abs(uv.y - 0.5));
+@ twoColumns | Side by side | Split screen | bg=portrait
+  float f = step(0.5, uv.x); vec2 q = vec2(0.5 + (fract(uv.x * 2.0) - 0.5) * 0.5, uv.y); if (f > 0.5) q.x = 1.0 - q.x; q = (q - 0.5) / (1.0 + 0.12 * sin(secs * 2.0 + f * 3.14)) + 0.5; o = at(q); o.rgb *= f > 0.5 ? vec3(1.12, 0.95, 0.85) : vec3(0.85, 0.98, 1.15); o.rgb *= step(0.004, abs(uv.x - 0.5));
+@ nineGrid | Nine screens | Split screen | bg=dancer
+  vec2 g = uv * 3.0, id = floor(g); float n = id.x + id.y * 3.0, k = fract(secs * 0.9 - n / 9.0); o = at(fract(g)); o.rgb *= 0.35 + 0.95 * smoothstep(0.35, 0.0, k) + 0.4 * smoothstep(0.7, 1.0, k); vec2 e = abs(fract(g) - 0.5); o.rgb *= step(max(e.x, e.y), 0.485);
+@ stackSlices | Stack | Split screen | bg=road
+  float n = floor(uv.y * 4.0), f = clamp(secs * 1.6 - n * 0.55, 0.0, 1.0); f = secs > 6.0 ? 1.0 : f; float e = 1.0 - pow(1.0 - f, 3.0); vec2 q = vec2(uv.x + (mod(n, 2.0) * 2.0 - 1.0) * (1.0 - e), uv.y); o = q.x < 0.0 || q.x > 1.0 ? vec4(0.05, 0.05, 0.08, c.a) : at(q); o.rgb *= step(0.012, fract(uv.y * 4.0));
+@ stackCollapse | Stack collapse | Split screen | bg=mountains
+  float f = fract(secs * 0.36), k = f < 0.5 ? ease(f * 3.0) : 1.0 - ease((f - 0.6) * 3.0); float n = 5.0, id = floor(uv.y * n); float w = mix(1.0, 0.45 + 0.55 * (id + 1.0) / n, k), y = fract(uv.y * n); vec2 q = vec2((uv.x - 0.5) / w + 0.5, mix(uv.y, (y * 0.8 + 0.1), k * 0.85)); o = abs(q.x - 0.5) > 0.5 ? vec4(0.93, 0.36, 0.30, c.a) * vec4(vec3(1.0 - id * 0.12), 1.0) : at(q);
+@ filmStrip | Film strip | Split screen | bg=beach
+  float y = uv.y * 2.0 + secs * 0.45, id = floor(y); vec2 q = vec2((uv.x - 0.5) / 0.74 + 0.5, (fract(y) - 0.5) / 0.90 + 0.5); o = abs(q.x - 0.5) < 0.5 && abs(q.y - 0.5) < 0.5 ? at(q) : vec4(0.05, 0.045, 0.05, c.a); float hole = soften(box(vec2(abs(v.x) - unit.x * 0.445, mod(y * unit.y * 0.5, 0.09) - 0.045), vec2(0.018, 0.022)) - 0.005, 0.003); o.rgb = mix(o.rgb, vec3(0.95, 0.92, 0.85) * c.a, hole);
+@ collage | Collage | Split screen | bg=couple
+  o = vec4(0.94, 0.90, 0.84, 1.0) * c.a; for (int i = 0; i < 4; i++) { float n = float(i); vec2 m = vec2(mod(n, 2.0) - 0.5, floor(n / 2.0) - 0.5) * unit * 0.48; vec2 q = rot(v - m, (hash(n + 2.0) - 0.5) * 0.35 + 0.03 * sin(secs * 1.5 + n)); vec2 b = unit * 0.25; float d = box(q, b); o.rgb *= 1.0 - 0.35 * smoothstep(0.03, 0.0, d); o = lay(o, vec3(1.0), soften(d, 0.003)); vec4 w = at(q / (b * 2.0) / 0.92 * 0.92 + 0.5 + (vec2(hash(n), hash(n + 5.0)) - 0.5) * 0.12); o = lay(o, w.rgb, soften(box(q, b - 0.014), 0.003)); }
+@ clones | Clones | Split screen | bg=dancer
+  o = c; float a = person(uv); for (int i = 1; i < 4; i++) { float n = float(i), d = n * 0.17 * (0.75 + 0.25 * sin(secs * 2.2)); for (int j = 0; j < 2; j++) { vec2 q = to(v / (1.0 - n * 0.09) + vec2(j == 0 ? d : -d, n * 0.02)); float m = person(q) * step(abs(q.x - 0.5), 0.5) * (1.0 - a); vec3 w = at(q).rgb; o.rgb = mix(o.rgb, mix(w, hue(n * 0.22 + float(j) * 0.4) * (lum(w) + 0.2), 0.45), m * (0.95 - n * 0.18)); a = max(a, m); } }
+@ popups | Popups | Split screen | bg=food
+  o.rgb = blurred(uv).rgb * 0.55; for (int i = 0; i < 4; i++) { float n = float(i), f = fract(secs * 0.33 - n * 0.17), s2 = bounceOut(f * 2.6) * (1.0 - ease(f * 6.0 - 5.0)); vec2 m = (vec2(hash(n * 3.1 + 1.0), hash(n * 5.3 + 2.0)) - 0.5) * unit * 0.6; vec2 b = vec2(0.17, 0.17) * s2 * size + 0.0001, q = v - m; float d = box(q, b) - 0.012 * s2; o.rgb *= 1.0 - 0.4 * smoothstep(0.03, 0.0, d); o = lay(o, vec3(1.0), soften(d, 0.003)); o = lay(o, at(q / b * 0.32 + 0.5 + m * 0.3).rgb, soften(d + 0.012, 0.003)); }
+@ mirrorFrames | Nested frames | Split screen | bg=portrait
+  float f = fract(secs * 0.4); float d = max(abs(v.x) / unit.x, abs(v.y) / unit.y) * 2.0; float n = floor(log(d) / log(0.72) + f); float z = pow(0.72, n - f); o = at(v / unit / z + 0.5); float e = d / z; o.rgb = mix(o.rgb, vec3(1.0) * c.a, smoothstep(0.955, 0.965, e)); o.rgb *= 1.0 - 0.06 * n;
+@ triangleSplit | Diagonal split | Split screen | bg=boxer
+  float d = v.x * 0.92 + v.y * 0.42, a = d > 0.17 ? 1.0 : d < -0.17 ? -1.0 : 0.0; vec2 q = v / 1.25 + vec2(a * 0.10, a * 0.05 * sin(secs * 2.0)); o = at(to(q)); o.rgb = a > 0.5 ? o.rgb * vec3(1.0, 0.55, 0.62) + vec3(0.10, 0.0, 0.03) : a < -0.5 ? o.rgb * vec3(0.5, 0.72, 1.05) + vec3(0.0, 0.03, 0.12) : o.rgb; o = lay(o, vec3(1.0), smoothstep(0.007, 0.004, abs(abs(d) - 0.17)));
+@ windowPanes | Window panes | Split screen | bg=mountains
+  vec2 g = uv * vec2(2.0, 3.0), id = floor(g); float n = hash(id); o = at(uv + (vec2(sin(secs * 1.1 + n * 9.0), cos(secs + n * 7.0))) * 0.045 + (vec2(n, hash(id + 5.0)) - 0.5) * 0.10); o.rgb *= 0.85 + 0.3 * n; vec2 e = (0.5 - abs(fract(g) - 0.5)) / vec2(2.0, 3.0) * unit; o = lay(o, vec3(0.96), smoothstep(0.012, 0.009, min(e.x, e.y)));
+# ---------------------------------------------------------------- Frames
+@ whiteFrame | White frame | Frames | still bg=flowers
+  float d = box(v, unit * 0.5 - 0.055 * size); o = at(to(v * 1.08)); o = lay(o, vec3(1.0), 1.0 - soften(d, 0.002)); o.rgb *= 1.0 - 0.35 * smoothstep(0.02, 0.0, -d) * step(d, 0.0);
+@ blackFrame | Black frame | Frames | still bg=mountains
+  float d = box(v, unit * 0.5 - vec2(0.045, 0.045) * size) - 0.0; o = lay(c, vec3(0.03), 1.0 - soften(d, 0.002)); o = lay(o, vec3(1.0), soften(abs(d + 0.022) - 0.0016, 0.0015)); o = lay(o, vec3(1.0), soften(abs(d - 0.012) - 0.0008, 0.0012) * 0.6);
+@ goldFrame | Gold frame | Frames | tint=#E8B64C bg=couple
+  float d = box(v, unit * 0.5 - 0.075 * size), k = clamp(d / (0.075 * size), 0.0, 1.0), sh = 0.55 + 0.45 * sin(k * 9.0 + 0.5) + 0.35 * pow(max(0.0, sin((v.x + v.y) * 5.0 - secs * 2.0)), 18.0); vec3 g = tint * sh; g *= 0.88 + 0.12 * sin((abs(v.x) > abs(v.y) ? v.y : v.x) * 90.0) * step(0.3, k) * step(k, 0.7); o = lay(c, g, 1.0 - soften(d, 0.002)); o.rgb *= 1.0 - 0.45 * smoothstep(0.03, 0.0, -d) * step(d, 0.0);
+@ neonFrame | Neon frame | Frames | tint=#FF2BD6 bg=night_portrait
+  float d = abs(box(v, unit * 0.5 - 0.075) - 0.03 * size) , a = atan(v.y, v.x); vec3 l = mix(tint, vec3(0.15, 0.85, 1.0), 0.5 + 0.5 * sin(a * 2.0 + secs * 3.0)); float on = 0.85 + 0.15 * sin(secs * 31.0); o.rgb = c.rgb * 0.85; o = light(o, l * (0.012 / (d + 0.008)) * on); o = lay(o, vec3(1.0), soften(d - 0.0028, 0.002) * on);
+@ polaroid | Polaroid | Frames | bg=beach
+  o.rgb = blurred(uv).rgb * 0.8; vec2 q = rot(v, 0.05 * sin(secs * 1.2) - 0.04); vec2 b = vec2(0.33, 0.385) * size; float d = box(q, b); o.rgb *= 1.0 - 0.45 * smoothstep(0.05, 0.0, d); o = lay(o, vec3(0.98, 0.97, 0.94), soften(d, 0.003)); vec2 w = q - vec2(0.0, 0.04 * size); o = lay(o, at(to(w * 1.35)).rgb * vec3(1.06, 1.0, 0.92), soften(box(w, vec2(0.295, 0.30) * size), 0.003));
+@ filmNegative | Film frame | Frames | still bg=city
+  float e = unit.x * 0.5 - abs(v.x), w = 0.085 * size; o = at(to(v * 1.12)); o = lay(o, vec3(0.06, 0.045, 0.04), soften(e - w, 0.002)); float y = mod(v.y - floor(secs * 6.0) * 0.027, 0.082) - 0.041; o = lay(o, vec3(0.95, 0.9, 0.8), soften(box(vec2(e - w * 0.5, y), vec2(0.017, 0.022) * size) - 0.004, 0.002)); o = lay(o, vec3(1.0, 0.6, 0.2), soften(abs(e - w * 0.93) - 0.001, 0.001));
+@ cinemaBars | Cinema bars | Frames | own bg=mountains
+  float h = unit.y * 0.5 - 0.115 * unit.y * size * ease(opens * 1.6) * power; o = cam(vec2(0.0), 1.0 + 0.04 * power, 0.0); o.rgb *= step(abs(v.y), h);
+@ tiltedCard | Tilted card | Frames | tint=#6C5CE7 bg=food
+  float a = 0.13 * sin(secs * 1.1); vec2 q = rot(v, a - 0.10); vec2 b = unit * 0.36 * size; float d = box(q, b) - 0.02; vec3 g = mix(tint, tint.brg, uv.y); o.rgb = g * (0.85 + 0.15 * step(0.5, fract((v.x + v.y) * 7.0))) * c.a; o.rgb *= 1.0 - 0.5 * smoothstep(0.06, -0.01, box(q + vec2(-0.015, 0.025), b) - 0.02); o = lay(o, at(q / (b * 2.0 + 0.04) + 0.5).rgb, soften(d, 0.003));
+@ tornPaper | Torn paper | Frames | bg=portrait
+  vec2 e = unit * 0.5 - abs(v); float w = 0.05 * size + 0.035 * (cloud(v * 13.0 + floor(secs * 3.0) * 7.0)) , d = min(e.x, e.y) - w; o = lay(c, vec3(0.79, 0.64, 0.46) * (0.88 + 0.20 * noise(v * vec2(14.0, 70.0))), soften(d, 0.002)); o = lay(o, vec3(1.0), soften(abs(d - 0.006) - 0.006 - 0.004 * noise(v * 80.0), 0.002)); o.rgb *= 1.0 - 0.3 * smoothstep(0.035, 0.012, d) * step(0.012, d);
+@ roundedFrame | Rounded | Frames | tint=#FF7EB3 bg=sea
+  vec2 b = unit * 0.5 - 0.055; float d = box(v, b - 0.13 * size) - 0.13 * size; o = lay(at(to(v * 1.08)), mix(tint, tint.bgr, 0.5 + 0.5 * sin(v.x * 2.5 + v.y * 3.0 + secs * 1.3)), 1.0 - soften(d, 0.002)); o = lay(o, vec3(1.0), soften(abs(d) - 0.004, 0.002));
+@ floralFrame | Flower frame | Frames | bg=couple
+  o = c; for (int i = 0; i < 2; i++) { float n = (6.0 - float(i)) / size; vec2 g = v * n + float(i) * 0.5, id = floor(g), p = fract(g) - 0.5; vec2 w = abs((id + 0.5 - float(i) * 0.5) / n) / (unit * 0.5); float on = step(0.76, max(w.x, w.y)); p = rot(p + (vec2(hash(id), hash(id + 3.0)) - 0.5) * 0.25, secs * 0.4 + hash(id) * 6.0); float a = atan(p.y, p.x), r = length(p);
+    o = lay(o, vec3(0.32, 0.55, 0.33), on * soften(leaf(rot(p - vec2(0.18, 0.18), 0.78), 0.26), 0.02)); vec3 k = hash(id + 8.0) < 0.34 ? vec3(1.0, 0.62, 0.72) : hash(id + 8.0) < 0.67 ? vec3(1.0) : vec3(0.93, 0.32, 0.45); o = lay(o, k * (0.75 + 0.8 * r), on * soften(r - 0.27 - 0.10 * abs(sin(a * 2.5)), 0.02)); o = lay(o, vec3(1.0, 0.82, 0.3), on * soften(r - 0.085, 0.02)); }
+@ phoneScreen | Phone screen | Frames | bg=dancer
+  float a = 0.04 * sin(secs * 1.5); vec2 q = rot(v, a); vec2 b = vec2(0.215, 0.43) * size; vec3 g = mix(vec3(0.99, 0.55, 0.62), vec3(0.45, 0.42, 0.95), uv.y); o.rgb = g * c.a; float d = box(q, b) - 0.035; o.rgb *= 1.0 - 0.4 * smoothstep(0.06, 0.0, d); o = lay(o, vec3(0.04), soften(d, 0.003)); float in2 = box(q, b - 0.014) - 0.03; o = lay(o, at(q / (2.0 * b + 0.05) * vec2(0.62, 1.0) + 0.5).rgb, soften(in2, 0.003)); o = lay(o, vec3(0.04), soften(box(q - vec2(0.0, b.y - 0.018), vec2(0.045, 0.006)) - 0.007, 0.002)); o = lay(o, vec3(1.0), 0.13 * soften(in2, 0.003) * step(0.0, q.x * 1.6 + q.y - 0.1));
+@ tapeCorners | Taped photo | Frames | still tint=#F3E3A5 bg=balloonsky
+  o.rgb = vec3(0.80, 0.68, 0.54) * (0.9 + 0.12 * noise(v * vec2(30.0, 90.0))) * c.a; vec2 b = unit * 0.5 - 0.10 * size; float d = box(v, b); o.rgb *= 1.0 - 0.4 * smoothstep(0.03, 0.0, d); o = lay(o, vec3(1.0), soften(d, 0.002)); o = lay(o, at(to(v * 1.2)).rgb, soften(box(v, b - 0.018), 0.002)); vec2 q = rot(abs(v) - b, 0.785); o = lay(o, tint, 0.78 * soften(box(q, vec2(0.036, 0.11) * (1.0 + 0.03 * sin(secs * 2.0))), 0.003));
+@ stampEdge | Stamp | Frames | still bg=mountains
+  o.rgb = vec3(0.20, 0.30, 0.42) * c.a; vec2 b = unit * 0.5 - 0.075 * size; float d = box(v, b); vec2 g = mod(v + 0.021, 0.042) - 0.021; float bite = abs(v.x) > b.x - 0.02 ? (length(vec2(abs(v.x) - b.x, g.y)) - 0.0125) : (length(vec2(g.x, abs(v.y) - b.y)) - 0.0125); d = max(d, -bite); o = lay(o, vec3(0.97, 0.95, 0.90), soften(d, 0.002)); o = lay(o, at(to(v * 1.3)).rgb, soften(box(v, b - 0.045 * size), 0.002)); float m = abs(length(v - vec2(b.x - 0.14, -b.y + 0.16)) - 0.10) - 0.003; o = lay(o, vec3(0.1, 0.1, 0.25), 0.6 * soften(m, 0.002) * step(0.35, noise(v * 60.0)));
+# ---------------------------------------------------------------- Motion
+@ spinAround | Spin | Motion | own bg=food
+  o = cam(vec2(0.0), 1.0 + 0.45 * power, secs * 1.6 * power);
+@ spinIn | Spin in | Motion | own bg=flowers
+  float k = pow(1.0 - opens, 3.0) * power; vec2 q = rot(v, k * 7.0) * (1.0 + 5.0 * k); vec2 w = q / unit + 0.5; o = abs(w.x - 0.5) < 0.5 && abs(w.y - 0.5) < 0.5 ? at(w) : vec4(blurred(uv).rgb * 0.35, c.a);
+@ flipOver | Flip | Motion | own bg=portrait
+  float a = secs * 2.0 * power, k = cos(a), z = 1.0 + 0.35 * sin(a) * v.x * 2.0; vec2 q = vec2(v.x / (abs(k) < 0.02 ? 0.02 : k), v.y) * z; o = abs(q.x) < unit.x * 0.5 && abs(q.y) < unit.y * 0.5 ? at(to(q)) : vec4(0.05, 0.05, 0.09, c.a); o.rgb *= 0.55 + 0.45 * abs(k);
+@ rollAway | Rolling | Motion | own bg=balloonsky
+  float f = fract(secs * 0.4); vec2 q = rot(v - vec2((f - 0.5) * 2.4 * unit.x, 0.0) * power, -(f - 0.5) * 9.0 * power); float d = length(q) - 0.42; o = mix(vec4(blurred(uv).rgb * 0.5, c.a), at(to(q)), soften(d, 0.004)); o = mix(c, o, step(0.01, power));
+@ swipeUp | Swipe | Motion | own bg=beach
+  float f = secs * 0.75, e = floor(f) + ease(fract(f) * 2.4), k = fract(f) * 2.4 < 1.0 ? sin(fract(f) * 2.4 * 3.14159) : 0.0; vec2 q = vec2(uv.x, uv.y - e * power); o = smear(vec2(q.x, fract(q.y)), vec2(0.0, 0.16 * k * power)); o.rgb *= 1.0 - 0.9 * smoothstep(0.012, 0.0, min(fract(q.y), 1.0 - fract(q.y))) * step(0.01, k);
+@ bounceIn | Bounce in | Motion | own bg=party
+  float y = (1.0 - bounceOut(opens * 1.05)) * unit.y * power; vec2 q = v - vec2(0.0, y); o = q.y < -unit.y * 0.5 ? vec4(vec3(0.03), c.a) : at(to(q));
+@ stretchy | Stretch | Motion | own bg=dancer
+  float k = sin(secs * 3.0) * 0.30 * power; o = at(to(vec2(v.x * (1.0 + k), v.y * (1.0 - k * 0.75)) * 0.88));
+@ infiniteZoom | Infinite zoom | Motion | own bg=road
+  float f = fract(secs * 0.4), z = exp2(f * 1.6); o = at(to(v / z)); for (int i = 1; i < 4; i++) { float s2 = z * exp2(-1.6 * float(i)); vec2 q = v / s2; float d = max(abs(q.x) / unit.x, abs(q.y) / unit.y); o = mix(o, at(to(q)), smoothstep(0.5, 0.42, d) * power); }
+@ infiniteGrid | Infinite grid | Motion | own bg=flowers
+  vec2 q = rot(v, 0.35 * power) * (1.0 + 1.6 * power) / size + vec2(secs * 0.24, secs * 0.17) * power; vec2 g = q / unit + 0.5; float n = mod(floor(g.x) + floor(g.y), 2.0); g = fract(g); if (n > 0.5) g.x = 1.0 - g.x; o = at(g); vec2 e = 0.5 - abs(g - 0.5); o.rgb *= 1.0 - power * smoothstep(0.022, 0.014, min(e.x, e.y));
+@ cubeSpin | Cube | Motion | own bg=mountains
+  float a = secs * 1.1; o = vec4(0.04, 0.04, 0.10, c.a); float best = 9.0; for (int i = 0; i < 4; i++) { float b = a + float(i) * 1.5708, k = sin(b), m = cos(b); float den = m + k * v.x * 1.1; if (m < -0.35) continue; float x = (v.x * 1.9 - k * 0.62) / (m - v.x * -k * 0.62); float z = m * 0.5 - x * k * 0.5; float y = v.y * (1.55 - z * 0.75); if (abs(x) < 0.62 && abs(y) < 0.62 && -z < best) { best = -z; o = at(vec2(x, y) / 1.24 + 0.5); o.rgb *= 0.35 + 0.65 * clamp(m, 0.0, 1.0); } den = 0.0; } o = mix(c, o, step(0.01, power));
+@ pageCurl | Page curl | Motion | own bg=portrait
+  float f = 0.5 - 0.5 * cos(secs * 1.2), e = mix(0.95, -0.15, f * power), d = v.x * 0.80 - v.y * 0.60 - (e - 0.35) , R = 0.13; o = c; vec2 n = vec2(0.80, -0.60);
+  if (d > 0.0) { o = vec4(vec3(0.16, 0.15, 0.20) * (0.55 + 0.45 * smoothstep(0.0, 0.35, d)), c.a); if (d < R) { float w = asin(d / R) * R; vec2 q = v - n * d + n * w; vec2 b = v - n * d + n * (R * 3.14159 - w); if (abs(b.x) < unit.x * 0.5 && abs(b.y) < unit.y * 0.5) o = vec4(mix(vec3(0.95), at(to(b)).rgb, 0.18) * (0.6 + 0.4 * sqrt(1.0 - d * d / R / R)), c.a); else if (abs(q.x) < unit.x * 0.5 && abs(q.y) < unit.y * 0.5) o = vec4(at(to(q)).rgb * (0.45 + 0.55 * sqrt(1.0 - d * d / R / R)), c.a); } }
+  else { vec2 b = v - n * d + n * (R * 3.14159 - d); if (abs(b.x) < unit.x * 0.5 && abs(b.y) < unit.y * 0.5) o = vec4(mix(vec3(0.97), at(to(b)).rgb, 0.18), c.a); else o.rgb *= 1.0 - 0.35 * smoothstep(-0.12, 0.0, d); }
+@ pendulumHang | Hanging photo | Motion | own bg=couple
+  float a = 0.24 * sin(secs * 2.4) * power; vec2 h = vec2(0.0, unit.y * 0.5 + 0.1); vec2 q = rot(v - h, a) + h; vec2 b = unit * 0.5 * 0.80; float d = box(q + vec2(0.0, 0.03), b); o.rgb = vec3(0.86, 0.80, 0.72) * c.a; o.rgb *= 1.0 - 0.4 * smoothstep(0.05, 0.0, d); o = lay(o, vec3(1.0), soften(d, 0.003)); o = lay(o, at((q + vec2(0.0, 0.03)) / b * 0.5 / 0.95 + 0.5).rgb, soften(d + 0.018, 0.003)); o = lay(o, vec3(0.25), soften(max(abs(abs(q.x) - 0.06 - max(0.0, 0.0)) - 0.002, -(d)), 0.002)); o = mix(c, o, step(0.01, power));
+# ---------------------------------------------------------------- Sky
+@ movingClouds | Moving clouds | Sky | tint=#FFFFFF bg=balloonsky
+  float y = smoothstep(0.30, 0.75, uv.y); float n = cloud(vec2(v.x * 3.2 / size + secs * 0.30, v.y * 6.5 / size)) + 0.25 * cloud(vec2(v.x * 8.0 + secs * 0.5, v.y * 15.0)); o = lay(c, tint * (0.80 + 0.35 * smoothstep(0.5, 0.9, n)), smoothstep(0.55, 0.88, n) * y * 0.95);
+@ twinkleStars | Stars | Sky | tint=#FFFFFF bg=night
+  float n = 0.0; SPOTS(3, 12.0) float q = pow(0.5 + 0.5 * sin(secs * (2.0 + 4.0 * r) + w * 40.0), 3.0); n += step(0.55, r) * q * (0.045 / (length(p) + 0.03)) * smoothstep(0.5, 0.1, length(p)); } o = light(c, tint * n * 1.1 * smoothstep(0.15, 0.6, uv.y));
+@ starryNight | Starry night | Sky | bg=mountains
+  float y = smoothstep(0.35, 0.95, uv.y); vec3 sky = mix(vec3(0.05, 0.10, 0.32), vec3(0.01, 0.02, 0.12), uv.y); o.rgb = mix(c.rgb * vec3(0.30, 0.38, 0.72), sky, y * 0.8); vec2 q = v * 4.0; float a = cloud(q * 0.6) * 9.0 + secs * 0.8; float sw = 0.5 + 0.5 * sin(length(q - vec2(0.8, 1.2)) * 9.0 + a); o = light(o, vec3(0.25, 0.42, 0.75) * sw * 0.45 * y); SPOTS(2, 7.0) float d = length(p); o = light(o, vec3(1.0, 0.88, 0.45) * step(0.62, r) * y * (0.45 + 0.55 * sin(d * 60.0 - secs * 4.0)) * smoothstep(0.32, 0.0, d) * 1.3); }
+@ galaxySpiral | Galaxy | Sky | bg=night
+  float r0 = length(v * vec2(1.0, 1.7)), a = atan(v.y * 1.7, v.x); float arm = 0.5 + 0.5 * sin(a * 2.0 + log(r0 + 0.02) * 6.0 + secs * 1.0); vec3 l = mix(vec3(0.45, 0.25, 0.95), vec3(0.2, 0.7, 1.0), r0 * 2.0) * pow(arm, 2.0) * smoothstep(0.55 * size, 0.05, r0) + vec3(1.0, 0.85, 0.65) * exp(-r0 * 15.0) * 1.3; l *= 0.65 + 0.7 * noise(rot(v, secs * 0.2) * 22.0); float n = 0.0; SPOTS(2, 16.0) n += step(0.7, r) * smoothstep(0.08, 0.0, length(p)); } o.rgb = c.rgb * 0.55; o = light(o, l * 1.15 + n * 0.7);
+@ milkyWay | Milky way | Sky | bg=mountains
+  float y = smoothstep(0.30, 0.8, uv.y); vec2 q = rot(v, 0.85); float band = exp(-q.y * q.y * 26.0 / size), n = cloud(q * vec2(4.0, 9.0) + vec2(secs * 0.10, 0.0)); o.rgb = mix(c.rgb * 0.5, vec3(0.02, 0.03, 0.12), y * 0.85); vec3 l = mix(vec3(0.42, 0.40, 0.85), vec3(1.0, 0.72, 0.62), n) * band * smoothstep(0.25, 0.8, n) * 1.25; float st = 0.0; SPOTS(3, 15.0) st += step(0.55, r) * smoothstep(0.09, 0.0, length(p)) * (0.55 + 0.45 * sin(secs * 3.0 + w * 30.0)); } o = light(o, (l + st * (0.35 + band)) * y);
+@ moonGlow | Moon glow | Sky | tint=#DCE8FF bg=night
+  vec2 m = vec2(0.16, 0.24 + 0.015 * sin(secs * 0.8)); float r = length(v - m), R = 0.105 * size; o.rgb = c.rgb * vec3(0.50, 0.60, 0.88); o = light(o, tint * (0.055 / (r + 0.06)) * 0.9); float cr = cloud((v - m) * 22.0 / size); o = lay(o, tint * (0.80 + 0.30 * cr), soften(r - R, 0.003)); o = lay(o, vec3(0.35, 0.40, 0.58), smoothstep(0.55, 0.85, cloud(vec2(v.x * 4.0 + secs * 0.35, v.y * 11.0))) * 0.55 * smoothstep(0.0, 0.3, uv.y - 0.4));
+@ auroraLights | Aurora | Sky | tint=#2BFFA0 bg=snowcabin
+  o.rgb = c.rgb * 0.72; for (int i = 0; i < 3; i++) { float k = float(i), x = v.x * 2.2 + k * 1.7; float y0 = 0.14 + 0.10 * k + 0.08 * sin(x * 2.0 + secs * 0.8 + k) + 0.05 * noise(vec2(x * 4.0, secs * 0.6)); float d = v.y - y0; float ray = 0.55 + 0.45 * noise(vec2(x * 16.0 + secs * 1.5, k)); o = light(o, mix(tint, vec3(0.65, 0.25, 1.0), clamp(d * 4.0, 0.0, 1.0)) * step(0.0, d) * exp(-d * 7.0 / size) * smoothstep(0.0, 0.02, d) * ray * 0.85); }
+@ lightningStorm | Lightning | Sky | tint=#BFD4FF bg=city
+  float n = floor(secs * 1.6), f = fract(secs * 1.6), k = exp(-7.0 * f) * (0.6 + 0.4 * step(0.5, fract(f * 9.0))); float x0 = (hash(n) - 0.5) * 0.6, y = 0.5 - v.y / unit.y; float path = x0 + (noise(vec2(y * 7.0, n)) - 0.5) * 0.35 + (noise(vec2(y * 28.0, n + 4.0)) - 0.5) * 0.09; float side = x0 + (noise(vec2(y * 9.0, n + 8.0)) - 0.5) * 0.8 * max(0.0, y - 0.35) + (path - x0) * 1.0; float d = abs(v.x - path), e = abs(v.x - side - 0.25 * max(0.0, y - 0.35)); o.rgb = c.rgb * (0.42 + 0.9 * k); o = light(o, tint * k * (0.009 * size / (d + 0.003) + 0.004 * size / (e + 0.003) * step(0.35, y)));
+@ cometPass | Comet | Sky | tint=#9FD8FF bg=night
+  float f = fract(secs * 0.38); vec2 h = mix(vec2(0.62, 0.52), vec2(-0.68, -0.05), f), q = rot(v - h, -0.41); float tail = exp(-max(q.x, 0.0) * 3.6 / size) * step(0.0, q.x) * exp(-abs(q.y) * (32.0 / (0.35 + max(q.x, 0.0) * 1.8))); o = light(c, tint * (tail * 1.2 + 0.010 * size / (length(q) + 0.004)) + vec3(1.0) * exp(-length(q) * 70.0)); float n = noise(vec2(q.x * 40.0 + secs * 9.0, q.y * 90.0)); o = light(o, tint * tail * n * 0.6);
+@ meteorShower | Meteor shower | Sky | tint=#FFF3D0 bg=mountains
+  o.rgb = c.rgb * 0.62; for (int i = 0; i < 9; i++) { float n = float(i), t2 = secs * (0.55 + 0.4 * hash(n)) + hash(n + 5.0) * 3.0, m = floor(t2), f = fract(t2) * 1.5; vec2 h = vec2(hash(n + m * 7.0) * 1.3 - 0.4, 0.6 - 0.15 * hash(n + m)) + vec2(-0.62, -0.52) * f; vec2 q = rot(v - h, -0.70); o = light(o, tint * step(0.0, q.x) * exp(-q.x * 12.0 / size) * smoothstep(0.0045 * size, 0.0, abs(q.y)) * step(f, 1.0) * (1.0 - f) * 1.9); }
+@ sunriseSky | Sunrise | Sky | tint=#FFB04A bg=mountains
+  float h = -0.12 + 0.30 * ease(fract(secs * 0.2) * 1.4), r = length(v - vec2(0.0, h)); float ray = 0.5 + 0.5 * sin(atan(v.x, v.y - h) * 14.0 + secs * 0.5); o.rgb = c.rgb * mix(vec3(0.42, 0.34, 0.62), vec3(1.05, 0.95, 0.85), clamp(h * 3.0 + 0.45, 0.0, 1.0)); o = light(o, tint * (exp(-r * 4.2 / size) * 1.1 + 0.16 * ray * exp(-r * 2.0)) + vec3(1.0, 0.95, 0.8) * soften(r - 0.075 * size, 0.012));
+@ rainbowArc | Rainbow in the sky | Sky | bg=forest
+  float r = length((v - vec2(0.05, -0.28)) * vec2(1.0, 1.15)), k = (r - 0.50) / (0.11 * size); o = light(c, hue(0.80 - k * 0.80) * step(0.0, k) * step(k, 1.0) * sin(clamp(k, 0.0, 1.0) * 3.14159) * 0.75 * smoothstep(-0.30, 0.15, v.y) * (0.75 + 0.25 * sin(secs * 1.3 + v.x * 4.0)));
+# ---------------------------------------------------------------- Weather
+@ heavySnow | Heavy snow | Weather | tint=#FFFFFF bg=snowcabin
+  o.rgb = mix(c.rgb, vec3(0.82, 0.88, 0.96) * c.a, 0.22); MANY(4, 7.0, 0.55, 0.10) p.x += secs * 0.0; o = lay(o, tint, soften(length(p) - 0.10 - 0.09 * r, 0.09) * (0.95 - 0.12 * k)); }
+@ snowflakes | Snowflakes | Weather | tint=#FFFFFF bg=snowcabin
+  o = c; MANY(2, 4.5, 0.18, 0.12) o = lay(o, tint, soften(flake(rot(p, secs * (r - 0.5) * 2.0 + w * 6.0), 0.17 + 0.10 * r), 0.018) * step(0.25, w)); }
+@ rainOnGlass | Rain on glass | Weather | own bg=city
+  vec2 d = vec2(0.0); float in2 = 0.0; for (int i = 0; i < 2; i++) { float k = float(i), z = (4.2 + 4.0 * k) / size; vec2 g = v * vec2(z, z * 0.55), id; id.x = floor(g.x); g.y += secs * (0.35 + 0.25 * k) * (0.6 + hash(vec2(id.x, k))) + hash(vec2(id.x, k + 4.0)) * 7.0; id.y = floor(g.y); vec2 p = fract(g) - 0.5; p.x += (hash(id) - 0.5) * 0.5; float r = 0.16 + 0.12 * hash(id + 3.0), l = length(p * vec2(1.0, 1.7)), m = smoothstep(r, r * 0.6, l) * step(0.3, hash(id + 9.0)); d += p * m * 1.1 / z * 2.4; float trail = smoothstep(0.05, 0.0, abs(p.x)) * step(0.0, p.y) * smoothstep(0.5, 0.0, p.y) * step(0.3, hash(id + 9.0)); in2 = max(in2, max(m, trail * 0.7)); }
+  vec4 q = at(uv - d); o = mix(vec4(blurred(uv).rgb * vec3(0.78, 0.86, 0.96), c.a), q, in2); o.rgb += in2 * 0.10; o = mix(c, o, power);
+@ frostEdges | Frost | Weather | tint=#E6F4FF bg=snowcabin
+  float e = min(unit.x * 0.5 - abs(v.x), unit.y * 0.5 - abs(v.y)); float a = noise(v * 26.0), n = abs(noise(v * 13.0 + a) - 0.5) * 2.0, m = abs(noise(v * 38.0 - a * 2.0) - 0.5) * 2.0; float k = smoothstep(0.26 * size * (0.75 + 0.35 * ease(opens)), 0.0, e + n * 0.09 + m * 0.03); o = lay(mix(c, blurred(uv), k), tint * (0.80 + 0.35 * (1.0 - n)), k * (0.45 + 0.55 * pow(1.0 - m, 5.0))); o.rgb += 0.35 * k * step(0.985, hash(floor(v * 260.0) + floor(secs * 5.0)));
+@ smokeDrift | Smoke | Weather | tint=#C9CCD6 bg=concert
+  vec2 q = vec2(v.x * 2.6, v.y * 1.9 - secs * 0.42) / size; float a = cloud(q * 1.1); float n = cloud(q + vec2(a * 1.8, a * 1.1 - secs * 0.1)); o = lay(c, tint * (0.50 + 0.65 * n), smoothstep(0.36, 0.85, n + 0.35 * (0.35 - uv.y)) * 0.92);
+@ windLeaves | Wind and leaves | Weather | tint=#E2761B bg=forest
+  o = cam(vec2(0.006 * sin(secs * 5.0), 0.0), 1.02, 0.0); for (int i = 0; i < 16; i++) { float n = float(i), f = fract(secs * (0.22 + 0.22 * hash(n)) + hash(n + 2.0)); vec2 m = vec2(-0.72 + 1.5 * f, (hash(n + 7.0) - 0.5) * 1.2 * unit.y + 0.10 * sin(f * 11.0 + n)); vec2 q = rot(v - m, secs * (2.0 + 3.0 * hash(n + 1.0)) + n); q.x /= 0.35 + 0.65 * abs(sin(secs * 3.0 + n * 2.0)); vec3 k = mix(tint, hash(n + 4.0) > 0.5 ? vec3(0.80, 0.16, 0.10) : vec3(0.95, 0.75, 0.15), hash(n + 9.0)); float z = (0.028 + 0.022 * hash(n + 3.0)) * size; o = lay(o, k * (0.7 + 0.5 * step(0.0, q.x)), soften(leaf(q, z), 0.003)); }
+@ fallingPetals | Falling petals | Weather | tint=#FFB3C9 bg=couple
+  o = c; MANY(3, 5.5, 0.16, 0.22) vec2 q = rot(p, secs * (r - 0.3) * 2.0 + w * 6.0); q.x /= 0.45 + 0.55 * abs(sin(secs * 1.6 + w * 9.0)); float d = max(leaf(q, 0.17 + 0.05 * r), 0.06 - length(q - vec2(0.0, 0.17))); o = lay(o, tint * (0.82 + 0.3 * smoothstep(-0.15, 0.15, q.y)), soften(d, 0.025) * step(0.35, w)); }
+@ sandStorm | Sand storm | Weather | tint=#D9A55B bg=beach
+  float n = cloud(vec2(v.x * 3.0 + secs * 2.6, v.y * 5.0 + 0.5 * sin(secs + v.x * 4.0))), g = noise(vec2(v.x * 60.0 + secs * 55.0, v.y * 210.0)); o.rgb = mix(c.rgb, c.rgb * tint * 1.5, 0.55); o = lay(o, tint * (0.75 + 0.45 * n), smoothstep(0.22, 0.70, n) * 0.92 * size); o = lay(o, tint * 1.25, smoothstep(0.80, 0.95, g) * 0.6);
+@ stormRain | Thunder rain | Weather | bg=city
+  float f = fract(secs * 0.55), k = exp(-9.0 * f) + 0.6 * step(0.12, f) * exp(-13.0 * (f - 0.12)); vec2 q = rot(v, 0.22); o.rgb = c.rgb * vec3(0.42, 0.48, 0.60) * (1.0 + 2.2 * k); for (int i = 0; i < 3; i++) { float n = float(i); vec2 g = vec2(q.x * (34.0 + 18.0 * n), q.y * (2.6 + n) + secs * (6.5 + 1.8 * n)) / vec2(size, 1.0), id = floor(g); g = fract(g); o = light(o, vec3(0.72, 0.80, 0.95) * smoothstep(0.10, 0.0, abs(g.x - 0.5)) * smoothstep(0.0, 0.7, g.y) * step(0.45, hash(id + n)) * (0.55 - 0.12 * n)); } o = light(o, vec3(0.5, 0.55, 0.7) * smoothstep(0.22, 0.0, uv.y) * noise(vec2(uv.x * 60.0, secs * 20.0)) * 0.7);
+@ hailBounce | Hail | Weather | tint=#F2F8FF bg=road
+  o.rgb = c.rgb * vec3(0.80, 0.86, 0.94); for (int i = 0; i < 26; i++) { float n = float(i), t2 = secs * (1.0 + 0.4 * hash(n)) + hash(n + 3.0) * 5.0, m = floor(t2), f = fract(t2), x = (hash(n + m * 3.0) - 0.5) * unit.x, fl = -unit.y * (0.30 + 0.18 * hash(n + m)); float y = f < 0.55 ? mix(unit.y * 0.55, fl, f / 0.55) : fl + 0.13 * sin((f - 0.55) / 0.45 * 3.14159); vec2 q = v - vec2(x + max(0.0, f - 0.55) * 0.12 * (hash(n) - 0.5), y); if (f < 0.55) q.y *= 0.35; o = lay(o, tint, soften(length(q) - 0.0085 * size, 0.003)); }
+@ sunShower | Sun shower | Weather | tint=#FFE6A3 bg=forest
+  float a = atan(v.x + 0.45, 0.75 - v.y), ray = smoothstep(0.35, 0.85, noise(vec2(a * 13.0, secs * 0.35))); o = light(c, tint * ray * 0.50 * smoothstep(1.3, 0.1, length(v - vec2(-0.45, 0.55)))); MANY(3, 13.0, 1.5, 0.0) p.y *= 0.16; o = light(o, vec3(0.95, 0.97, 1.0) * soften(length(p) - 0.035, 0.03) * step(0.35, r)); }
+# ---------------------------------------------------------------- Particles
+@ floatingHearts | Hearts | Particles | tint=#FF3B6B bg=couple
+  o = c; MANY(3, 4.2, -0.20, 0.16) float z2 = 0.13 + 0.10 * r; o = lay(o, mix(tint, vec3(1.0, 0.78, 0.86), w * 0.8), soften(heart(p / z2) * z2, 0.014) * step(0.35, w) * (1.0 - 0.18 * k)); }
+@ soapBubbles | Bubbles | Particles | bg=beach
+  o = c; MANY(3, 3.6, -0.14, 0.16) float R = 0.14 + 0.15 * r, d = length(p); if (w > 0.4) { float e = smoothstep(R, R * 0.55, d); float rim = smoothstep(R, R - 0.012, d) * (1.0 - e); o = light(o, hue(atan(p.y, p.x) / TAU + d * 3.0 + secs * 0.2) * rim * 0.75 + vec3(1.0) * soften(length(p - vec2(-0.32, 0.36) * R) - 0.17 * R, 0.02) * 0.9 + 0.07 * step(d, R)); } }
+@ glitterRain | Glitter | Particles | tint=#FFE08A bg=party
+  float n = 0.0; MANY(4, 17.0, 0.16, 0.05) float fl = pow(max(0.0, sin(secs * (5.0 + 6.0 * r) + w * 50.0)), 6.0); n += soften(box(rot(p, w * 6.0 + secs), vec2(0.10, 0.07)), 0.05) * (0.12 + 1.5 * fl); } o = light(c, tint * n);
+@ confettiDrop | Confetti | Particles | bg=couple
+  o = c; MANY(3, 8.0, 0.24, 0.14) vec2 q = rot(p, secs * (r - 0.5) * 5.0 + w * 6.0); q.y /= 0.25 + 0.75 * abs(cos(secs * (2.0 + 3.0 * w) + r * 9.0)); float d = r < 0.5 ? box(q, vec2(0.17, 0.09)) : length(q) - 0.12; o = lay(o, party(r * 50.0 + k), soften(d, 0.03) * step(0.3, w)); }
+@ fireworks | Fireworks | Particles | bg=city
+  o.rgb = c.rgb * 0.62; for (int i = 0; i < 4; i++) { float n = float(i), t2 = secs * 0.62 + n * 0.27, m = floor(t2) + n * 9.0, f = fract(t2); vec2 h = vec2((hash(m) - 0.5) * 0.7, 0.05 + 0.30 * hash(m + 2.0)), q = v - h - vec2(0.0, -0.13 * f * f); float a = atan(q.y, q.x), r = length(q), R = 0.33 * size * (1.0 - pow(1.0 - f, 3.0)); float sp = pow(0.5 + 0.5 * cos(a * 20.0 + hash(m) * 6.0), 6.0); float fade = (1.0 - f) * (1.0 - f) * 2.2; o = light(o, hue(hash(m + 5.0)) * 0.8 * sp * fade * (smoothstep(0.045, 0.0, abs(r - R)) * 1.6 + 0.5 * step(r, R) * smoothstep(R * 0.3, R, r)) + vec3(1.0, 0.9, 0.7) * exp(-r * 30.0) * exp(-14.0 * f)); }
+@ goldDust | Gold dust | Particles | tint=#FFC247 bg=dancer
+  float n = 0.0; vec2 keep = v; MANY(4, 24.0, -0.05, 0.10) n += smoothstep(0.17 * r, 0.0, length(p)) * (0.30 + 0.9 * pow(0.5 + 0.5 * sin(secs * 3.0 + w * 40.0), 4.0)) * step(0.35, w); } float band = cloud(vec2(keep.x * 2.5 + secs * 0.3, keep.y * 2.5)); o.rgb = c.rgb * 0.85; o = light(o, tint * (n * (0.35 + 1.3 * band) + 0.20 * smoothstep(0.45, 0.8, band)));
+@ fireflies | Fireflies | Particles | tint=#D8FF5A bg=forest
+  o.rgb = c.rgb * vec3(0.42, 0.52, 0.60); for (int i = 0; i < 18; i++) { float n = float(i); vec2 m = vec2(noise(vec2(secs * 0.35 + n * 7.0, n)), noise(vec2(n, secs * 0.32 + n * 5.0))) - 0.5; m = m * unit * 0.9 + (vec2(hash(n), hash(n + 4.0)) - 0.5) * unit * 0.7; float k = pow(0.5 + 0.5 * sin(secs * (1.4 + hash(n)) + n * 2.0), 3.0); o = light(o, tint * k * 0.0075 * size / (length(v - m) + 0.006)); }
+@ feathers | Feathers | Particles | tint=#FFFFFF bg=balloonsky
+  o = c; MANY(2, 3.0, 0.09, 0.30) vec2 q = rot(p, 0.9 * sin(secs * (0.9 + r) + w * 7.0) + w * 6.0); q.x += q.y * q.y * 0.5; float d = leaf(q, 0.27); float barbs = 0.82 + 0.18 * sin((q.y + abs(q.x) * 1.4) * 95.0); o = lay(o, tint * barbs, soften(d, 0.012) * step(0.45, w)); o = lay(o, vec3(0.72, 0.70, 0.68), soften(max(abs(q.x) - 0.007, abs(q.y + 0.05) - 0.27), 0.006) * step(0.45, w)); }
+@ butterflies | Butterflies | Particles | tint=#FF8A2B bg=flowers
+  o = c; for (int i = 0; i < 9; i++) { float n = float(i); vec2 m = (vec2(noise(vec2(secs * 0.22 + n * 9.0, n)), noise(vec2(n * 3.0, secs * 0.25 + n * 4.0))) - 0.5) * unit * 1.5; vec2 q = rot(v - m, 0.6 * sin(secs * 0.7 + n)) / (0.055 * size * (0.8 + 0.6 * hash(n))); float fl = 0.25 + 0.75 * abs(sin(secs * 7.0 + n * 2.0)); vec2 w = vec2(abs(q.x) / fl, q.y); vec3 k = n < 3.0 ? tint : n < 6.0 ? vec3(0.30, 0.55, 1.0) : vec3(1.0, 0.85, 0.25); float d = wing(w, 1.0); o = lay(o, vec3(0.08, 0.05, 0.08), soften(d - 0.05, 0.05)); o = lay(o, k * (0.75 + 0.35 * sin(length(w) * 9.0)), soften(d + 0.12, 0.05)); o = lay(o, vec3(0.06), soften(length(q * vec2(6.0, 1.0)) - 0.62, 0.1)); }
+@ whiteDoves | Doves | Particles | tint=#FFFFFF bg=church
+  o = c; for (int i = 0; i < 6; i++) { float n = float(i), f = fract(secs * (0.10 + 0.05 * hash(n)) + n * 0.171); vec2 m = vec2(-0.75 + 1.5 * f, -0.28 + 0.60 * f + 0.09 * n - 0.25 + 0.03 * sin(secs * 2.0 + n)); float z = (0.12 + 0.10 * hash(n + 6.0)) * size; vec2 q = rot(v - m, -0.25) / z; float fl = sin(secs * 8.0 + n * 2.0), d = bird(q, fl); o = lay(o, tint * (0.86 + 0.14 * q.y), soften(d, 0.03)); }
+@ balloonsUp | Balloons | Particles | bg=beach
+  o = c; for (int i = 0; i < 11; i++) { float n = float(i), f = fract(secs * (0.13 + 0.08 * hash(n)) + hash(n + 2.0)); vec2 m = vec2((hash(n + 7.0) - 0.5) * unit.x * 1.05 + 0.02 * sin(secs * 1.5 + n), -0.75 * unit.y + 1.6 * unit.y * f); float z = (0.055 + 0.030 * hash(n + 4.0)) * size; vec2 q = (v - m) / z; float st = max(abs(q.x + 0.12 * sin(q.y * 3.0)) - 0.03, abs(q.y + 2.4) - 1.3); o = lay(o, vec3(0.95), soften(st, 0.03) * 0.7); vec2 e = vec2(q.x, q.y * 0.84 + (q.y < 0.0 ? 0.10 * q.x * q.x : 0.0)); vec3 k = party(n * 3.0 + 2.0); o = lay(o, k * (0.80 + 0.30 * q.y), soften(length(e) - 1.0, 0.04)); o = lay(o, vec3(1.0), 0.65 * soften(length((q - vec2(-0.38, 0.42)) * vec2(1.6, 1.0)) - 0.24, 0.12)); }
+@ starFall | Falling stars | Particles | tint=#FFD84A bg=night_portrait
+  o = c; MANY(3, 5.0, 0.18, 0.06) vec2 q = rot(p, secs * (r - 0.5) * 3.0 + w * 6.0); o = lay(o, tint * (0.85 + 0.3 * r), soften(star(q, 0.17 + 0.06 * r, 5.0, 0.42), 0.02) * step(0.4, w)); }
+@ musicNotes | Music notes | Particles | tint=#FFFFFF bg=portrait
+  o = c; MANY(2, 4.0, -0.17, 0.18) vec2 q = rot(p, 0.35 * sin(secs * 2.0 + w * 8.0)); float d = length(rot(q - vec2(-0.05, -0.12), 0.4) * vec2(1.0, 1.4)) - 0.075; d = min(d, box(q - vec2(0.018, 0.03), vec2(0.011, 0.15))); d = min(d, r < 0.5 ? box(rot(q - vec2(0.065, 0.135), 0.55), vec2(0.06, 0.020)) : min(box(q - vec2(0.09, 0.165), vec2(0.08, 0.022)), min(box(q - vec2(0.16, 0.03), vec2(0.011, 0.15)), length(rot(q - vec2(0.092, -0.12), 0.4) * vec2(1.0, 1.4)) - 0.075))); o = lay(o, mix(tint, party(r * 40.0), 0.45), soften(d, 0.016) * step(0.4, w)); }
+@ emberSparks | Embers | Particles | tint=#FF7A1F bg=night
+  o = light(c, tint * smoothstep(0.35, 0.0, uv.y) * 0.35 * (0.8 + 0.3 * noise(vec2(secs * 5.0, uv.x * 5.0)))); MANY(4, 9.0, -0.60, 0.20) float life = smoothstep(0.55, -0.45, v.y / unit.y); vec2 q = p * vec2(1.0, 0.55); o = light(o, mix(tint, vec3(1.0, 0.85, 0.4), r) * smoothstep(0.075, 0.0, length(q)) * life * 1.7 * step(0.35, w)); }
+@ moneyRain | Money rain | Particles | tint=#4FA86A bg=city
+  o = c; MANY(3, 4.0, 0.26, 0.16) vec2 q = rot(p, 0.7 * sin(secs * (1.0 + r) + w * 6.0) + r); q.y /= 0.30 + 0.70 * abs(cos(secs * 2.0 + w * 9.0)); float d = box(q, vec2(0.24, 0.115)); float on = step(0.35, w); o = lay(o, tint, soften(d, 0.012) * on); o = lay(o, tint * 1.6 + 0.12, (soften(abs(d + 0.025) - 0.006, 0.008) + soften(length(q) - 0.06, 0.01)) * on); }
+@ inkSplash | Ink splashes | Particles | bg=boxer
+  o = c; for (int i = 0; i < 6; i++) { float n = float(i), t2 = secs * 0.45 + n * 0.167, m = floor(t2) * 6.0 + n, f = fract(t2); vec2 q = v - (vec2(hash(m), hash(m + 3.0)) - 0.5) * unit * 0.9; float a = atan(q.y, q.x), R = (0.05 + 0.10 * hash(m + 5.0)) * size * (1.0 - exp(-9.0 * f)); float d = length(q) - R * (0.75 + 0.55 * pow(noise(vec2(a * 3.0 + m * 9.0, m)), 2.0) + 0.25 * sin(a * 9.0 + m)); o = lay(o, party(m * 3.0), soften(d, 0.004) * (1.0 - ease(f * 4.0 - 3.0))); }
+# ---------------------------------------------------------------- Holiday
+@ christmasLights | Christmas lights | Holiday | bg=snowcabin
+  o.rgb = c.rgb * 0.88; for (int j = 0; j < 2; j++) { float m = float(j), x = v.x * 9.0 / size + m * 0.5, y0 = unit.y * 0.5 - 0.055 - m * 0.10 - 0.030 * pow(sin(v.x * (7.0 + m) + m), 2.0); float id = floor(x), gx = (fract(x) - 0.5) * size / 9.0, xb = (id + 0.5 - m * 0.5) * size / 9.0, yb = unit.y * 0.5 - 0.055 - m * 0.10 - 0.030 * pow(sin(xb * (7.0 + m) + m), 2.0) - 0.022; o = lay(o, vec3(0.03, 0.15, 0.07), soften(abs(v.y - y0) - 0.002, 0.0015)); vec2 q = vec2(gx, v.y - yb); float n = mod(id + m * 2.0, 4.0); vec3 k = n < 0.5 ? vec3(1.0, 0.18, 0.15) : n < 1.5 ? vec3(0.25, 1.0, 0.35) : n < 2.5 ? vec3(1.0, 0.80, 0.20) : vec3(0.30, 0.60, 1.0); float on = 0.30 + 0.70 * step(0.5, fract(secs * 0.9 + id * 0.5)); o = light(o, k * on * 0.012 / (length(q) + 0.012)); o = lay(o, mix(k, vec3(1.0), 0.45 * on) * (0.45 + 0.55 * on), soften(length(q * vec2(1.35, 1.0)) - 0.013, 0.002)); }
+@ snowGlobe | Snow globe | Holiday | bg=snowcabin
+  float R = 0.40 * size, r0 = length(v - vec2(0.0, 0.05)); vec2 q = v - vec2(0.0, 0.05); o.rgb = blurred(uv).rgb * vec3(0.55, 0.22, 0.25); if (r0 < R) { float z = sqrt(1.0 - r0 * r0 / R / R); o = at(to(q * (0.75 + 0.45 * (1.0 - z)) * 1.1)); vec2 keep = v; MANY(3, 11.0, 0.12, 0.30) o = lay(o, vec3(1.0), soften(length(p) - 0.10 * r, 0.05)); } o = light(o, vec3(0.9, 0.95, 1.0) * (0.55 * smoothstep(0.80, 1.0, r0 / R) + 0.65 * smoothstep(0.03, 0.0, abs(length(keep - vec2(0.02, 0.03)) - R * 0.80)) * step(keep.x, -0.12) * step(0.10, keep.y))); }
+  vec2 b = v - vec2(0.0, 0.05 - R - 0.025); o = lay(o, vec3(0.42, 0.20, 0.12) * (1.0 + 0.5 * sin(b.x * 14.0)), soften(box(b, vec2(R * (0.80 - b.y * 3.0), 0.045)) - 0.008, 0.003));
+@ ornaments | Ornaments | Holiday | bg=snowcabin
+  o = c; for (int i = 0; i < 6; i++) { float n = float(i), a = 0.10 * sin(secs * 1.7 + n * 1.3), x = (n / 5.0 - 0.5) * unit.x * 0.92, l = 0.13 + 0.17 * hash(n + 3.0); vec2 q = rot(v - vec2(x, unit.y * 0.5), a); float R = (0.045 + 0.018 * hash(n + 8.0)) * size; o = lay(o, vec3(0.95, 0.82, 0.45), soften(max(abs(q.x) - 0.0015, abs(q.y + l * 0.5) - l * 0.5), 0.0015)); vec2 b = q + vec2(0.0, l + R); float d = length(b) - R; vec3 k = mod(n, 3.0) < 0.5 ? vec3(0.85, 0.10, 0.14) : mod(n, 3.0) < 1.5 ? vec3(0.95, 0.72, 0.22) : vec3(0.08, 0.48, 0.28); k *= 0.62 + 0.62 * smoothstep(R, -R, length(b - vec2(-0.3, 0.35) * R)); k = mix(k, vec3(1.0, 0.93, 0.8), step(abs(sin(b.x / R * 6.0) * 0.12 + b.y / R), 0.09)); o = lay(o, vec3(0.85, 0.70, 0.35), soften(box(q + vec2(0.0, l - 0.004), vec2(0.011, 0.008)), 0.002)); o = lay(o, k, soften(d, 0.002)); o = lay(o, vec3(1.0), 0.85 * soften(length(b - vec2(-0.35, 0.40) * R) - 0.16 * R, 0.004)); }
+@ newYearCountdown | Countdown 3 2 1 | Holiday | words=3;2;1;HAPPY\nNEW YEAR cell=2.5 len=4.6 bg=city
+  float n = min(floor(secs), 3.0), f = secs - n, z = n < 2.5 ? 1.0 + 1.3 * pow(max(0.0, 1.0 - f * 4.0), 3.0) : bounceOut(f * 1.6); o.rgb = c.rgb * 0.45; float a = atan(v.x, v.y) / TAU + 0.5; if (n < 2.5) { float r = abs(length(v) - 0.30 * size) - 0.010; o = lay(o, vec3(1.0, 0.82, 0.35), soften(r, 0.003) * step(a, 1.0 - f)); o = lay(o, vec3(1.0), 0.25 * soften(r, 0.003)); }
+  vec2 b = vec2(0.92, 0.37) * size * max(z, 0.01), q = v / b + 0.5; float l = q.x > 0.0 && q.x < 1.0 && q.y > 0.0 && q.y < 1.0 ? texture(words, vec2(q.x, (q.y + 3.0 - n) / 4.0)).a : 0.0; if (n > 2.5) { SPOTS(3, 9.0) o = light(o, party(r * 30.0) * step(0.5, w) * smoothstep(0.30, 0.0, length(p)) * pow(max(0.0, sin(secs * 6.0 + w * 40.0)), 3.0) * 1.4); } } o = lay(o, n < 2.5 ? vec3(1.0) : mix(vec3(1.0, 0.72, 0.25), vec3(1.0, 0.95, 0.70), q.y), l);
+@ fireworksText | Fireworks text | Holiday | words=2027 cell=2.5 bg=night
+  o.rgb = c.rgb * 0.40; float f = fract(secs * 0.33) * 3.0, k = ease(f), out2 = 1.0 - ease(f - 2.0); vec2 b = vec2(0.90, 0.36) * size; vec2 q = v / b + 0.5; for (int i = 0; i < 2; i++) { float n = 62.0 + 24.0 * float(i); vec2 id = floor(v * n), p = fract(v * n) - 0.5; vec2 m = ((id + 0.5) / n) / b + 0.5; float on = m.x > 0.0 && m.x < 1.0 && m.y > 0.0 && m.y < 1.0 ? step(0.5, texture(words, m).a) : 0.0; float h = hash(id + float(i)); o = light(o, mix(vec3(1.0, 0.75, 0.30), hue(m.x * 0.8), 0.5) * on * smoothstep(0.55, 0.05, length(p)) * step(h, k * 1.05) * out2 * (0.55 + 0.75 * pow(0.5 + 0.5 * sin(secs * 9.0 + h * 40.0), 2.0)) * 1.4); }
+  float R = 0.60 * k; float r = length(v), a2 = atan(v.y, v.x); o = light(o, vec3(1.0, 0.80, 0.45) * pow(0.5 + 0.5 * cos(a2 * 34.0), 8.0) * smoothstep(0.05, 0.0, abs(r - R)) * (1.0 - k) * 2.0);
+@ birthdayConfetti | Birthday poppers | Holiday | bg=food
+  o = c; float f = fract(secs * 0.42) * 2.4; for (int i = 0; i < 22; i++) { float n = float(i), side = mod(n, 2.0) * 2.0 - 1.0, a = 1.25 + 0.55 * (hash(n) - 0.5) * 2.0, sp = 0.85 + 0.75 * hash(n + 3.0); vec2 m = vec2(side * unit.x * 0.5, -unit.y * 0.42) + vec2(-side * cos(a) * sp * f * 0.60, sin(a) * sp * f * 1.05 - 0.55 * f * f); vec2 q = rot(v - m, f * (4.0 + 5.0 * hash(n + 9.0)) + n); q.y /= 0.3 + 0.7 * abs(cos(f * 6.0 + n)); float z = 0.019 * size; float d = mod(n, 3.0) < 0.5 ? box(q, vec2(z * 1.5, z * 0.7)) : mod(n, 3.0) < 1.5 ? length(q) - z : abs(q.y - 0.010 * sin(q.x * 150.0)) + max(0.0, abs(q.x) - z * 2.4) - 0.003; o = lay(o, party(n * 2.0 + 1.0), soften(d, 0.003)); }
+@ giftRibbon | Gift ribbon | Holiday | tint=#D61F3A bg=couple
+  float k = ease(opens * 1.4); o = c; float w = 0.035 * size; float bx = soften(abs(v.x - 0.0) - w, 0.002) * step(0.5 - v.y / unit.y, k), by = soften(abs(v.y - 0.12) - w, 0.002) * step(abs(v.x) / unit.x * 2.0, k); float sheen = 0.80 + 0.30 * sin((v.x + v.y) * 30.0 - secs * 3.0); o = lay(o, tint * sheen, max(bx, by)); vec2 q = (v - vec2(0.0, 0.12)) / (0.13 * size * k + 0.001); q.x = abs(q.x); vec2 e = rot(q - vec2(0.62, 0.28), 0.5); float d = length(e * vec2(1.0, 1.7)) - 0.62; o = lay(o, tint * (0.72 + 0.35 * sheen * step(0.0, d + 0.25)), soften(d, 0.03)); float tail = box(rot(q - vec2(0.42, -0.72), -0.45), vec2(0.17, 0.60)); o = lay(o, tint * 0.75, soften(tail, 0.03)); o = lay(o, tint * 1.12, soften(length(q) - 0.26, 0.03));
+@ halloweenBats | Bats at night | Holiday | tint=#FF7B1A bg=night
+  o.rgb = c.rgb * mix(vec3(0.30, 0.18, 0.42), tint, 0.25); float r1 = length(v - vec2(0.12, 0.20)); o = light(o, tint * 0.045 / (abs(r1) + 0.07)); o = lay(o, vec3(1.0, 0.72, 0.35), soften(r1 - 0.14, 0.004)); for (int i = 0; i < 8; i++) { float n = float(i), f = fract(secs * (0.14 + 0.08 * hash(n)) + n * 0.13); vec2 m = vec2(0.7 - 1.4 * f, (hash(n + 2.0) - 0.3) * 0.7 + 0.05 * sin(secs * 3.0 + n)); vec2 q = (v - m) / (0.075 * size * (0.7 + 0.6 * hash(n + 5.0))); float x = abs(q.x), fl = 0.45 * sin(secs * 11.0 + n * 3.0); float y = q.y - fl * x; float d = max(y - 0.32 + 0.30 * x * x, -(y + 0.10 - 0.24 * abs(sin(x * 4.4)))); d = max(d, x - 1.15); d = min(d, length(q * vec2(1.5, 1.0) - vec2(0.0, 0.08)) - 0.27); o = lay(o, vec3(0.03, 0.02, 0.05), soften(d, 0.05)); }
+# ---------------------------------------------------------------- Faith and inspiration
+@ heavenlyLight | Heavenly light | Faith and inspiration | tint=#FFF1C9 bg=church
+  vec2 q = v - vec2(0.0, unit.y * 0.5 + 0.05); float a = atan(q.x, -q.y), r = length(q); float ray = 0.55 * noise(vec2(a * 9.0, secs * 0.45)) + 0.45 * noise(vec2(a * 23.0 + 9.0, secs * 0.6)); o = light(c, tint * smoothstep(0.28, 0.85, ray) * smoothstep(1.25 * size, 0.0, r) * 1.25 + tint * exp(-r * 5.0) * 0.9);
+@ goldenRays | Golden rays | Faith and inspiration | tint=#FFB52E bg=church
+  float a = atan(v.x, v.y + 0.05), r = length(v + vec2(0.0, 0.05)), n = pow(0.5 + 0.5 * cos(a * 12.0 + secs * 0.7), 3.0) + 0.5 * pow(0.5 + 0.5 * cos(a * 7.0 - secs * 0.5), 4.0); o = light(c, tint * (n * 0.75 * smoothstep(0.0, 0.25, r) * smoothstep(0.85 * size, 0.2, r) + exp(-r * 6.0) * 0.8));
+@ gloryGlow | Soft glory | Faith and inspiration | tint=#FFE3B0 bg=portrait
+  float m = person(uv), k = 0.0; for (int i = 0; i < 16; i++) { float a = float(i) * 2.399, q = sqrt(float(i) / 16.0) * 0.15 * size; k += person(uv + vec2(cos(a), sin(a)) * q / unit); } k = k / 16.0; o.rgb = mix(c.rgb, c.rgb * tint + tint * 0.10, 0.35); o = light(o, tint * (k * (1.0 - m) * 1.6 + 0.28 * smoothstep(0.7, 0.0, length(v - vec2(0.0, 0.15)))) * (0.88 + 0.12 * sin(secs * 1.8)));
+@ dovesOfPeace | Doves of peace | Faith and inspiration | tint=#FFFFFF bg=church
+  o = light(c, vec3(1.0, 0.95, 0.80) * 0.35 * smoothstep(0.75, 0.0, length(v - vec2(0.0, 0.35)))); for (int i = 0; i < 3; i++) { float n = float(i), a = secs * 0.55 + n * 2.09; vec2 m = vec2(cos(a) * 0.30, 0.12 + 0.13 * sin(a) + 0.05 * n); float z = (0.24 + 0.06 * sin(a)) * size, dir = sin(a) > 0.0 ? -1.0 : 1.0; vec2 q = (v - m) / z; q.x *= dir; float fl = sin(secs * 6.5 + n * 2.0), d = bird(q, fl); o = light(o, vec3(1.0, 0.95, 0.8) * 0.16 * smoothstep(0.65, 0.0, length(q))); o = lay(o, tint * (0.88 + 0.22 * q.y), soften(d, 0.02)); }
+@ risingLight | Rising lights | Faith and inspiration | tint=#FFE9A6 bg=church
+  o = light(c, tint * 0.30 * smoothstep(0.75, 0.0, uv.y)); MANY(4, 8.0, -0.16, 0.10) o = light(o, tint * (smoothstep(0.20, 0.0, length(p)) * 0.75 + smoothstep(0.045, 0.0, length(p))) * (0.45 + 0.55 * sin(secs * 1.7 + w * 30.0)) * step(0.4, r)); }
+@ crossLight | Gentle cross light | Faith and inspiration | tint=#FFF6DA bg=mountains
+  float d = cross2(v - vec2(0.0, 0.08), 0.24 * size), r = length(v - vec2(0.0, 0.165)); o.rgb = c.rgb * 0.70; float a = atan(v.x, v.y - 0.165); o = light(o, tint * (0.030 / (max(d, 0.0) + 0.030) * (0.75 + 0.15 * sin(secs * 1.6)) + 0.22 * pow(0.5 + 0.5 * cos(a * 16.0 + secs * 0.4), 4.0) * smoothstep(0.65, 0.1, r))); o = lay(o, vec3(1.0), 0.92 * soften(d, 0.008));
+@ prayerCandles | Prayer candles | Faith and inspiration | tint=#FFB454 bg=church
+  o.rgb = c.rgb * 0.55; for (int i = 0; i < 7; i++) { float n = float(i), x = (n / 6.0 - 0.5) * unit.x * 0.94, h = (0.10 + 0.09 * hash(n + 2.0)) * size, w = 0.026 * size; float y0 = -unit.y * 0.5; o = lay(o, vec3(0.98, 0.94, 0.86) * (0.70 + 0.35 * smoothstep(-w, w, v.x - x)) , soften(box(v - vec2(x, y0 + h * 0.5), vec2(w, h * 0.5)), 0.002)); vec2 q = v - vec2(x + 0.004 * sin(secs * 6.0 + n * 3.0) * (v.y - y0 - h) * 25.0, y0 + h + 0.027 * size); float d = length(vec2(q.x * (1.9 + q.y * 22.0 / size), q.y)) - 0.021 * size; o = light(o, tint * 0.013 / (length(q) + 0.018) * (0.85 + 0.2 * noise(vec2(secs * 6.0, n)))); o = lay(o, mix(vec3(1.0, 0.95, 0.72), tint, clamp(q.y * 24.0 + 0.4, 0.0, 1.0)), soften(d, 0.004)); }
+@ openSky | Opening heaven | Faith and inspiration | tint=#FFF4D2 bg=sea
+  float k = ease(fract(secs * 0.25) * 1.7), y = v.y - 0.20, gap = 0.30 * k * size; float n = cloud(vec2(v.x * 3.4 - sign(v.x) * k * 0.8, y * 5.0) + 3.0); float edge2 = abs(v.x * 0.85) + n * 0.16 + abs(y) * 0.25 - gap; float up = smoothstep(-0.12, 0.10, v.y + 0.05 * n); o = lay(c, mix(vec3(0.62, 0.66, 0.76), vec3(0.96, 0.95, 0.94), n), up * smoothstep(0.0, 0.10, edge2) * 0.95); o = light(o, tint * smoothstep(0.06, -0.12, edge2) * 1.1 * up * k); float a = atan(v.x, 0.55 - v.y); o = light(o, tint * k * 0.55 * smoothstep(0.45, 0.85, noise(vec2(a * 14.0, secs * 0.4))) * smoothstep(0.55, 0.0, abs(a) - 0.05));
+# ---------------------------------------------------------------- Openings and endings
+@ curtainOpen | Curtain | Openings and endings | own tint=#B3122B bg=dancer
+  float k = ease(opens * 1.05) * power + (1.0 - step(0.01, power)), x = abs(v.x) / (unit.x * 0.5), e = 1.0 - k * 1.05 + 0.10 * k * pow(uv.y - 0.5, 2.0); float w = x / max(e, 0.02); if (x < 1.0 - 0.0 && 1.0 - x < e) { w = (1.0 - x) / max(e, 0.02); float fold = 0.5 + 0.5 * sin(w * 32.0 + 0.6 * sin(uv.y * 6.0 + secs * 2.0)); o.rgb = tint * (0.28 + 0.85 * fold * fold) * c.a; o.rgb *= 0.75 + 0.25 * uv.y; }
+@ goldDoors | Gold doors | Openings and endings | own tint=#E5AE3C bg=church
+  float k = ease(opens * 1.1 - 0.05) * power + (1.0 - step(0.01, power)); float x = abs(uv.x - 0.5) * 2.0 - k; if (x > 0.0 ) { vec2 q = vec2(x, uv.y); vec2 b = abs(q - vec2(0.5, uv.y > 0.5 ? 0.74 : 0.26)) - vec2(0.33, 0.17); float d = max(b.x, b.y), g = 0.62 + 0.30 * sin(q.x * 5.0 + q.y * 3.0 + secs) ; vec3 m = tint * (g + 0.40 * smoothstep(0.02, 0.0, abs(d)) - 0.30 * smoothstep(0.0, 0.03, -d) * step(-0.03, d)); m += 0.35 * soften(length((q - vec2(0.07, 0.5)) * vec2(aspect * 0.5, 1.0)) - 0.017, 0.004); o.rgb = m * c.a; } else o.rgb += tint * 0.75 * (1.0 - opens) * power;
+@ slidingDoors | Sliding doors | Openings and endings | own bg=city
+  float k = ease(opens * 1.1) * power + (1.0 - step(0.01, power)), y = abs(uv.y - 0.5) * 2.0; if (y > k) { float s2 = sign(uv.y - 0.5); vec2 q = vec2(uv.x, uv.y - s2 * k * 0.5); float h = step(0.5, fract((q.x * aspect + (y - k) * 0.5) * 9.0)); float strip = step(y - k, 0.13); o.rgb = mix(vec3(0.20, 0.22, 0.27) * (0.85 + 0.2 * noise(q * 60.0)), mix(vec3(0.06), vec3(0.98, 0.76, 0.10), h), strip) * c.a; }
+@ circleOpen | Circle open and close | Openings and endings | own bg=portrait
+  float k = min(ease(opens * 1.1), ease(shuts * 1.1)), r = length(v) / (length(unit) * 0.5), R = mix(1.05, k * 1.05, power); o.rgb = c.rgb * soften(r - R, 0.006); o.rgb += vec3(1.0) * c.a * soften(abs(r - R) - 0.008, 0.004) * step(R, 1.0);
+@ splitOpen | Split open | Openings and endings | own bg=mountains
+  float k = pow(1.0 - ease(opens * 1.1), 1.5) * power, d = v.x * 0.55 + v.y, s2 = sign(d); vec2 q = v - vec2(-0.55, 1.0) * 0.0 - vec2(0.40, 0.75) * s2 * k; float e = q.x * 0.55 + q.y; o = e * s2 < 0.0 ? vec4(1.0, 1.0, 1.0, 1.0) * vec4(vec3(0.05), c.a) : at(to(q)); o.rgb += step(0.001, k) * 0.9 * smoothstep(0.02, 0.0, abs(e)) * step(0.0, e * s2);
+@ filmCountdown | Film countdown | Openings and endings | words=3;2;1 cell=1.48 len=4 bg=road
+  float n = floor(secs), f = fract(secs); if (secs < 3.0) { float a = fract(atan(v.x, v.y) / TAU), g = 0.80 + 0.10 * hash(floor(uv * 240.0) + floor(secs * 20.0)); vec3 k = vec3(0.86, 0.82, 0.72) * g * (a < f ? 0.66 : 1.0); float r = length(v); k *= 1.0 - 0.85 * soften(min(abs(r - 0.30) , abs(r - 0.35)) - 0.004, 0.002); k *= 1.0 - 0.8 * soften(min(abs(v.x), abs(v.y)) - 0.0018, 0.0015); vec2 q = v / vec2(0.62, 0.42) + 0.5; float l = q.x > 0.0 && q.x < 1.0 && q.y > 0.0 && q.y < 1.0 ? texture(words, vec2(q.x, (q.y + 2.0 - n) / 3.0)).a : 0.0; k = mix(k, vec3(0.08), l); k *= 1.0 - 0.7 * smoothstep(0.0015, 0.0, abs(uv.x - hash(floor(secs * 12.0)))); o.rgb = k * c.a; } else o.rgb = c.rgb + 1.0 * exp(-9.0 * (secs - 3.0));
+@ fadeInOut | Fade in and out | Openings and endings | own bg=sea
+  o.rgb = c.rgb * mix(1.0, ease(opens) * ease(shuts), power);
+@ smokeClear | Smoke clears | Openings and endings | own tint=#DADDE6 bg=concert
+  float k = 1.0 - ease(opens * 0.95); vec2 q = v * 2.8; float a = cloud(q + secs * 0.35), n = cloud(q * 1.2 + vec2(a * 2.0, -secs * 0.35)); o = lay(c, tint * (0.60 + 0.50 * n), smoothstep(0.0, 0.42, k * 1.45 - (1.0 - n) * (1.0 - k) * 0.9 - (1.0 - k) * 0.5) * power);
+@ burnAway | Burn away | Openings and endings | own bg=couple
+  float k = (1.0 - shuts) * 1.25 * power, n = cloud(v * 5.0) * 0.75 + 0.35 * length(v), d = n - 0.85 + k * 0.85; float e = smoothstep(-0.10, 0.0, d); o.rgb = mix(c.rgb, vec3(0.10, 0.05, 0.03) * c.a, e); o.rgb += vec3(1.0, 0.45, 0.08) * smoothstep(0.035, 0.0, abs(d + 0.005)) * (0.9 + 0.5 * noise(v * 40.0 + secs * 5.0)) * step(0.01, k); o.rgb *= 1.0 - smoothstep(0.03, 0.06, d);
+@ theEnd | The End | Openings and endings | own words=The End cell=3.08 len=3 bg=beach
+  float k = ease((secs - 0.3) * 1.1) , r = length(v * vec2(1.0, 0.85)); o.rgb = mix(c.rgb, vec3(lum(c.rgb)) * vec3(1.0, 0.92, 0.78) * smoothstep(0.75, 0.75 - 0.6 * k, r) * 0.55, k * power); vec2 b = vec2(0.80, 0.26) * size * (1.08 - 0.08 * k), q = v / b + 0.5; float l = q.x > 0.0 && q.x < 1.0 && q.y > 0.0 && q.y < 1.0 ? texture(words, q).a : 0.0; o = lay(o, vec3(1.0, 0.96, 0.86), l * k * power); o = lay(o, vec3(1.0, 0.96, 0.86), k * power * soften(max(abs(abs(v.y) - 0.16 * size) - 0.002, abs(v.x) - 0.24 * k * size), 0.0015));
+@ tvOff | TV switch off | Openings and endings | own bg=dancer
+  float f = (1.0 - shuts) * power, a = ease(f * 2.2), b = ease(f * 2.6 - 1.3); vec2 q = vec2(v.x / max(1.0 - b, 0.004), v.y / max(1.0 - a * 0.992, 0.004)); o = abs(q.x) < unit.x * 0.5 && abs(q.y) < unit.y * 0.5 ? at(to(q)) : vec4(vec3(0.0), c.a); o.rgb = mix(o.rgb, vec3(1.0) * step(abs(q.x), unit.x * 0.5) * step(abs(q.y), unit.y * 0.5), a * 0.9); o.rgb += vec3(0.7, 0.85, 1.0) * a * (1.0 - b) * exp(-abs(v.y) * 60.0) * step(0.01, f);
+@ pixelReveal | Pixel reveal | Openings and endings | own bg=food
+  float n = 14.0; vec2 id = floor(v * n); float k = opens * 1.35 * power + 2.0 * (1.0 - step(0.01, power)), h = hash(id) * 0.6 + 0.45 * length(id / n); float on = step(h, k); vec4 q = at(to((id + 0.5) / n)); o = on > 0.5 ? mix(vec4(q.rgb * 1.35, c.a), c, smoothstep(0.0, 0.28, k - h)) : vec4(0.03, 0.03, 0.07, c.a);
+# ---------------------------------------------------------------- Body effects
+@ outlineGlow | Outline glow | Body effects | body tint=#FFFFFF bg=dancer
+  float m = person(uv), k = 0.0; for (int i = 0; i < 16; i++) { float a = float(i) * TAU / 16.0; k = max(k, person(uv + vec2(cos(a), sin(a)) * 0.013 * size / unit)); } o = lay(c, tint, (k - m) * 1.2); float g = 0.0; for (int i = 0; i < 12; i++) { float a = float(i) * 2.399; g += person(uv + vec2(cos(a), sin(a)) * 0.05 * size * sqrt(float(i) / 12.0) / unit); } o = light(o, tint * g / 12.0 * (1.0 - k) * (0.6 + 0.3 * sin(secs * 4.0)));
+@ neonOutline | Neon outline | Body effects | body tint=#19F0FF bg=dancer
+  float m = person(uv); o.rgb = c.rgb * mix(0.45, 1.0, m); for (int j = 1; j < 3; j++) { float n = float(j), k = 0.0, w = (0.010 + 0.020 * n + 0.008 * sin(secs * 4.0 - n)) * size; for (int i = 0; i < 8; i++) { float a = float(i) * TAU / 8.0; k = max(k, person(uv + vec2(cos(a), sin(a)) * w / unit)); } float in2 = 0.0; for (int i = 0; i < 8; i++) { float a = float(i) * TAU / 8.0; in2 = max(in2, person(uv + vec2(cos(a), sin(a)) * (w - 0.007) / unit)); } o = light(o, mix(tint, vec3(1.0, 0.15, 0.85), (n - 1.0) * 0.5) * (k - in2) * (1.0 - m) * (1.9 - 0.4 * n)); }
+@ auraFlame | Aura | Body effects | body tint=#FFC21A bg=boxer
+  float m = person(uv), k = 0.0; for (int i = 0; i < 14; i++) { float f = float(i) / 14.0; vec2 d = vec2((noise(vec2(v.x * 14.0, v.y * 7.0 - secs * 4.0) + f * 3.0) - 0.5) * 0.20 * f, -0.24 * f) * size; k += person(uv + d / unit) * (1.0 - f); } k /= 5.0; o = light(c, (tint * smoothstep(0.05, 0.6, k) + vec3(1.0, 1.0, 0.8) * smoothstep(0.7, 1.3, k)) * (1.0 - m) * 1.3); o.rgb += tint * 0.12 * m;
+@ angelWings | Wings | Body effects | body tint=#FFFFFF bg=boxer
+  float m = person(uv); vec2 h = vec2(0.0); float s2 = 0.0; for (int i = 0; i < 20; i++) { vec2 u = (vec2(mod(float(i), 4.0), floor(float(i) / 4.0)) + 0.5) / vec2(4.0, 5.0); float k = person(u); h += u * k; s2 += k; } h = s2 > 0.5 ? h / s2 : vec2(0.5); vec2 q = v - (h - 0.5) * unit - vec2(0.0, 0.17); q.x = abs(q.x); float fl = 0.18 * sin(secs * 2.6); q = rot(q, -fl * 0.8); float l = 0.0, line = 0.0; for (int i = 0; i < 8; i++) { float n = float(i) / 7.0; vec2 e = rot(q - vec2(0.05 + 0.02 * n, 0.02), 1.55 * n - 1.10); float len = (0.43 - 0.25 * n) * size; float d = leaf((e.yx - vec2(0.0, len * 0.5)) * vec2(1.0, 1.0), 0.001) * 0.0 + length(vec2(max(abs(e.x - len * 0.5) - len * 0.42, 0.0), e.y)) - 0.030 * size * (0.55 + 0.9 * e.x / len); float a = soften(d, 0.003); l = max(l, a); line = mix(line, 0.72 + 0.28 * smoothstep(-0.03, 0.02, e.y), a); } o = light(c, tint * 0.25 * smoothstep(0.35, 0.0, length(q - vec2(0.18, 0.06))) * (1.0 - m)); o = lay(o, tint * line, l * (1.0 - m) * 0.96);
+@ sparkleTrail | Sparkle trail | Body effects | body tint=#FFE27A bg=dancer
+  float m = person(uv); o = c; SPOTS(3, 11.0) vec2 q = to((floor(g) + 0.5 - k * 5.3) / z); float e = 0.0; for (int j = 0; j < 6; j++) { float a = float(j) * 1.047; e = max(e, person(q + vec2(cos(a), sin(a)) * 0.075 * size / unit)); } e *= 1.0 - 0.8 * person(q); float tw = pow(max(0.0, sin(secs * (3.0 + 4.0 * r) + w * 40.0)), 3.0); float st = max(0.0, 1.0 - 9.0 * abs(p.x) * abs(p.y) * 40.0) * smoothstep(0.36, 0.0, length(p)); o = light(o, tint * e * tw * st * 1.6); } o = mix(o, c, m * 0.6);
+@ lightTrail | Light trail | Body effects | body tint=#FF3DF0 bg=dancer
+  float m = person(uv); vec3 l = vec3(0.0); for (int i = 1; i < 12; i++) { float n = float(i), f = n / 12.0; vec2 d = vec2(sin(secs * 2.4 - f * 2.6) - sin(secs * 2.4), 0.25 * (cos(secs * 1.7 - f * 2.0) - cos(secs * 1.7))) * 0.24 * size; float k = person(uv + d / unit), k2 = person(uv + d / unit + vec2(0.012, 0.0)); l += mix(tint, vec3(0.1, 0.7, 1.0), f) * abs(k - k2) * (1.0 - f) * 0.95 + mix(tint, vec3(0.1, 0.7, 1.0), f) * k * 0.055 * (1.0 - f); } o.rgb = c.rgb * mix(0.72, 1.0, m); o = light(o, l * (1.0 - m) * 1.5);
+@ shadowClones | Shadow clones | Body effects | body bg=boxer
+  float m = person(uv); o = c; for (int i = 3; i > 0; i--) { float n = float(i), d = n * 0.115 * size * (0.6 + 0.4 * sin(secs * 2.5)); float a = person(uv + vec2(d, 0.0) / unit), b = person(uv - vec2(d, 0.0) / unit); vec3 w = vec3(0.05, 0.03, 0.10); o = lay(o, w, max(a, b) * (1.0 - m) * (0.80 - 0.17 * n)); }
+@ electricBody | Lightning outline | Body effects | body tint=#6FA8FF bg=boxer
+  float m = person(uv), n = floor(secs * 16.0); o.rgb = c.rgb * mix(0.55, 1.0, m); for (int j = 0; j < 2; j++) { float z = float(j); vec2 w = (vec2(noise(v * 24.0 + n * 3.1 + z * 9.0), noise(v * 24.0 + n * 5.7 + 31.0 + z)) - 0.5) * 0.11 * size; float a = person(uv + w / unit), e = 0.0; for (int i = 0; i < 6; i++) { float q = float(i) * 1.047; e = max(e, abs(a - person(uv + (w + vec2(cos(q), sin(q)) * 0.007) / unit))); } o = light(o, (tint * 1.3 + 0.5) * e * step(0.25, hash(n + z)) * (1.0 - 0.6 * m)); } float g = 0.0; for (int i = 0; i < 10; i++) { float a = float(i) * 2.399; g += person(uv + vec2(cos(a), sin(a)) * 0.055 * size * sqrt(float(i) / 10.0) / unit); } o = light(o, tint * g * 0.07 * (1.0 - m) * (0.6 + 0.4 * hash(n)));
+@ heartsAround | Hearts around | Body effects | body tint=#FF4D7D bg=portrait
+  float m = person(uv); vec4 b = c; for (int i = 0; i < 10; i++) { float n = float(i), a = secs * 1.1 + n * TAU / 10.0, z = 0.5 + 0.5 * sin(a); vec2 q = v - vec2(cos(a) * 0.40, 0.09 * sin(a) + 0.10 + 0.02 * sin(secs * 3.0 + n)) * vec2(size, 1.0); float R = 0.055 * (1.15 - 0.4 * z); float d = heart(q / R) * R, k = soften(d, 0.003); k *= z > 0.5 ? 1.0 - m : 1.0; b = lay(b, tint * (1.0 - 0.25 * z) + 0.15 * smoothstep(0.02, 0.0, length(q - vec2(-0.3, 0.25) * R)), k); } o = b;
+@ speedLines | Speed lines | Body effects | body tint=#FFFFFF bg=boxer
+  float m = person(uv), n = floor(secs * 12.0), a = atan(v.y, v.x), r = length(v * vec2(1.0, 0.85)); float k = smoothstep(0.62, 0.80, noise(vec2(a * 26.0, n))) * smoothstep(0.20 + 0.12 * noise(vec2(a * 9.0, n + 5.0)), 0.52, r / size); o = lay(c, tint, k * (1.0 - m));
+@ colourOnlyYou | Only you in colour | Body effects | body bg=night_portrait
+  float m = person(uv); o.rgb = mix(vec3(lum(c.rgb)) * (0.80 + 0.12 * sin(secs * 2.0)), c.rgb * 1.10, m);
+@ blurBehind | Blur behind you | Body effects | body own bg=night_portrait
+  float m = person(uv); o = mix(mix(c, blurred(to(v / (1.0 + 0.04 * sin(secs * 1.5)))), power), c, m);
+@ stickerCut | Paper cut-out | Body effects | body tint=#FFFFFF bg=dancer
+  vec2 j = vec2(0.0, 0.008 * floor(2.0 * fract(secs * 2.5))); float m = person(uv + j), k = 0.0, sh = 0.0; for (int i = 0; i < 14; i++) { float a = float(i) * TAU / 14.0; vec2 d = vec2(cos(a), sin(a)) * 0.020 * size / unit; k = max(k, person(uv + j + d)); sh = max(sh, person(uv + j + d + vec2(-0.018, 0.022))); } vec3 p2 = mix(vec3(0.99, 0.80, 0.30), vec3(0.98, 0.45, 0.42), step(0.5, fract((v.x - v.y) * 5.0 + secs * 0.2))); o.rgb = mix(p2, lum(c.rgb) * p2, 0.25) * c.a; o.rgb *= 1.0 - 0.35 * sh; o = lay(o, tint, k); o = lay(o, at(uv + j).rgb, m);

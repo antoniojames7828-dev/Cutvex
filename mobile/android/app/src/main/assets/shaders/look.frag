@@ -10,6 +10,7 @@ uniform float hsl[24];   // 8 colours x hue, saturation, lightness
 uniform float wheels[9]; // shadows rgb, midtones rgb, highlights rgb
 uniform float key[6];    // on, r, g, b, reach, softness
 uniform int filterId;
+uniform float grade[27];  // the numbers of a filter from filters.txt, in the order of Looks.GRADE
 uniform float filterMix, curvesOn, lutMix, lutSize, time, spill;
 in vec2 uv;
 out vec4 color;
@@ -54,6 +55,27 @@ vec3 look(vec3 c) {
   if (filterId == 15) return con(sat(c, 0.35), 1.35);                                              // bleach
   if (filterId == 16) return sat(c, 0.85) * vec3(0.9, 0.86, 1.1) - 0.02;                           // dusk
   return c;
+}
+
+// A filter made of numbers.
+float near2(float h, float at) { float d = abs(h - at); d = min(d, 1.0 - d); return smoothstep(0.17, 0.04, d); }
+vec3 graded(vec3 c) {
+  c *= pow(2.0, grade[0]);
+  c *= vec3(1.0 + grade[3] * 0.26, 1.0 + grade[3] * 0.03, 1.0 - grade[3] * 0.30);
+  c *= vec3(1.0 + grade[4] * 0.12, 1.0 - grade[4] * 0.18, 1.0 + grade[4] * 0.12);
+  c = clamp(c, 0.0, 1.0);
+  vec3 h = rgb2hsv(c);
+  float g = near2(h.x, 0.33), b = near2(h.x, 0.58), r = near2(h.x, 0.0), k = smoothstep(0.04, 0.2, h.y);
+  h.x = fract(h.x + k * (g * grade[14] + b * grade[16] + r * grade[18]) + 1.0);
+  h.y = clamp(h.y * (1.0 + k * (g * (grade[15] - 1.0) + b * (grade[17] - 1.0) + r * (grade[19] - 1.0))), 0.0, 1.0);
+  c = hsv2rgb(h);
+  if (grade[20] > 0.5) c = vec3(clamp(dot(c, vec3(grade[21], grade[22], grade[23])), 0.0, 1.0));
+  c = clamp(sat(con(c, grade[1]), grade[2]), 0.0, 1.0);
+  c = pow(c, 1.0 / vec3(grade[11], grade[12], grade[13]));
+  c = vec3(grade[5], grade[6], grade[7]) + c * (vec3(grade[8], grade[9], grade[10]) - vec3(grade[5], grade[6], grade[7]));
+  if (grade[26] > 0.0) { vec3 wide = (ring(9.0) + ring(18.0) + ring(30.0)) / 3.0; c = 1.0 - (1.0 - c) * (1.0 - wide * wide * grade[26]); }
+  if (grade[25] > 0.0) c += (hash(floor(uv / texel / 1.6) + fract(time) * 61.0) - 0.5) * grade[25] * 0.5;
+  return c * (1.0 - grade[24] * smoothstep(0.35, 1.0, length((uv - 0.5) * 1.414)));
 }
 
 void main() {
@@ -126,7 +148,7 @@ void main() {
   if (curvesOn > 0.5) c = vec3(texture(curves, vec2((c.r * 255.0 + 0.5) / 256.0, 0.5)).r,
                                texture(curves, vec2((c.g * 255.0 + 0.5) / 256.0, 0.5)).g,
                                texture(curves, vec2((c.b * 255.0 + 0.5) / 256.0, 0.5)).b);
-  if (filterId > 0) c = clamp(mix(c, look(c), filterMix), 0.0, 1.0);
+  if (filterId > 0) c = clamp(mix(c, filterId == 99 ? graded(c) : look(c), filterMix), 0.0, 1.0);
   if (lutMix > 0.0) c = mix(c, texture(lut, (c * (lutSize - 1.0) + 0.5) / lutSize).rgb, lutMix);
 
   if (adj[11] != 0.0) {

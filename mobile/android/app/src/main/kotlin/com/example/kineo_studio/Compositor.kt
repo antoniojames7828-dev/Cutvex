@@ -17,8 +17,8 @@ class Compositor(private val context: Context, private val exporting: Boolean = 
     private val video = Program(context, "video.frag")
     private val layer = Program(context, "layer.frag")
     private val copy = Program(context, "copy.frag")
-    private val effects = HashMap<Int, Program>()
-    private val transitions = HashMap<Int, Program>()   // one small program for each style, made when first used
+    private val effects by lazy { Effects(context, pool, copy, blur) }
+    private val transitions = HashMap<String, Program>()   // one small program for each style, made when first used
     private val blur = Program(context, "blur.frag")
     private val pool = TexPool()
     private val looks = Looks(context, pool)
@@ -47,8 +47,8 @@ class Compositor(private val context: Context, private val exporting: Boolean = 
             val clips = tracks.getJSONObject(t).getJSONArray("clips")
             for (i in 0 until clips.length()) {
                 val c = clips.getJSONObject(i)
-                c.optJSONObject("transition")?.let { TRANSITIONS.indexOf(it.optString("type")) }?.takeIf { it >= 0 }?.let { n -> transitions.getOrPut(n) { style(context, n) } }
-                c.optJSONObject("look")?.optJSONObject("effect")?.let { EFFECTS.indexOf(it.optString("id")) }?.takeIf { it >= 0 }?.let { n -> effects.getOrPut(n) { effectStyle(context, n) } }
+                c.optJSONObject("transition")?.let { transition(it.optString("type")) }
+                c.optJSONObject("look")?.optJSONObject("effect")?.let { effects.ready(it.optString("id")) }
             }
         }
     }
@@ -69,8 +69,7 @@ class Compositor(private val context: Context, private val exporting: Boolean = 
             scene(main[0], bg, a, used); scene(main[1], bg, b, used)
             canvas.target()
             glDisable(GL_BLEND)
-            val style = TRANSITIONS.indexOf(seam.getString("type")).coerceAtLeast(0)
-            transitions.getOrPut(style) { style(context, style) }.use().bind("a", 0, a.id).bind("b", 1, b.id)
+            transition(seam.getString("type")).use().bind("a", 0, a.id).bind("b", 1, b.id)
                 .set("p", seam.getDouble("progress").toFloat()).set("aspect", w.toFloat() / h)
                 .set("power", seam.optDouble("strength", 1.0).toFloat()).draw()
             pool.give(a); pool.give(b)
@@ -235,7 +234,7 @@ class Compositor(private val context: Context, private val exporting: Boolean = 
         val toned = if (looks.needed(l)) safely("Colour, crop and green screen", seen) { looks.apply(seen, l, l.optLong("localUs")) } else seen
         if (toned !== seen && seen !== raw) pool.give(seen)
         val fx = l.optJSONObject("look")?.optJSONObject("effect")
-        val t = if (fx != null) safely("Video effects", toned) { effect(toned, fx, l.optLong("localUs")) } else toned
+        val t = if (fx != null) safely("Video effects", toned) { effect(toned, fx, l) } else toned
         if (t !== toned && toned !== raw) pool.give(toned)
         val text = l.getString("type") == "text"
         val width = if (text) t.width * l.getDouble("scale").toFloat() else (l.getDouble("w") * canvas.width).toFloat()
@@ -337,22 +336,21 @@ class Compositor(private val context: Context, private val exporting: Boolean = 
         }
     }
 
-    private fun effect(t: Tex, fx: JSONObject, localUs: Long): Tex {
-        val n = EFFECTS.indexOf(fx.optString("id"))
-        if (n < 0) return t
-        val out = pool.take(t.width, t.height)
-        out.target(); glDisable(GL_BLEND)
-        effects.getOrPut(n) { effectStyle(context, n) }.use().bind("image", 0, t.id).set("texel", 1f / t.width, 1f / t.height)
-            .set("aspect", t.width.toFloat() / t.height).set("secs", (localUs % 300000000) / 1e6f).set("power", fx.optDouble("mix", 1.0).toFloat()).draw()
-        return out
+    private fun transition(id: String): Program {
+        val all = Styles.transitions(context); val s = all[id] ?: all.values.first()
+        return transitions.getOrPut(s.id) { Styles.transition(context, s) }
     }
+
+    /** [l] is the layer the effect belongs to: its own picture, or everything below it for a block of its own. */
+    private fun effect(t: Tex, fx: JSONObject, l: JSONObject): Tex =
+        effects.draw(t, fx, l.optLong("localUs"), l.optLong("durationUs", 3000000)) { smart.people(t, l) }
 
     /** An adjustment layer recolours everything below it, and can carry an effect for the whole picture. */
     private fun adjust(l: JSONObject, canvas: Tex) {
         val fx = l.optJSONObject("look")?.optJSONObject("effect")
         if (!looks.needed(l) && fx == null) return
         val toned = if (looks.needed(l)) looks.apply(canvas, l, l.optLong("localUs")) else canvas
-        val t = if (fx != null) effect(toned, fx, l.optLong("localUs")) else toned
+        val t = if (fx != null) effect(toned, fx, l) else toned
         if (t !== toned && toned !== canvas) pool.give(toned)
         if (t === canvas) return
         canvas.target(clear = false)
@@ -504,24 +502,14 @@ class Compositor(private val context: Context, private val exporting: Boolean = 
         leaving.forEach { it.first.release() }; leaving.clear()
         opener.shutdown()
         pictures.values.forEach { it.release() }
-        pictures.clear(); drawn.values.forEach { it.release() }; drawn.clear(); looks.release(); smart.release(); motion.release(); pool.release(); background?.second?.release(); background = null
+        pictures.clear(); drawn.values.forEach { it.release() }; drawn.clear(); looks.release(); effects.release(); smart.release(); motion.release(); pool.release(); background?.second?.release(); background = null
     }
 
     private fun color(s: String) = try { Color.parseColor(s) } catch (_: Exception) { Color.BLACK }
 
     companion object {
-        fun style(context: Context, number: Int) = Program(context, "transition.frag", "STYLE $number")
-        fun effectStyle(context: Context, number: Int) = Program(context, "effect.frag", "STYLE $number")
-        /** The order of the styles in effect.frag. */
-        val EFFECTS = listOf("vhs", "oldFilm", "oldTv", "newsprint", "pixels", "glitch", "colourSplit", "slices", "badSignal", "glow",
-            "sunRays", "lightLeak", "neon", "bokeh", "strobe", "sparkle", "softBlur", "speedBlur", "miniature", "focus",
-            "shake", "heartbeat", "water", "swing", "mirror", "kaleidoscope", "fourScreens", "threeStrips", "fisheye", "ghosts",
-            "snow", "rain", "fog", "heat", "negative", "comic", "pencil", "twoColours")
         private val EMPTY = JSONObject()
         private val BLENDS = listOf("normal", "overlay", "screen", "multiply", "lighten", "darken", "softLight")
         private val MASKS = listOf("none", "circle", "rect", "line", "band", "heart", "star", "paint")
-        val TRANSITIONS = listOf("dissolve", "fadeBlack", "fadeWhite", "slide", "push", "wipe", "whipPan", "zoom",
-            "spin", "shake", "glitch", "rgbSplit", "lightLeak", "blur",
-            "wipeUp", "diagonal", "blinds", "iris", "clock", "doors", "drop", "squeeze", "pixelate", "tiles", "ripple", "swirl", "burn", "flash")
     }
 }

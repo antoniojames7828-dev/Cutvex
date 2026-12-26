@@ -52,6 +52,39 @@ extension Items on EditorController {
           });
   }
 
+  /// A block of its own with an effect, at the playhead, over everything below it.
+  String? addEffect(String id, double seconds, Object join) {
+    final total = project.durationUs, from = math.max(0, math.min(playhead.value, total - 300000)) ~/ frameUs * frameUs;
+    final length = math.max(300000, math.min((seconds * 1e6).round(), total - from));
+    // Effects get rows of their own, so that they can be stacked and never push a picture away.
+    final row = project.layers.skip(1).where((l) => l.clips.isNotEmpty && l.clips.every((c) => c.isAdjust) && l.free(from - frameUs, from + length + frameUs)).firstOrNull;
+    final error = edit('batch', {
+      'commands': [
+        {
+          'command': 'addClip',
+          'params': {'type': 'adjust', 'startSec': from / 1e6, 'durationSec': length / 1e6, 'trackIndex': row?.index ?? project.layers.length}
+        },
+        {'command': 'setLook', 'params': {'clipId': r'$0.clipId', 'look': {'effect': {'id': id, 'mix': 1.0}}}},
+      ]
+    }, join);
+    if (error == null) select(((result['results'] as List).first as Map)['clipId'] as String);
+    return error;
+  }
+
+  /// Lets an effect last the whole video, or three seconds again.
+  String? stretchEffect(Clip c, {required bool whole, required Object join}) {
+    final total = project.durationUs, from = whole ? 0 : math.max(0, math.min(playhead.value, total - 3000000)), to = whole ? total : math.min(total, from + 3000000);
+    final free = project.layers[c.trackIndex].free(from, to, except: c.id);
+    return edit('batch', {
+      'commands': [
+        if (!free) {'command': 'moveClip', 'params': {'clipId': c.id, 'trackIndex': project.layers.length, 'startSec': c.startUs / 1e6}},
+        {'command': 'trimClip', 'params': {'clipId': c.id, 'sourceInSec': 0, 'sourceOutSec': math.min(.3, (to - from) / 1e6)}},
+        {'command': 'moveClip', 'params': {'clipId': c.id, 'startSec': from / 1e6}},
+        {'command': 'trimClip', 'params': {'clipId': c.id, 'sourceInSec': 0, 'sourceOutSec': (to - from) / 1e6}},
+      ]
+    }, join);
+  }
+
   /// The volume point under the playhead, counted from the clip's start.
   int? volumeHere(Clip c) {
     final at = playhead.value - c.startUs;

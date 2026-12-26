@@ -379,7 +379,7 @@ void main() {
     await t.tap(find.text('Sunny walk'));
     await settle(t);
     c = saved().all.singleWhere((x) => x.isAudio);
-    expect(c.endUs, 7000000); // ends with the video
+    expect(c.endUs, 9000000); // its whole length, also past the end of the video
     await tool(t, 'Sound');
     await t.scrollUntilVisible(find.text('Quieter while others speak'), 60, scrollable: find.ancestor(of: find.text('Mute'), matching: find.byType(Scrollable)).first);
     await t.ensureVisible(find.text('Quieter while others speak'));
@@ -417,7 +417,7 @@ void main() {
     await settle(t);
 
     await tool(t, 'Filters');
-    await t.tap(find.text('Cinema'));
+    await t.tap(find.byKey(const ValueKey('style cinema')));
     await settle(t);
     await t.tap(find.bySemanticsLabel('Done'));
     await settle(t);
@@ -806,27 +806,64 @@ void main() {
   testWidgets('effects and filters: search, strength, apply to all, none', (t) async {
     gallery = ['content://a.mp4', 'content://b.jpg', 'content://c.mp4'];
     await start(t);
+Object? fx(Clip c) => (c.look['effect'] as Map?)?['id'];
+    List<Clip> blocks() => [for (final c in saved().all) if (c.isAdjust) c];
+    // Nothing is chosen: the effect becomes a block of its own, and a second one lies on top.
     await tool(t, 'Effects');
     await t.enterText(find.byType(TextField), 'tape');
     await settle(t);
-    await t.tap(find.text('Tape'));
+    await t.tap(find.byKey(const ValueKey('style vhs')));
     await settle(t);
-    Object? fx(Clip c) => (c.look['effect'] as Map?)?['id'];
-    expect([for (final c in saved().clips) fx(c)], [null, null, 'vhs']);
-    await t.tap(find.text('Apply to all'));
+    expect([for (final c in blocks()) (fx(c), c.durationUs)], [('vhs', 3000000)]);
+    await t.tap(find.bySemanticsLabel('Clear search'));
     await settle(t);
-    expect([for (final c in saved().clips) fx(c)], ['vhs', 'vhs', 'vhs']);
+    await t.enterText(find.byType(TextField), 'snow globe');
+    await settle(t);
+    await t.tap(find.byKey(const ValueKey('style snowGlobe')));
+    await settle(t);
+    expect([for (final c in blocks()) fx(c)], ['snowGlobe']);
+    await t.tap(find.bySemanticsLabel('Add another effect'));
+    await settle(t);
+    await t.enterText(find.byType(TextField), 'lens flare');
+    await settle(t);
+    await t.tap(find.byKey(const ValueKey('style lensFlare')));
+    await settle(t);
+    expect([for (final c in blocks()) (fx(c), c.trackIndex)], [('snowGlobe', 1), ('lensFlare', 2)]);
+    await t.tap(find.text('Whole video'));
+    await settle(t);
+    expect([for (final c in blocks()) (c.startUs, c.durationUs == saved().durationUs)].last, (0, true));
     // Test letters are very wide and leave no room to drag, so the slider is told directly.
     t.widget<Slider>(find.byType(Slider)).onChangeEnd!(.4);
     await settle(t);
-    expect([for (final c in saved().clips) (c.look['effect'] as Map)['mix']], [.4, .4, .4]);
+    expect((blocks().last.look['effect'] as Map)['mix'], .4);
+    await t.tap(find.bySemanticsLabel('Save this one'));
+    await settle(t);
+    expect(jsonDecode(File('${dir.path}/settings.json').readAsStringSync())['kept'], {'effects': ['lensFlare']});
     await t.tap(find.bySemanticsLabel('Done'));
     await settle(t);
-    await t.tap(find.byTooltip('Undo')); // the whole panel is one step
+    await tool(t, 'Delete all');
+    await t.tap(find.text('Delete all').last);
     await settle(t);
-    expect([for (final c in saved().clips) fx(c)], [null, null, null]);
+    expect(blocks(), isEmpty);
+    await t.tap(find.byTooltip('Undo'));
+    await settle(t);
+    expect(blocks(), hasLength(2));
+    // On a chosen clip it changes that clip, or every picture.
+    await tool(t, 'Edit');
+    await tool(t, 'Effects');
+    await t.enterText(find.byType(TextField), 'tape');
+    await settle(t);
+    await t.tap(find.byKey(const ValueKey('style vhs')));
+    await settle(t);
+    await t.tap(find.text('Apply to all'));
+    await settle(t);
+    expect([for (final c in saved().clips) fx(c)], ['vhs', 'vhs', 'vhs']);
+    await t.tap(find.bySemanticsLabel('Done'));
+    await settle(t);
+    await t.tap(find.bySemanticsLabel('Back to all tools'));
+    await settle(t);
     await tool(t, 'Filters');
-    await t.tap(find.text('Cinema'));
+    await t.tap(find.byKey(const ValueKey('style cinema')));
     await settle(t);
     await t.tap(find.text('Apply to all'));
     await settle(t);

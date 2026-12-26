@@ -1,0 +1,6 @@
+// Written by tools/make_styles.py from the list in assets/shaders/transitions.txt.
+#pragma once
+#include <string>
+#include <vector>
+inline const std::vector<std::string> kTransitions{
+    "dissolve", "fadeBlack", "fadeWhite", "slide", "push", "wipe", "whipPan", "zoom", "spin", "shake", "glitch", "rgbSplit", "lightLeak", "blur", "wipeUp", "diagonal", "blinds", "iris", "clock", "doors", "drop", "squeeze", "pixelate", "tiles", "ripple", "swirl", "burn", "flash", "grainMix", "cloudMix", "lumaFade", "breathe", "colourFade", "monoBridge", "dipBlur", "waveWash", "splashDrops", "liquidMerge", "dropRing", "honeyDrip", "jelly", "ringTurn", "zoomOutBack", "punchHole", "snapSteps", "heartZoom", "starZoom", "splitVertical", "centreSplit", "pushUp", "cornerWipe", "zigzag", "colourBars", "checker", "slidePanels", "curtainDrop", "diamondWipe", "triangles", "honeycomb", "pageFold", "cardTurn", "cubeTurn", "tileFlip", "bookOpen", "stackCards", "foldAccordion", "snowBurst", "confettiPop", "bokehDots", "sunFlare", "neonSweep", "sparkleWipe", "filmRoll", "staticCut", "datamoshCut", "vhsJump", "blockGlitch", "scanReveal", "whipUp", "spinBlur", "radialBurst", "handSwing", "mosaicBlur", "photoCard", "brushStroke", "inkBleed", "fingerSwipe", "tornApart", "polaroidFlash", "letterStrips", "puzzle", "smokeBomb"};

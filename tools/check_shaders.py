@@ -41,6 +41,13 @@ def names(code):
 
 bad = []
 files = sorted(p for p in ROOT.iterdir() if p.suffix in (".frag", ".vert"))
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+import styles
+made = [(e["id"], styles.effect_code(e)) for e in styles.entries("effects.txt")] + [(e["id"], styles.transition_code(e)) for e in styles.entries("transitions.txt")]
+for id, code in made:
+    for n in set(names(code)):
+        if n in BUILT_IN: bad.append(f"{id}: '{n}' is the name of a built-in function")
+        if n in RESERVED or "__" in n or n.startswith("gl_"): bad.append(f"{id}: '{n}' is a reserved word")
 for p in files:
     for n in set(names(p.read_text())):
         if n in BUILT_IN: bad.append(f"{p.name}: '{n}' is the name of a built-in function")
@@ -59,6 +66,9 @@ for p in files:
     for name, code in versions(p):
         r = subprocess.run([glslang, "--stdin", "-S", p.suffix[1:]], input=code, capture_output=True, text=True)
         if r.returncode: bad.append(f"{p.name}{name}: {r.stdout.strip()}")
+from concurrent.futures import ThreadPoolExecutor
+styles.GL = glslang
+with ThreadPoolExecutor(4) as pool: bad += [f"{id}: {r}" for (id, _), r in zip(made, pool.map(lambda m: styles.strict(m[1]), made)) if r]
 if "--browser" in sys.argv:
     from playwright.sync_api import sync_playwright
     with sync_playwright() as pw:
@@ -70,5 +80,5 @@ if "--browser" in sys.argv:
                 const s = g.createShader(frag ? g.FRAGMENT_SHADER : g.VERTEX_SHADER); g.shaderSource(s, src); g.compileShader(s);
                 return g.getShaderParameter(s, g.COMPILE_STATUS) ? '' : g.getShaderInfoLog(s) }""", [code, p.suffix == ".frag"])
               if log: bad.append(f"{p.name}{name}: Chrome: {log}")
-print("\n".join(bad) or f"{len(files)} shaders are clean")
+print("\n".join(bad) or f"{len(files)} shaders and {len(made)} styles are clean")
 sys.exit(bool(bad))

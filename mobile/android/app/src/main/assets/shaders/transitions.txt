@@ -1,0 +1,271 @@
+# Every transition as data: name for the app | name for people | category, then its drawing in the words of transition.glsl.
+@ dissolve | Mix | Mix and fades
+  color = mix(A(uv), B(uv), p);                                   // dissolve
+@ fadeBlack | Fade black | Mix and fades
+  color = vec4(pick(uv).rgb * (1.0 - hill), 1.0);            // fadeBlack
+@ fadeWhite | Fade white | Mix and fades
+  color = vec4(mix(pick(uv).rgb, vec3(1.0), hill), 1.0);     // fadeWhite
+@ slide | Slide | Push and wipe
+  color = uv.x > 1.0 - e ? B(vec2(uv.x - 1.0 + e, uv.y)) : A(uv); // slide
+@ push | Push | Push and wipe
+  color = uv.x > 1.0 - e ? B(vec2(uv.x - 1.0 + e, uv.y)) : A(vec2(uv.x + e, uv.y)); // push
+@ wipe | Wipe | Push and wipe
+  color = mix(B(uv), A(uv), smoothstep(e * 1.1 - 0.1, e * 1.1, uv.x)); // wipe
+@ whipPan | Whip pan | Blur and whip
+  // whipPan
+  vec4 s = vec4(0.0);
+  for (int i = 0; i < 24; i++) {
+    float x = uv.x + e * 3.0 + hill * 0.55 * (float(i) / 23.0 - 0.5);
+    s += x < 1.5 ? A(vec2(x, uv.y)) : B(vec2(x + 1.0, uv.y));
+  }
+  color = s / 24.0;
+@ zoom | Zoom | Zoom
+  // zoom
+  float z = p < 0.5 ? 1.0 / (1.0 + 2.5 * ease(p * 2.0)) : 1.0 + 0.6 * ease((1.0 - p) * 2.0);
+  vec4 s = vec4(0.0);
+  for (int i = 0; i < 16; i++) s += pick((uv - 0.5) * z * (1.0 - 0.22 * hill * float(i) / 15.0) + 0.5);
+  color = mix(s / 16.0, B(uv), smoothstep(0.42, 0.58, p) * p);
+@ spin | Spin | Zoom
+  // spin
+  float r = p < 0.5 ? ease(p * 2.0) * PI * 0.5 : (ease(p * 2.0 - 1.0) - 1.0) * PI * 0.5;
+  vec4 s = vec4(0.0);
+  for (int i = 0; i < 16; i++) s += pick(turn(uv, r + 0.45 * hill * (float(i) / 15.0 - 0.5)));
+  color = s / 16.0;
+@ shake | Shake | Blur and whip
+  // shake
+  float k = floor(p * 14.0);
+  vec2 o = (vec2(hash(vec2(k, 1.0)), hash(vec2(k, 2.0))) - 0.5) * 0.16 * hill;
+  vec2 u = (uv - 0.5) * (1.0 - 0.12 * hill) + 0.5 + o;
+  color = mix(pick(u), pick(u + o * 0.5), 0.5);
+@ glitch | Glitch | Glitch
+  // glitch
+  float k = floor(p * 18.0), row = floor(uv.y * 24.0);
+  float on = step(1.0 - 0.75 * hill, hash(vec2(row, k)));
+  float dx = (hash(vec2(k, row)) - 0.5) * 0.35 * on * hill;
+  vec2 u = uv + vec2(dx, 0.0);
+  float s = 0.03 * hill;
+  bool swap = hash(vec2(row * 0.7, k + 3.0)) < smoothstep(0.2, 0.8, p);
+  vec4 c0 = swap ? B(u) : A(u), c1 = swap ? B(u + vec2(s, 0.0)) : A(u + vec2(s, 0.0)), c2 = swap ? B(u - vec2(s, 0.0)) : A(u - vec2(s, 0.0));
+  color = vec4(c1.r, c0.g, c2.b, 1.0) + (hash(uv + k) - 0.5) * 0.18 * hill;
+@ rgbSplit | RGB split | Glitch
+  // rgbSplit
+  float s = 0.12 * hill;
+  vec4 l = mix(A(uv + vec2(s, 0.0)), B(uv + vec2(s, 0.0)), e), m = mix(A(uv), B(uv), e), r = mix(A(uv - vec2(s, 0.0)), B(uv - vec2(s, 0.0)), e);
+  color = vec4(l.r, m.g, r.b, 1.0);
+@ lightLeak | Light leak | Light
+  // lightLeak
+  vec2 q = (uv - vec2(mix(-0.4, 1.4, p), 0.6)) * vec2(aspect, 1.0);
+  float glow = exp(-dot(q, q) * 2.2) * 1.6 + exp(-abs(q.x + q.y * 0.5) * 3.5) * 0.7;
+  vec3 leak = mix(vec3(1.0, 0.35, 0.08), vec3(1.0, 0.85, 0.5), clamp(glow, 0.0, 1.0)) * glow * hill;
+  vec3 c = mix(A(uv), B(uv), smoothstep(0.35, 0.65, p)).rgb;
+  color = vec4(1.0 - (1.0 - c) * (1.0 - clamp(leak, 0.0, 1.0)), 1.0);
+@ blur | Blur | Blur and whip
+  // blur
+  vec4 s = vec4(0.0);
+  for (int i = 0; i < 40; i++) {
+    float f = float(i) + 0.5, r = sqrt(f / 40.0) * 0.07 * hill, t = f * 2.39996;
+    vec2 u = uv + r * vec2(cos(t) / aspect, sin(t));
+    s += mix(A(u), B(u), smoothstep(0.3, 0.7, p));
+  }
+  color = s / 40.0;
+@ wipeUp | Rise | Push and wipe
+  // wipeUp
+  color = mix(A(uv), B(uv), 1.0 - smoothstep(e * 1.1 - 0.1, e * 1.1, uv.y));
+@ diagonal | Diagonal | Push and wipe
+  // diagonal
+  float d = (uv.x + 1.0 - uv.y) * 0.5;
+  color = mix(A(uv), B(uv), 1.0 - smoothstep(e * 1.1 - 0.1, e * 1.1, d));
+@ blinds | Blinds | Push and wipe
+  // blinds
+  float x = fract(uv.x * 7.0);
+  color = mix(A(uv), B(uv), 1.0 - smoothstep(e * 1.15 - 0.15, e * 1.15, x));
+@ iris | Iris | Push and wipe
+  // iris
+  float r = length((uv - 0.5) * vec2(aspect, 1.0)), full = length(vec2(aspect, 1.0)) * 0.5;
+  float reach = e * full * 1.08;
+  vec3 c = mix(B(uv), A(uv), smoothstep(reach - 0.012, reach, r)).rgb;
+  color = vec4(mix(c, vec3(1.0), (1.0 - smoothstep(0.0, 0.012, abs(r - reach))) * hill), 1.0);
+@ clock | Clock | Push and wipe
+  // clock
+  vec2 q = (uv - 0.5) * vec2(aspect, 1.0);
+  float t = atan(q.x, q.y) / (2.0 * PI);
+  color = mix(A(uv), B(uv), 1.0 - smoothstep(e * 1.03 - 0.02, e * 1.03, fract(t)));
+@ doors | Doors | Push and wipe
+  // doors
+  float side = uv.x < 0.5 ? -1.0 : 1.0, gap = e * 0.5;
+  if (abs(uv.x - 0.5) < gap) {
+    vec2 u = (uv - 0.5) * (1.15 - 0.15 * e) + 0.5;
+    color = vec4(B(u).rgb * (0.45 + 0.55 * e), 1.0);
+  } else color = A(vec2(uv.x - side * gap, uv.y));
+@ drop | Drop | Push and wipe
+  // drop
+  float t = clamp(p * 1.15, 0.0, 1.0), y;                                      // falls and bounces once
+  y = t < 0.6 ? 1.0 - (t / 0.6) * (t / 0.6) : 0.35 * (1.0 - pow(abs(t - 0.8) / 0.2, 2.0)) * 0.4;
+  color = uv.y > y ? B(vec2(uv.x, uv.y - y)) : vec4(A(uv).rgb * (0.55 + 0.45 * y), 1.0);
+@ squeeze | Squeeze | Push and wipe
+  // squeeze
+  color = uv.x < 1.0 - e ? A(vec2(uv.x / max(1.0 - e, 0.001), uv.y)) : B(vec2((uv.x - 1.0 + e) / max(e, 0.001), uv.y));
+@ pixelate | Pixels | Glitch
+  // pixelate
+  float n = mix(160.0, 9.0, hill);
+  vec2 grid = vec2(n * aspect, n);
+  vec2 u = peak < 0.02 ? uv : (floor(uv * grid) + 0.5) / grid;
+  color = mix(A(u), B(u), smoothstep(0.35, 0.65, p));
+@ tiles | Tiles | Page and cube
+  // tiles
+  vec2 grid = vec2(max(3.0, floor(6.0 * aspect + 0.5)), 6.0), cell = floor(uv * grid), q = fract(uv * grid) - 0.5;
+  float k = clamp(p * 2.0 - hash(cell + 3.0), 0.0, 1.0);
+  color = max(abs(q.x), abs(q.y)) < 0.5 * ease(k) + (k >= 1.0 ? 0.1 : 0.0) ? B(uv) : A(uv);
+@ ripple | Ripple | Liquid
+  // ripple
+  vec2 q = (uv - 0.5) * vec2(aspect, 1.0);
+  float r = length(q);
+  vec2 u = uv + q / max(r, 0.001) * sin(r * 34.0 - p * 22.0) * 0.035 * hill;
+  color = mix(A(u), B(u), smoothstep(0.25, 0.75, p));
+@ swirl | Swirl | Zoom
+  // swirl
+  float r = length((uv - 0.5) * vec2(aspect, 1.0)), k = max(0.0, 1.0 - r / 0.85);
+  vec2 u = turn(uv, k * k * 7.0 * hill);
+  color = mix(A(u), B(u), smoothstep(0.35, 0.65, p));
+@ burn | Burn | Light
+  // burn
+  vec2 g = uv * vec2(aspect, 1.0) * 5.0, i = floor(g), f = fract(g);
+  f = f * f * (3.0 - 2.0 * f);
+  float n = mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), f.x), mix(hash(i + vec2(0.0, 1.0)), hash(i + 1.0), f.x), f.y);
+  float k = e * 1.3 - 0.15 - (n * 0.75 + uv.x * 0.25);
+  vec3 c = k > 0.0 ? B(uv).rgb : A(uv).rgb * (1.0 - 0.85 * smoothstep(-0.2, -0.03, k));
+  float rim = 1.0 - smoothstep(0.0, 0.07, abs(k));
+  color = vec4(p <= 0.0 ? A(uv).rgb : p >= 1.0 ? B(uv).rgb : c + vec3(1.0, 0.42, 0.08) * rim * hill, 1.0);
+@ flash | Flash | Light
+  // flash
+  float k = pow(peak, 3.0), z = 1.0 - 0.12 * hill;
+  vec2 u = (uv - 0.5) * z + 0.5;
+  color = vec4(pick(u).rgb * (1.0 + 2.5 * k) + k * 0.8, 1.0);
+@ grainMix | Grain mix | Mix and fades
+  color = hash(floor(uv * 260.0)) < ease(p) ? B(uv) : A(uv);
+@ cloudMix | Cloud mix | Mix and fades
+  float n = cloud(v * 4.0) , k = smoothstep(-0.12, 0.12, p * 1.3 - 0.15 - n); color = mix(A(uv), B(uv), k);
+@ lumaFade | Light first | Mix and fades
+  float l = dot(A(uv).rgb, vec3(0.3, 0.6, 0.1)); color = mix(A(uv), B(uv), smoothstep(0.0, 0.25, p * 1.25 - (1.0 - l)));
+@ breathe | Breathe | Mix and fades
+  float k = 1.0 + 0.10 * hill; vec4 x = mix(A((uv - 0.5) / k + 0.5), B((uv - 0.5) / (1.10 - 0.10 * e) + 0.5), e); color = vec4(x.rgb * (1.0 - 0.45 * hill), 1.0);
+@ colourFade | Colour fade | Mix and fades
+  vec3 g = mix(vec3(0.98, 0.35, 0.42), vec3(0.42, 0.28, 0.95), uv.y + 0.3 * uv.x); color = vec4(mix(pick(uv).rgb, g, hill), 1.0);
+@ monoBridge | Black and white | Mix and fades
+  vec3 x = mix(A(uv).rgb, B(uv).rgb, smoothstep(0.35, 0.65, p)); color = vec4(mix(x, vec3(dot(x, vec3(0.3, 0.6, 0.1))) * 1.05, smoothstep(0.0, 0.4, peak)), 1.0);
+@ dipBlur | Dream | Mix and fades
+  vec4 s = vec4(0.0); for (int i = 0; i < 18; i++) { float f = float(i) + 0.5, r = sqrt(f / 18.0) * 0.045 * hill, t = f * 2.39996; vec2 u = uv + r * vec2(cos(t) / aspect, sin(t)); s += mix(A(u), B(u), e); } color = vec4(1.0 - (1.0 - s.rgb / 18.0) * (1.0 - 0.45 * hill * vec3(1.0, 0.9, 0.95)), 1.0);
+@ waveWash | Wave | Liquid
+  float w = uv.y - (e * 1.36 - 0.18) - 0.055 * sin(uv.x * 9.0 + p * 9.0) - 0.03 * sin(uv.x * 21.0 - p * 14.0); color = w < 0.0 ? B(uv + vec2(0.0, 0.02 * sin(uv.x * 20.0) * hill)) : A(uv); color.rgb = mix(color.rgb, vec3(0.94, 0.99, 1.0), smoothstep(0.035, 0.0, abs(w + 0.012)) * 0.9 * step(0.001, hill));
+@ splashDrops | Splash | Liquid
+  float d = 9.0; for (int i = 0; i < 9; i++) { float n = float(i); vec2 c2 = (vec2(hash(n), hash(n + 4.0)) - 0.5) * unit * 0.9; float r = max(0.0, p * 1.5 - 0.5 * hash(n + 8.0)); vec2 q = v - c2; float t = atan(q.y, q.x); d = min(d, length(q) - r * r * 0.62 * (1.0 + 0.16 * sin(t * 7.0 + n * 3.0))); } color = d < 0.0 ? B(uv) : A(uv + normalize(v + 0.001) * 0.03 * smoothstep(0.05, 0.0, d) * hill); color.rgb = mix(color.rgb, vec3(1.0), 0.75 * smoothstep(0.012, 0.0, abs(d)) * step(0.001, hill));
+@ liquidMerge | Liquid | Liquid
+  vec2 q = v * 3.0; for (int i = 1; i < 4; i++) { float n = float(i); q += hill * vec2(sin(q.y * 1.5 * n + p * 6.0), cos(q.x * 1.4 * n - p * 5.0)) * 0.7 / n; } vec2 d = (q - v * 3.0) * 0.22; color = mix(A(uv + d), B(uv + d), smoothstep(-0.15, 0.15, p * 1.3 - 0.15 - noise(q * 1.1)));
+@ dropRing | Drop in water | Liquid
+  float r = length(v), R = e * 1.25, w = exp(-60.0 * (r - R) * (r - R)) * hill; vec2 u = to(v - normalize(v + 0.0001) * w * 0.11 * sin((r - R) * 40.0)); color = r < R ? B(u) : A(u); color.rgb += 0.28 * w;
+@ honeyDrip | Drip | Liquid
+  float col2 = floor(uv.x * 14.0), f = fract(uv.x * 14.0) - 0.5; float y = 1.0 - (p * 1.55 - 0.45 * hash(col2)) ; float w = uv.y - y + 0.05 * (1.0 - 4.0 * f * f) * -1.0; color = w > 0.0 ? B(uv) : A(uv); color.rgb *= 1.0 - 0.35 * smoothstep(0.03, 0.0, abs(w)) * step(0.001, hill);
+@ jelly | Jelly | Liquid
+  float s2 = sin(p * 18.0) * exp(-4.0 * p) * 0.18; vec2 u = uv + vec2(sin(uv.y * 8.0 + p * 20.0), cos(uv.x * 8.0 + p * 18.0)) * 0.06 * hill; color = uv.x + sin(uv.y * 7.0 + p * 12.0) * 0.07 * hill < e * 1.2 - 0.1 ? B(u + vec2(s2 * (1.0 - e), 0.0)) : A(u);
+@ ringTurn | Turning rings | Zoom
+  float r = length(v), n = floor(r * 9.0), s2 = mod(n, 2.0) * 2.0 - 1.0, k = clamp(p * 2.0 - n / 8.0, 0.0, 1.0), t = ease(k) * PI * 2.0; vec2 u = to(rot(v, s2 * t)); color = k < 0.5 ? A(u) : B(u); color.rgb *= 1.0 - 0.45 * smoothstep(0.06, 0.0, abs(fract(r * 9.0) - 0.5) * -1.0 + 0.5) * sin(k * PI);
+@ zoomOutBack | Zoom out | Zoom
+  float s2 = 1.0 - 0.45 * ease(min(p * 2.0, 1.0)), t2 = 0.55 + 0.45 * ease(p * 2.0 - 1.0); vec2 u = (uv - 0.5) / (p < 0.5 ? s2 : t2) + 0.5; color = inside(u) ? pick(u) : vec4(pick((uv - 0.5) * 0.4 + 0.5).rgb * 0.25, 1.0);
+@ punchHole | Punch through | Zoom
+  float r = length(v), R = pow(p, 2.2) * 1.1; vec2 u = to(v / (1.0 + 2.2 * p * p)); color = r < R ? B(to(v / (0.65 + 0.35 * e))) : A(u); color.rgb *= 1.0 - 0.7 * smoothstep(0.10, 0.0, r - R) * step(R, r) * step(0.001, p);
+@ snapSteps | Zoom steps | Zoom
+  float n = floor(p * 6.0); float z = n < 3.0 ? 1.0 + 0.45 * n : 1.0 + 0.45 * (5.0 - n); color = pick((uv - 0.5) / z + 0.5); color.rgb *= 1.0 + 0.4 * exp(-6.0 * fract(p * 6.0)) * step(0.02, p) * step(p, 0.98);
+@ heartZoom | Heart | Zoom
+  float R = p * p * 2.7 + 0.0001, d = heart(v / R) * R; color = d < 0.0 ? B(uv) : A(uv); color.rgb = mix(color.rgb, vec3(1.0, 0.25, 0.45), smoothstep(0.022, 0.012, abs(d)) * step(0.001, p) * step(p, 0.98));
+@ starZoom | Star | Zoom
+  float R = p * p * 2.6 + 0.0001; vec2 q = rot(v, p * 2.5); float d = star(q, R); color = d < 0.0 ? B(uv) : A(uv); color.rgb = mix(color.rgb, vec3(1.0, 0.85, 0.3), smoothstep(0.03, 0.015, abs(d)) * step(0.001, p));
+@ splitVertical | Split | Push and wipe
+  float s2 = uv.x < 0.5 ? -1.0 : 1.0; vec2 u = uv - vec2(0.0, s2 * e); color = u.y < 0.0 || u.y > 1.0 ? B(uv) : A(u);
+@ centreSplit | Opening split | Push and wipe
+  float d = abs(uv.y - 0.5) * 2.0, s2 = sign(uv.y - 0.5); color = d < e ? B((uv - 0.5) * (1.15 - 0.15 * e) + 0.5) : A(uv - vec2(0.0, s2 * e * 0.5)); color.rgb *= 1.0 - 0.5 * smoothstep(0.05, 0.0, d - e) * step(e, d) * step(0.001, hill);
+@ pushUp | Push up | Push and wipe
+  color = uv.y < e ? B(vec2(uv.x, uv.y - e + 1.0)) : A(vec2(uv.x, uv.y - e)); color.rgb *= 1.0 - 0.8 * smoothstep(0.012, 0.0, abs(uv.y - e)) * step(0.001, hill);
+@ cornerWipe | Corner | Push and wipe
+  float d = max(uv.x, uv.y) - e * 1.02; color = d < 0.0 ? B(uv / max(e, 0.02) * mix(0.6, 1.0, e)) : A(uv + vec2(0.25) * 0.0 - 0.18 * e); color.rgb *= 1.0 - 0.6 * smoothstep(0.05, 0.0, d) * step(0.0, d) * step(0.001, hill);
+@ zigzag | Zigzag | Push and wipe
+  float w = uv.x - (e * 1.4 - 0.12) + 0.16 * abs(fract(uv.y * 4.0) * 2.0 - 1.0); color = w < 0.0 ? B(uv) : A(uv); color.rgb = mix(color.rgb, vec3(1.0, 0.82, 0.12), smoothstep(0.028, 0.022, abs(w)) * step(0.001, hill));
+@ colourBars | Colour bars | Push and wipe
+  float n = floor(uv.y * 6.0), f = p * 1.9 - n * 0.09, x = uv.x; float c1 = ease(f * 1.3) , c2 = ease(f * 1.3 - 0.45); color = x < c2 ? B(uv) : x < c1 ? vec4(hue(n * 0.13 + 0.55) * 0.9, 1.0) : A(uv); if (p >= 0.995) color = B(uv);
+@ checker | Checkerboard | Push and wipe
+  vec2 g = floor(v * 8.0); float m = mod(g.x + g.y, 2.0), k = ease(p * 2.0 - m); vec2 f = fract(v * 8.0) - 0.5; color = max(abs(f.x), abs(f.y)) < k * 0.51 ? B(uv) : A(uv);
+@ slidePanels | Panels | Push and wipe
+  float n = floor(uv.x * 5.0), k = ease(p * 1.8 - n * 0.2), s2 = mod(n, 2.0) * 2.0 - 1.0; vec2 u = uv + vec2(0.0, s2 * k); color = u.y < 0.0 || u.y > 1.0 ? B(vec2(uv.x, u.y - s2)) : A(u);
+@ curtainDrop | Curtain | Push and wipe
+  float x = abs(uv.x - 0.5) * 2.0, k = p < 0.5 ? ease(p * 2.0) : ease(2.0 - p * 2.0), w = (x - (1.0 - k)) ; if (w > 0.0 || k > 0.999) { float f = 0.5 + 0.5 * sin(x * 40.0 / (0.6 + 0.4 * k)); color = vec4(vec3(0.70, 0.05, 0.14) * (0.35 + 0.75 * f), 1.0); } else color = pick(uv);
+@ diamondWipe | Diamonds | Push and wipe
+  vec2 f = fract(v * 7.0) - 0.5; float d = abs(f.x) + abs(f.y), k = p * 2.0 - uv.y; color = d < k * 1.05 ? B(uv) : A(uv);
+@ triangles | Triangles | Push and wipe
+  vec2 g = v * 6.0, f = fract(g); float m = step(f.x, f.y), n = hash(floor(g) + m * 0.37); color = n < p * 1.05 ? B(uv) : A(uv); color.rgb += 0.55 * smoothstep(0.10, 0.0, abs(n - p)) * step(0.001, hill);
+@ honeycomb | Honeycomb | Push and wipe
+  vec2 g = v * 7.0; vec2 s2 = vec2(1.0, 1.732), h = s2 * 0.5; vec2 q1 = mod(g, s2) - h, q2 = mod(g - h, s2) - h; vec2 q = dot(q1, q1) < dot(q2, q2) ? q1 : q2; vec2 id = g - q; float d = max(abs(q.x), dot(abs(q), normalize(s2))), k = clamp(p * 2.2 - length(id) * 0.18 - 0.05, 0.0, 1.0); color = d < k * 0.52 ? B(uv) : A(uv); color.rgb = mix(color.rgb, vec3(1.0, 0.75, 0.15), smoothstep(0.05, 0.0, abs(d - k * 0.52)) * step(0.001, k) * step(k, 0.99));
+@ pageFold | Page fold | Page and cube
+  float x0 = 1.0 - e * 1.02, R = 0.18; if (uv.x < x0 - R * 0.0 && uv.x < x0) { float back2 = 2.0 * x0 - uv.x; color = A(uv); if (back2 < 1.0 && uv.x > 2.0 * x0 - 1.0) { color = vec4(mix(vec3(0.96), A(vec2(back2, uv.y)).rgb, 0.22) * (0.62 + 0.38 * smoothstep(0.0, 0.22, x0 - uv.x)), 1.0); } else color.rgb *= 1.0 - 0.35 * smoothstep(0.10, 0.0, 2.0 * x0 - 1.0 - uv.x) * step(0.001, hill); } else { color = B(uv); color.rgb *= 1.0 - 0.5 * smoothstep(0.14, 0.0, uv.x - x0) * step(0.001, hill); }
+@ cardTurn | Card turn | Page and cube
+  float t = p * PI, k = cos(t), x = (uv.x - 0.5) / max(abs(k), 0.02), z = 1.0 + 0.45 * sin(t) * (uv.x - 0.5) * 1.6 + 0.12 * sin(t); vec2 u = vec2(x * z, (uv.y - 0.5) * z) + 0.5; color = inside(u) ? pick(u) * vec4(vec3(0.5 + 0.5 * abs(k)), 1.0) : vec4(vec3(0.03), 1.0);
+@ cubeTurn | Cube | Page and cube
+  float t = e * PI * 0.5, x = uv.x - 0.5, edge = 0.5 - e, y = uv.y - 0.5; float side = step(edge, x); float w = side > 0.5 ? (x - edge) / max(e, 0.001) : (x + 0.5) / max(1.0 - e, 0.001); float depth = side > 0.5 ? 1.0 + 0.5 * (1.0 - e) * w : 1.0 + 0.5 * e * (1.0 - w); vec2 u = vec2(w, y * depth + 0.5); color = u.y < 0.0 || u.y > 1.0 ? vec4(0.02, 0.02, 0.04, 1.0) : side > 0.5 ? B(u) : A(u); color.rgb *= side > 0.5 ? 0.45 + 0.55 * sin(t) : 0.45 + 0.55 * cos(t);
+@ tileFlip | Tile flip | Page and cube
+  vec2 n = vec2(4.0, 6.0), id = floor(uv * n), f = fract(uv * n) - 0.5; float k = clamp(p * 2.0 - (id.x + id.y) / 9.0, 0.0, 1.0), m = cos(k * PI); f.x /= max(abs(m), 0.02); vec2 u = (id + f + 0.5) / n; color = abs(f.x) > 0.5 ? vec4(0.04, 0.04, 0.07, 1.0) : (k < 0.5 ? A(u) : B(u)); color.rgb *= 0.45 + 0.55 * abs(m);
+@ bookOpen | Book | Page and cube
+  float k = p < 0.5 ? 1.0 - ease(p * 2.0) : ease(p * 2.0 - 1.0), x = uv.x - 0.5; bool moving = p < 0.5 ? x > 0.0 : x < 0.0; if (moving) { float w = abs(x) / max(k, 0.01); float y = (uv.y - 0.5) * (1.0 + 0.35 * (1.0 - k) * w) + 0.5; if (w < 0.5 && y > 0.0 && y < 1.0) { color = pick(vec2(0.5 + sign(x) * w, y)) * vec4(vec3(0.55 + 0.45 * k), 1.0); } else color = p < 0.5 ? B(uv) : A(uv); } else color = p < 0.5 ? A(uv) : B(uv); color.rgb *= 1.0 - 0.35 * smoothstep(0.05, 0.0, abs(x)) * step(0.001, hill);
+@ stackCards | Card stack | Page and cube
+  float k = ease(p); vec2 q = rot(v - vec2(1.35 * k, 0.25 * k) * unit.x, -0.7 * k); vec2 u = to(q); color = inside(u) ? A(u) : B((uv - 0.5) / (0.82 + 0.18 * k) + 0.5) * vec4(vec3(0.55 + 0.45 * k), 1.0); if (!inside(u) && box(q, unit * 0.5) < 0.05) color.rgb *= 0.6 + 0.4 * smoothstep(0.0, 0.05, box(q, unit * 0.5));
+@ foldAccordion | Accordion | Page and cube
+  float n = 5.0, f = fract(uv.x * n), id = floor(uv.x * n), up = mod(id, 2.0), sh = up > 0.5 ? f : 1.0 - f; vec2 u = vec2(uv.x, (uv.y - 0.5) * (1.0 + 0.30 * hill * sh) + 0.5); color = u.y < 0.0 || u.y > 1.0 ? vec4(0.03, 0.03, 0.05, 1.0) : mix(A(u), B(u), step(1.0 - e * 1.02, up > 0.5 ? f * 0.5 + 0.5 * hash(id) : (1.0 - f) * 0.5 + 0.5 * hash(id))); color.rgb *= 1.0 - 0.45 * hill * sh;
+@ snowBurst | Snow | Light
+  color = mix(A(uv), B(uv), ease(p * 2.4 - 0.7)); FALLING(3, 4.0, 1.6) color.rgb = mix(color.rgb, mix(vec3(0.72, 0.85, 1.0), vec3(1.0), r), soften(length(q) - 0.50 * hill * (0.4 + 0.6 * r), 0.10) * smoothstep(0.0, 0.25, hill)); }
+@ confettiPop | Confetti | Light
+  color = mix(A(uv), B(uv), ease(p * 3.0 - 1.0)); FALLING(4, 5.5, 1.7) vec2 f = rot(q, w * 6.0 + p * 9.0 * (r - 0.5)); color.rgb = mix(color.rgb, party(r * 60.0 + k), soften(box(f, vec2(0.40, 0.24) * smoothstep(0.0, 0.6, hill)), 0.04) * step(0.001, hill)); }
+@ bokehDots | Bokeh | Light
+  color = mix(A(uv), B(uv), ease(p * 2.0 - 0.5)); vec3 l = vec3(0.0); for (int i = 0; i < 14; i++) { float n = float(i); vec2 m = (vec2(hash(n), hash(n + 3.0)) - 0.5) * unit * 1.1 + vec2(0.0, 0.12 * (p - 0.5)); float R = (0.08 + 0.16 * hash(n + 6.0)) * (0.3 + 0.9 * hill), d = length(v - m); l += party(n + 2.0) * vec3(1.0, 0.85, 0.7) * (soften(d - R, 0.01) * 0.45 + 0.35 * smoothstep(0.02, 0.0, abs(d - R))) * hill; } color.rgb = color.rgb * (1.0 - 0.3 * hill) + l;
+@ sunFlare | Sun flare | Light
+  color = mix(A(uv), B(uv), smoothstep(0.42, 0.58, p)); vec2 m = vec2(mix(-0.7, 0.7, p) * unit.x, 0.25 * unit.y); float d = length(v - m); color.rgb += vec3(1.0, 0.78, 0.45) * hill * (0.16 / (d + 0.10) + 0.35 * pow(0.5 + 0.5 * cos(atan(v.y - m.y, v.x - m.x) * 10.0), 8.0) * smoothstep(1.2, 0.0, d));
+@ neonSweep | Neon sweep | Light
+  float x = uv.x * 0.85 + uv.y * 0.35 - (e * 1.5 - 0.15); color = x < 0.0 ? B(uv) : A(uv); color.rgb += step(0.001, hill) * (vec3(1.0, 0.15, 0.85) * 0.022 / (abs(x) + 0.018) + vec3(0.1, 0.85, 1.0) * 0.016 / (abs(x + 0.09) + 0.016)) * 0.9;
+@ sparkleWipe | Sparkle wipe | Light
+  float x = uv.x - (e * 1.4 - 0.2); color = mix(A(uv), B(uv), smoothstep(0.05, -0.05, x + 0.06 * noise(v * 12.0))); FALLING(3, 11.0, 0.5) float t = max(0.0, 1.0 - 16.0 * abs(q.x) * abs(q.y) * 6.0) * smoothstep(0.45, 0.0, length(q)); color.rgb += vec3(1.0, 0.92, 0.6) * t * smoothstep(0.20, 0.0, abs(x)) * step(0.35, r) * 1.5 * step(0.001, hill); }
+@ filmRoll | Film roll | Light
+  float y = uv.y + e * 3.0, n = floor(y); vec2 u = vec2((uv.x - 0.5) / mix(1.0, 0.82, smoothstep(0.0, 0.3, hill)) + 0.5, fract(y)); vec2 w = (vec2(u.x, u.y) - vec2(0.0, 0.5)) / vec2(1.0, mix(1.0, 0.93, smoothstep(0.0, 0.3, hill))) + vec2(0.0, 0.5); color = inside(w) ? (n < 1.5 ? A(w) : B(w)) : vec4(0.04, 0.035, 0.03, 1.0); float hx = abs(abs(uv.x - 0.5) - 0.46), hy = abs(fract(y * 7.0) - 0.5); if (hill > 0.03 && hx < 0.018 && hy < 0.24) color = vec4(0.92, 0.88, 0.80, 1.0); color.rgb *= 1.0 + 0.2 * hill * sin(p * 90.0);
+@ staticCut | Static | Glitch
+  float n = hash(floor(uv * vec2(130.0, 130.0 / aspect)) + floor(p * 40.0)); color = vec4(mix(pick(uv).rgb, vec3(n), smoothstep(0.25, 0.75, peak)), 1.0);
+@ datamoshCut | Melt | Glitch
+  vec2 u = uv; for (int i = 0; i < 4; i++) { vec2 id = floor(u * vec2(18.0, 24.0)); u += (vec2(noise(id * 0.4 + float(i)), noise(id * 0.4 + 30.0)) - 0.5) * 0.13 * hill; } color = hash(floor(uv * vec2(18.0, 24.0))) < smoothstep(0.25, 0.85, p) ? B(u) : A(u);
+@ vhsJump | Tape jump | Glitch
+  float y = fract(uv.y + hill * 1.4 * (p < 0.5 ? 1.0 : -1.0)), j = (noise(vec2(uv.y * 30.0, p * 40.0)) - 0.5) * 0.16 * hill; vec2 u = vec2(uv.x + j, y); color = vec4(pick(u + vec2(0.02 * hill, 0.0)).r, pick(u).g, pick(u - vec2(0.02 * hill, 0.0)).b, 1.0); color.rgb *= 1.0 - 0.8 * smoothstep(0.03, 0.0, min(y, 1.0 - y)) * step(0.02, hill);
+@ blockGlitch | Block glitch | Glitch
+  float n = floor(p * 14.0); vec2 id = floor(uv * vec2(5.0, 11.0)); float h = hash(id + n), on = step(h, hill * 1.1); vec2 d = (vec2(hash(id - n), hash(id + n * 2.0)) - 0.5) * 0.45 * on; color = hash(id * 3.0 + 1.0) < p * 1.2 - 0.1 ? B(uv + d) : A(uv + d); color.rgb = mix(color.rgb, color.gbr, step(0.8, h) * on);
+@ scanReveal | Scanner | Glitch
+  float y = 1.05 - e * 1.1, d = uv.y - y; color = d > 0.0 ? B(uv + vec2((hash(floor(uv.y * 90.0)) - 0.5) * 0.10 * smoothstep(0.16, 0.0, d), 0.0)) : A(uv); color.rgb += vec3(0.2, 1.0, 0.75) * step(0.001, hill) * (0.012 / (abs(d) + 0.008) + 0.16 * smoothstep(0.2, 0.0, d) * step(0.0, d) * step(0.5, fract(uv.y * 80.0)));
+@ whipUp | Whip up | Blur and whip
+  float s2 = p < 0.5 ? -p * p * 2.0 : (1.0 - p) * (1.0 - p) * 2.0; color = smearAt(uv + vec2(0.0, s2), vec2(0.0, 0.42 * hill));
+@ spinBlur | Spin blur | Blur and whip
+  vec4 s = vec4(0.0); float t = (p < 0.5 ? p * p : -(1.0 - p) * (1.0 - p)) * 5.0; for (int i = 0; i < 14; i++) s += pick(to(rot(v, t + 0.55 * hill * (float(i) / 13.0 - 0.5)))); color = s / 14.0;
+@ radialBurst | Radial blur | Blur and whip
+  vec4 s = vec4(0.0); for (int i = 0; i < 16; i++) { vec2 u = 0.5 + (uv - 0.5) * (1.0 - 0.75 * hill * float(i) / 16.0); s += mix(A(u), B(u), smoothstep(0.35, 0.65, p)); } color = s / 16.0;
+@ handSwing | Camera swing | Blur and whip
+  float t = p < 0.5 ? ease(p * 2.0) : ease(p * 2.0 - 1.0) - 1.0; vec2 h = vec2(0.0, -unit.y * 0.75); vec2 q = rot(v - h, t * 1.15) + h; vec2 u = to(q); vec4 s = vec4(0.0); for (int i = 0; i < 10; i++) s += pick(to(rot(v - h, t * 1.15 + 0.20 * hill * (float(i) / 9.0 - 0.5)) + h)); color = s / 10.0;
+@ mosaicBlur | Crystal | Blur and whip
+  float n = mix(60.0, 9.0, hill); vec2 g = v * n, best = g; float m = 9.0; for (int y = -1; y < 2; y++) for (int x = -1; x < 2; x++) { vec2 c2 = floor(g) + vec2(float(x), float(y)); c2 += vec2(hash(c2), hash(c2 + 7.0)); float d = distance(g, c2); if (d < m) { m = d; best = c2; } } vec2 u = mix(uv, to(best / n), smoothstep(0.0, 0.15, hill)); color = mix(A(u), B(u), smoothstep(0.4, 0.6, p)); color.rgb += 0.10 * hill * (0.5 - m);
+@ photoCard | Photo card | Creative
+  float k = ease(min(p * 2.2, 1.0)), z = mix(1.0, 0.62, k), out2 = ease(p * 2.2 - 1.2); vec2 q = rot(v + vec2(0.0, out2 * 1.5 * unit.y), 0.12 * k); vec2 b2 = unit * 0.5 * z; float d = box(q, b2), rim = 0.03 * k; color = B(uv); if (d > 0.0) color.rgb *= 1.0 - 0.45 * smoothstep(0.08, 0.0, d - rim) * k; if (d < rim) color = vec4(0.98, 0.97, 0.94, 1.0); if (d < 0.0) color = A(to(q / z)); if (p < 0.02) color = A(uv);
+@ brushStroke | Brush | Creative
+  float n = floor(uv.y * 5.0), f = fract(uv.y * 5.0), dir = mod(n, 2.0), k = clamp(p * 5.6 - n * 0.9, 0.0, 1.25), x = dir > 0.5 ? 1.0 - uv.x : uv.x; float hair = noise(vec2(x * 5.0, uv.y * 130.0)) * 0.20 + 0.06 * sin(f * 3.14); float w = x - k * 1.15 + hair; color = w < 0.0 ? B(uv) : A(uv); color.rgb *= 1.0 - 0.28 * smoothstep(0.05, 0.0, abs(w)) * step(0.02, k) * step(k, 1.2); if (p > 0.99) color = B(uv);
+@ inkBleed | Ink | Creative
+  float n = cloud(v * 3.0) * 0.6 + cloud(v * 9.0) * 0.28 + length(v) * 0.45, d = n - p * 1.45 + 0.05; color = mix(B(uv), A(uv), smoothstep(-0.02, 0.02, d)); color.rgb = mix(color.rgb, vec3(0.03, 0.03, 0.07), smoothstep(0.11, 0.0, abs(d - 0.03)) * step(0.001, hill));
+@ fingerSwipe | Finger swipe | Creative
+  float k = ease(p * 1.15), x0 = 1.0 - k; color = uv.x > x0 ? B(vec2(uv.x - x0, uv.y)) : A(uv + vec2(k * 0.35, 0.0)); color.rgb *= uv.x > x0 ? 1.0 : 1.0 - 0.45 * smoothstep(0.12, 0.0, x0 - uv.x) * step(0.001, hill); vec2 f = v - vec2((x0 - 0.5) * unit.x + 0.02, -0.20 * unit.y); float in2 = smoothstep(0.0, 0.2, hill), d = min(length(f) - 0.055, box(rot(f - vec2(0.045, -0.13), 0.33), vec2(0.036, 0.13)) - 0.018); color.rgb = mix(color.rgb, vec3(1.0, 0.87, 0.76), in2 * soften(d, 0.004)); color.rgb = mix(color.rgb, vec3(0.25, 0.15, 0.12), in2 * smoothstep(0.006, 0.002, abs(d))); color.rgb += in2 * 0.6 * smoothstep(0.012, 0.0, abs(length(f) - 0.09 - 0.04 * sin(p * 12.0)));
+@ tornApart | Torn paper | Creative
+  float w = 0.05 * (noise(vec2(uv.y * 14.0, 1.0)) - 0.5) + 0.02 * (noise(vec2(uv.y * 60.0, 5.0)) - 0.5), x = uv.x - 0.5 + w, s2 = sign(x), k = e * 0.75; vec2 q = vec2(uv.x - s2 * k, uv.y + s2 * 0.05 * hill); float x2 = q.x - 0.5 + w; color = x2 * s2 > 0.0 && q.x > -0.02 && q.x < 1.02 ? A(q) : B(uv); float d = x2 * s2; color.rgb = mix(color.rgb, vec3(0.97), step(0.0, d) * smoothstep(0.022, 0.016, d) * step(0.001, hill)); if (d < 0.0) color.rgb *= 1.0 - 0.4 * smoothstep(0.05, 0.0, -d) * step(0.001, hill);
+@ polaroidFlash | Camera shot | Creative
+  float f = p * 2.0; if (p < 0.5) { color = A(uv); float y = abs(uv.y - 0.5) * 2.0, s2 = ease(f * 1.4 - 0.2); color.rgb *= step(y, 1.0 - s2); } else { float k = f - 1.0, z = mix(0.86, 1.0, ease(k)); vec2 q = v / z; float d = box(q, unit * 0.5); color = d < 0.0 ? B(to(q)) : vec4(1.0); color.rgb = mix(color.rgb, vec3(1.0), exp(-7.0 * k)); }
+@ letterStrips | Paper strips | Creative
+  float n = floor(uv.y * 9.0), k = clamp(p * 2.0 - hash(n + 2.0), 0.0, 1.0), dir = mod(n, 2.0) * 2.0 - 1.0, x = uv.x - dir * (1.0 - ease(k)) * 1.05; color = x > 0.0 && x < 1.0 ? B(vec2(x, uv.y)) : A(uv); float d = min(abs(x), abs(x - 1.0)); color.rgb *= 1.0 - 0.45 * smoothstep(0.03, 0.0, d) * step(k, 0.99) * step(0.01, k);
+@ puzzle | Puzzle | Creative
+  vec2 n = vec2(4.0, 5.0), g = uv * n, id = floor(g), f = fract(g) - 0.5; float t1 = length(vec2(f.x - 0.5, f.y)) - 0.15, t2 = length(vec2(f.x + 0.5, f.y)) - 0.15; if (t1 < 0.0 && id.x < 3.0 && hash(id + 0.5) > 0.5) id.x += 1.0; else if (t2 < 0.0 && id.x > 0.0 && hash(id - vec2(1.0, 0.0) + 0.5) <= 0.5) id.x -= 1.0; float h = hash(id + 9.0), k = clamp((p * 1.35 - h) * 5.0, 0.0, 1.0); color = k > 0.0 ? B(uv + vec2(0.0, (1.0 - k) * 0.05)) : A(uv); float e2 = min(min(0.5 - abs(f.x) + step(t1, 0.0) + step(t2, 0.0), 0.5 - abs(f.y)), min(abs(t1), abs(t2)) + 0.0); color.rgb = mix(color.rgb, vec3(1.0), 0.55 * smoothstep(0.03, 0.0, e2) * smoothstep(0.0, 0.2, hill)); color.rgb += 0.4 * k * (1.0 - k);
+@ smokeBomb | Smoke | Creative
+  float n = cloud(v * 3.0 + vec2(p * 1.5, -p)), k = smoothstep(0.0, 0.55, hill * 1.6 - (1.0 - n) * 0.9); color = mix(A(uv), B(uv), smoothstep(0.42, 0.58, p)); color.rgb = mix(color.rgb, vec3(0.86, 0.87, 0.91) * (0.55 + 0.6 * n), k);

@@ -133,7 +133,7 @@ class TexPool {
 }
 
 /** One effect on the graphics chip. If this phone refuses it, a plain version keeps the picture visible. */
-class Program(context: Context, fragment: String, define: String = "") {
+class Program(context: Context, fragment: String, define: String = "", code: String? = null) {
     /** True when the plain version is used instead. */
     val broken: Boolean
     private val id: Int
@@ -144,7 +144,7 @@ class Program(context: Context, fragment: String, define: String = "") {
         var failed = false
         id = try {
             check(fragment !in refuse) { "switched off for a test" }
-            build(file("quad.vert"), file(fragment).let { if (define.isEmpty()) it else it.replaceFirst("\n", "\n#define $define\n") })
+            build(file("quad.vert"), code ?: file(fragment))
         } catch (e: Exception) {
             Log.e("Cutvex", "shader $fragment $define does not work on ${glGetString(GL_RENDERER)}: ${e.message}")
             failed = true

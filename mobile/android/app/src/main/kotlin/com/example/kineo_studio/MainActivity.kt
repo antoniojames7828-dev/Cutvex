@@ -26,6 +26,11 @@ class MainActivity : FlutterActivity() {
     override fun provideFlutterEngine(context: Context): FlutterEngine {
         // The automatic test uses this to check that a refused effect never hides the video.
         intent?.getStringExtra("refuseShaders")?.let { Program.refuse = it.split(',').toSet() }
+        if (intent?.hasExtra("checkStyles") == true) Thread {
+            val egl = Egl()
+            try { android.util.Log.i("Cutvex", "styles: " + Effects(applicationContext, TexPool(), Program(this, "copy.frag"), Program(this, "blur.frag")).checkAll()) }
+            catch (e: Exception) { android.util.Log.e("Cutvex", "styles", e) } finally { egl.release() }
+        }.start()
         val s = studio ?: Studio(this).also { studio = it }
         s.library.activity = this; s.preview.activity = this; s.exporter.activity = this
         return s.engine

@@ -1,3 +1,4 @@
+#include "styles.g.hpp"
 #include "cutvex/engine.hpp"
 #include <algorithm>
 #include <cmath>
@@ -31,10 +32,6 @@ struct Command {
 
 const std::vector<std::string> kProps{"x", "y", "scale", "rotation", "opacity", "volume", "maskX", "maskY", "maskSize", "maskRotation"};
 const std::vector<std::string> kEases{"linear", "easeIn", "easeOut", "easeInOut", "bounce", "hold"};
-const std::vector<std::string> kTransitions{
-    "dissolve", "fadeBlack", "fadeWhite", "slide", "push", "wipe", "whipPan", "zoom", "spin",
-    "shake", "glitch", "rgbSplit", "lightLeak", "blur",
-    "wipeUp", "diagonal", "blinds", "iris", "clock", "doors", "drop", "squeeze", "pixelate", "tiles", "ripple", "swirl", "burn", "flash"};
 const std::vector<std::string> kBlends{"normal", "overlay", "screen", "multiply", "lighten", "darken", "softLight"};
 const std::vector<std::string> kAdjust{
     "brightness", "contrast", "saturation", "vibrance", "highlights", "shadows", "temperature",

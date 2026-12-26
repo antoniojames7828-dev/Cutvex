@@ -1,0 +1,95 @@
+# Every filter as data: name for the app | name for people | category | numbers for grade() in look.frag, and bg, the picture of its preview.
+# ev light, con contrast, sat colour, temp warm or cold, tint green or pink, lo and hi what black and white become, mid middle tones of red, green and blue (above 1 is brighter),
+# green, blue, red turn that colour and make it stronger or weaker, bw how much red, green and blue count in black and white, vig dark edges, grain, mist soft light.
+# Entries without numbers are older ones that have their own line in look.frag.
+@ cinema | Cinema | Cinema | bg=city
+@ film | Film | Cinema | con=1.08 sat=.84 temp=.05 lo=#12222A hi=#FFF6E2 grain=.18 bg=cafe
+@ vintage | Vintage | Vintage | bg=beach
+@ fade | Faded | Vintage | bg=flowers
+@ bleach | Bleach | Cinema | bg=boxer
+@ warm | Warm | Featured | bg=cafe
+@ cool | Cool | Winter | bg=snowcabin
+@ sunset | Sunset | Sunset | bg=mountains
+@ dusk | Dusk | Sunset | bg=sea
+@ forest | Forest | Nature | bg=forest
+@ vivid | Vivid | Featured | bg=balloonsky
+@ candy | Candy | Featured | bg=party
+@ cyber | Cyber | Night | bg=night_portrait
+@ mono | Mono | Black and White | bg=portrait
+@ noir | Noir | Black and White | bg=city
+@ sepia | Sepia | Vintage | bg=couple
+@ clearDay | Clear day | Featured | ev=.12 con=1.10 sat=1.16 temp=-.05 hi=#FFFFFF blue=-.02,1.25 green=.02,1.10 bg=sea
+@ honey | Honey | Featured | ev=.05 con=1.02 sat=1.05 temp=.34 lo=#1E1206 hi=#FFF3D6 mid=1.08,1.03,.88 bg=portrait
+@ pastelPop | Pastel pop | Featured | ev=.18 con=.72 sat=1.05 tint=.12 lo=#4A3F5E hi=#FFFDF7 bg=balloonsky
+@ freshMint | Fresh mint | Featured | ev=.10 con=.96 sat=.92 temp=-.10 tint=-.22 lo=#0F2A26 hi=#F4FFFA green=.10,1.15 bg=flowers
+@ punchy | Punchy | Featured | ev=.04 con=1.42 sat=1.30 vig=.25 bg=food
+@ softMilk | Milk | Featured | ev=.22 con=.78 sat=.82 temp=.04 lo=#3B3835 hi=#FFFCF6 mist=.35 bg=couple
+@ goldenHour | Golden hour | Sunset | ev=.06 con=1.06 sat=1.12 temp=.55 lo=#2A1208 hi=#FFE9B8 mid=1.10,1.0,.80 mist=.25 bg=road
+@ peachSky | Peach sky | Sunset | ev=.12 con=.92 sat=.95 temp=.22 tint=.24 lo=#38202E hi=#FFE8DA blue=.16,.80 bg=beach
+@ redHorizon | Red horizon | Sunset | con=1.22 sat=1.18 temp=.48 tint=.26 lo=#21040A hi=#FFD9B0 mid=1.12,.90,.82 vig=.35 bg=mountains
+@ violetDusk | Violet dusk | Sunset | ev=-.05 con=1.05 sat=.92 temp=-.10 tint=.45 lo=#1D0C38 hi=#FFDCEB mid=.98,.90,1.10 bg=sea
+@ amberGlow | Amber glow | Sunset | ev=-.02 con=1.14 sat=.70 temp=.72 lo=#1A0C04 hi=#FFD890 mid=1.12,.98,.70 bg=city
+@ lastLight | Last light | Sunset | ev=-.22 con=1.20 sat=.95 temp=.12 lo=#071326 hi=#FFC891 vig=.45 bg=road
+@ lagoon | Lagoon | Sea and Sky | ev=.08 con=1.08 sat=1.10 temp=-.18 tint=-.14 blue=-.07,1.40 lo=#03202A hi=#F2FFFF bg=beach
+@ deepBlue | Deep blue | Sea and Sky | ev=-.08 con=1.20 sat=1.05 temp=-.42 lo=#020C2C hi=#E2F1FF blue=.03,1.35 bg=sea
+@ airy | Airy | Sea and Sky | ev=.30 con=.82 sat=.88 temp=-.08 lo=#2C3A48 hi=#FFFFFF mist=.20 bg=balloonsky
+@ postcard | Postcard | Sea and Sky | ev=.06 con=1.18 sat=1.38 temp=.10 blue=-.04,1.30 green=-.05,1.10 hi=#FFF9E8 bg=beach
+@ stormSea | Storm sea | Sea and Sky | ev=-.16 con=1.18 sat=.42 temp=-.26 lo=#0A161C hi=#D6E4E6 vig=.35 bg=sea
+@ turquoise | Turquoise | Sea and Sky | ev=.04 con=1.02 sat=1.15 tint=-.30 temp=-.22 blue=-.12,1.30 red=.02,1.15 lo=#04282C bg=balloonsky
+@ salt | Salt | Sea and Sky | ev=.16 con=.88 sat=.60 temp=-.12 lo=#33424A hi=#F6FAFA bg=sea
+@ meadow | Meadow | Nature | ev=.08 con=1.06 sat=1.12 temp=.12 green=-.06,1.35 lo=#0C1A08 hi=#FFFEEA bg=flowers
+@ autumn | Autumn | Nature | con=1.10 sat=1.10 temp=.24 green=-.24,1.15 lo=#1C0F06 hi=#FFF0D2 bg=forest
+@ moss | Moss | Nature | ev=-.08 con=1.04 sat=.72 green=.05,.95 temp=.06 tint=-.20 lo=#141C10 hi=#EEF0D8 bg=forest
+@ jungle | Jungle | Nature | ev=-.06 con=1.30 sat=1.22 green=.05,1.45 tint=-.14 lo=#021208 vig=.30 bg=forest
+@ blossom | Blossom | Nature | ev=.16 con=.90 sat=1.04 tint=.30 green=.05,.60 lo=#33222E hi=#FFF6FA bg=flowers
+@ earth | Earth | Nature | ev=-.02 con=1.08 sat=.62 temp=.26 lo=#1D140C hi=#F5E6CC green=-.10,.80 blue=0,.55 bg=mountains
+@ riverStone | River stone | Nature | ev=.02 con=1.05 sat=.48 temp=-.14 lo=#16201F hi=#EAF0EA green=.10,.80 bg=mountains
+@ silk | Silk | Portrait | ev=.14 con=.90 sat=.94 temp=.10 tint=.06 lo=#241A18 hi=#FFF9F2 mist=.30 bg=portrait
+@ rose | Rose | Portrait | ev=.10 con=.98 sat=1.00 tint=.32 temp=.06 lo=#2A101C hi=#FFF0F2 red=.03,1.12 bg=portrait
+@ bronze | Bronze | Portrait | ev=-.04 con=1.16 sat=.95 temp=.42 lo=#150A04 hi=#FFE6C6 mid=1.05,.95,.80 vig=.25 bg=portrait
+@ studio | Studio | Portrait | ev=.10 con=1.22 sat=.90 temp=-.04 hi=#FFFFFF vig=.20 bg=boxer
+@ porcelain | Porcelain | Portrait | ev=.26 con=.92 sat=.72 temp=-.10 tint=.08 lo=#20242C hi=#FFFFFF mist=.15 bg=portrait
+@ magazine | Magazine | Portrait | ev=.06 con=1.34 sat=.78 temp=.06 lo=#0B0A10 hi=#FFFAF4 red=-.02,1.10 bg=night_portrait
+@ cocoa | Cocoa | Portrait | ev=-.06 con=.96 sat=.58 temp=.30 lo=#2E1D14 hi=#F6E3CF bg=portrait
+@ neonNight | Neon night | Night | ev=.10 con=1.30 sat=1.45 tint=.22 temp=-.15 lo=#0A0322 hi=#FFE9FF bg=city
+@ midnight | Midnight | Night | ev=-.20 con=1.22 sat=.70 temp=-.60 lo=#030720 hi=#C9DCFF mid=.88,.96,1.18 bg=night
+@ streetLamp | Street lamp | Night | ev=.05 con=1.18 sat=.85 temp=.50 lo=#06141E hi=#FFD79A blue=.04,.70 bg=night_portrait
+@ tokyo | Tokyo rain | Night | con=1.20 sat=1.15 temp=-.24 tint=-.10 lo=#001E26 hi=#FFD6EE red=-.06,1.30 bg=city
+@ clubLight | Club light | Night | con=1.35 sat=1.30 tint=.60 lo=#150028 hi=#FFC6F4 mid=1.08,.80,1.15 bg=concert
+@ moonlit | Moonlit | Night | ev=.12 con=1.05 sat=.40 temp=-.38 lo=#0B1430 hi=#E8F0FF mist=.25 bg=night
+@ greenAlley | Green alley | Night | ev=-.06 con=1.26 sat=.80 tint=-.55 lo=#04140A hi=#E9FFD8 vig=.35 bg=city
+@ firstSnow | First snow | Winter | ev=.20 con=1.20 sat=.38 temp=-.40 lo=#1C2836 hi=#FFFFFF mist=.15 bg=snowcabin
+@ iceBlue | Ice blue | Winter | ev=.06 con=1.16 sat=.62 temp=-.62 lo=#04182E hi=#F0FBFF bg=snowcabin
+@ frostyMorning | Frosty morning | Winter | ev=.16 con=.80 sat=.66 temp=-.10 tint=.14 lo=#3A3F56 hi=#FFF6F2 mist=.25 bg=mountains
+@ cabin | Cabin | Winter | ev=-.04 con=1.12 sat=.90 temp=.36 lo=#0C1626 hi=#FFE7C2 blue=.03,.75 vig=.35 bg=snowcabin
+@ northWind | North wind | Winter | ev=-.10 con=1.28 sat=.30 temp=-.34 lo=#081018 hi=#EAF4FA bg=mountains
+@ polar | Polar | Winter | ev=.10 con=1.06 sat=1.05 temp=-.36 tint=-.16 blue=-.09,1.25 lo=#062634 hi=#F4FFFF bg=snowcabin
+@ hollyRed | Holly | Christmas | con=1.18 sat=1.12 temp=.12 red=-.01,1.50 green=.10,1.25 blue=0,.55 lo=#0A1208 hi=#FFF4DC bg=party
+@ candleEve | Christmas Eve | Christmas | ev=-.05 con=1.10 sat=.92 temp=.60 tint=.10 lo=#1E0A08 hi=#FFE0A0 mist=.30 vig=.30 bg=snowcabin
+@ gingerbread | Gingerbread | Christmas | ev=.02 con=1.04 sat=.75 temp=.46 lo=#2B150A hi=#FFECCF mid=1.05,.94,.78 grain=.10 bg=food
+@ pineNeedle | Pine | Christmas | ev=-.08 con=1.15 sat=.85 tint=-.26 temp=-.06 green=.12,1.30 red=0,1.35 lo=#05170F hi=#FBF6E4 bg=forest
+@ sugarSnow | Sugar snow | Christmas | ev=.20 con=.90 sat=.95 temp=-.10 tint=.42 lo=#3A2A5C hi=#FFFBFF mist=.40 bg=snowcabin
+@ champagne | Champagne | New Year | ev=.10 con=1.04 sat=.62 temp=.38 lo=#1C1610 hi=#FFF3D2 mist=.30 bg=party
+@ goldRush | Gold | New Year | con=1.25 sat=.45 temp=.85 lo=#120A02 hi=#FFE28A mid=1.12,1.0,.62 vig=.30 bg=dancer
+@ silverParty | Silver party | New Year | ev=.08 con=1.34 sat=.22 temp=-.18 lo=#0A0C16 hi=#F8FAFF mist=.20 bg=party
+@ midnightToast | Midnight toast | New Year | ev=-.05 con=1.24 sat=1.05 lo=#0A0A30 hi=#FFDD9C mid=1.05,.94,1.0 vig=.35 bg=city
+@ confettiMix | Confetti | New Year | ev=.12 con=1.14 sat=1.75 tint=.20 red=-.03,1.3 hi=#FFFDF8 bg=dancer
+@ seventies | Seventies | Vintage | ev=.02 con=.92 sat=.88 temp=.44 tint=-.10 lo=#33200E hi=#FFE9B4 grain=.22 vig=.25 bg=beach
+@ instant | Instant photo | Vintage | ev=.10 con=.96 sat=.80 temp=-.04 lo=#14303A hi=#FFF1D8 mid=1.04,1.0,.94 vig=.30 bg=couple
+@ tealFade | Old magazine | Vintage | con=.82 sat=.72 lo=#1F4A4E hi=#FFE8D2 grain=.15 bg=portrait
+@ dustyRose | Dusty rose | Vintage | ev=.06 con=.84 sat=.64 tint=.26 temp=.10 lo=#4A3038 hi=#F8E6DC grain=.14 bg=flowers
+@ expired | Expired film | Vintage | con=1.10 sat=1.02 tint=-.36 temp=.18 lo=#2A0E3C hi=#F4FFC4 grain=.30 bg=road
+@ kodak64 | Slide film | Vintage | con=1.26 sat=1.20 temp=.20 red=-.02,1.25 lo=#10080C hi=#FFF6DE grain=.10 bg=balloonsky
+@ silver | Silver | Black and White | ev=.12 con=.95 bw=.3,.5,.2 lo=#1C1E22 hi=#F4F6F8 bg=mountains
+@ ink | Ink | Black and White | ev=-.05 con=2.10 bw=.4,.5,.1 bg=portrait
+@ softGrey | Soft grey | Black and White | ev=.16 con=.62 bw=.3,.5,.2 lo=#4A4A4A hi=#F0F0F0 mist=.30 bg=couple
+@ redFilter | Dark sky | Black and White | con=1.38 bw=1.1,.1,-.2 vig=.25 bg=balloonsky
+@ blueSteel | Blue steel | Black and White | con=1.16 bw=.3,.5,.2 lo=#060E22 hi=#DCEBFF bg=boxer
+@ reporter | Reporter | Black and White | ev=.04 con=1.30 bw=.3,.6,.1 grain=.45 vig=.40 bg=night_portrait
+@ tealOrange | Teal and orange | Cinema | con=1.18 sat=1.10 lo=#00242E hi=#FFE2BE mid=1.06,.98,.92 blue=-.10,1.10 bg=night_portrait
+@ blockbuster | Blockbuster | Cinema | ev=-.10 con=1.34 sat=.78 temp=-.16 lo=#020E1C hi=#FFE9CC vig=.35 bg=boxer
+@ western | Western | Cinema | ev=.02 con=1.20 sat=.66 temp=.52 lo=#24100A hi=#FFE4A8 blue=-.12,.60 grain=.12 bg=road
+@ sciFi | Science fiction | Cinema | ev=-.04 con=1.22 sat=.58 temp=-.46 tint=-.24 lo=#001C1E hi=#DDFFF6 bg=city
+@ romance | Romance | Cinema | ev=.10 con=.90 sat=.88 temp=.20 tint=.18 lo=#301A28 hi=#FFEAD8 mist=.45 bg=couple
+@ thriller | Thriller | Cinema | ev=-.26 con=1.40 sat=.45 tint=-.20 lo=#040C08 hi=#E2ECD4 vig=.50 bg=cafe
+@ indie | Indie | Cinema | ev=.06 con=.80 sat=.86 temp=.08 lo=#2B2A42 hi=#FFF0D0 green=-.08,.85 grain=.14 bg=dancer

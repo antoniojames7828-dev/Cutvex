@@ -118,6 +118,9 @@ class Smart(private val context: Context, private val pool: TexPool, private val
         return out
     }
 
+    /** Where people are in this picture, for the effects around a body. */
+    fun people(t: Tex, l: JSONObject): Tex? = mask(t, l.getString("clipId") + " fx", "${l.optString("source")} ${l.optLong("sourceTimeUs")} ${l.optLong("localUs")} fx ${l.getString("clipId")}")
+
     /** Where people are, 0 to 255 for every point of a 256-wide picture. */
     private fun mask(t: Tex, clip: String, key: String): Tex? {
         masks[key]?.let { return it }

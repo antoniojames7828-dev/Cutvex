@@ -146,7 +146,7 @@ class AppState extends ChangeNotifier {
 
   void _write() {
     File('${root.path}/settings.json').writeAsStringSync(
-        jsonEncode({'white': white, 'timeline': timelineShare, if (kept.isNotEmpty) 'kept': kept, if (server.isNotEmpty) 'server': server, if (password.isNotEmpty) 'password': password, if (chosen.isNotEmpty) 'models': chosen, if (shares) 'shares': true, if (server.isNotEmpty && _device.isNotEmpty) 'device': _device}));
+        jsonEncode({'white': white, if (timelineShare != .4) 'timeline': timelineShare, if (kept.isNotEmpty) 'kept': kept, if (server.isNotEmpty) 'server': server, if (password.isNotEmpty) 'password': password, if (chosen.isNotEmpty) 'models': chosen, if (shares) 'shares': true, if (server.isNotEmpty && _device.isNotEmpty) 'device': _device}));
   }
 
   Directory get _projects => Directory('${root.path}/projects');

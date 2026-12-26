@@ -7,6 +7,7 @@ import 'package:flutter/foundation.dart';
 import 'editor_controller.dart';
 import 'engine.dart';
 import 'project.dart';
+import 'styles.g.dart';
 import 'server.dart';
 import 'smart.dart';
 import 'template_kit.dart';
@@ -20,12 +21,8 @@ const kSongs = {
   'soft_morning': 'Soft morning', 'tension': 'Tension',
 };
 const kSoundEffects = ['applause', 'boom', 'click', 'ding', 'glitch', 'pop', 'riser', 'shutter', 'typing', 'whoosh'];
-const _filters = ['none', 'cinema', 'film', 'vintage', 'fade', 'bleach', 'warm', 'cool', 'sunset', 'dusk', 'forest', 'vivid', 'candy', 'cyber', 'mono', 'noir', 'sepia'];
-const _effects = [
-  'none', 'glow', 'sunRays', 'lightLeak', 'bokeh', 'sparkle', 'neon', 'strobe', 'vhs', 'oldFilm', 'oldTv', 'newsprint', 'pixels', 'glitch', 'colourSplit',
-  'slices', 'badSignal', 'softBlur', 'speedBlur', 'miniature', 'focus', 'shake', 'heartbeat', 'water', 'swing', 'mirror', 'kaleidoscope', 'fourScreens',
-  'threeStrips', 'fisheye', 'ghosts', 'snow', 'rain', 'fog', 'comic', 'pencil', 'twoColours', 'heat', 'negative',
-];
+final _filters = ['none', for (final f in kFilters) f.id];
+final _effects = ['none', for (final e in kEffects) e.id];
 
 Map<String, Object?> _tool(String name, String about, Map<String, Object?> props, [List<String> required = const []]) => {
       'name': name, 'description': about,

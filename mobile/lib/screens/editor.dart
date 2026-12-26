@@ -251,9 +251,20 @@ class _EditorScreenState extends State<EditorScreen>
   void _removeBg() =>
       _open('removeBg', (id) => RemoveBgPanel(controller: _c!, clipId: id, onDraw: (tool) => _drawMask(id, tool)), fits: _isPicture);
   void _keyframes() => _open('keyframes', (id) => KeyframePanel(controller: _c!, clipId: id), why: 'Select a picture, video or text first');
-  void _styles({required bool effects}) => _open(effects ? 'effects' : 'filters',
-      (id) => LookStylePanel(key: ValueKey('$effects $id'), controller: _c!, clipId: id, effects: effects, onDone: _closePanel),
-      fits: (k) => !k.isAudio && !k.isText, why: 'Select a picture or video', share: .52);
+  void _styles({required bool effects}) {
+    final c = _c!, k = c.selected;
+    if (!effects) {
+      _open('filters', (id) => FilterPanel(key: ValueKey('filters $id'), controller: c, clipId: id, onDone: _closePanel),
+          fits: (k) => !k.isAudio && !k.isText, why: 'Select a picture or video', share: .56);
+    } else if (k == null || k.isAudio || k.isText) {
+      // Without a chosen picture an effect becomes a block of its own on the timeline.
+      if (c.playing) c.pause();
+      c.select(null);
+      _show<void>('effects', () => EffectPanel(controller: c, clipId: null, onDone: _closePanel), share: .54);
+    } else {
+      _open('effects', (id) => EffectPanel(key: ValueKey('effects $id'), controller: c, clipId: id, onDone: _closePanel), fits: (_) => true, share: .54);
+    }
+  }
   Future<void> _captions() async {
     if (_c!.playing) _c!.pause();
     _c!.select(null);

@@ -17,7 +17,7 @@ import java.io.File
 import java.nio.ByteBuffer
 
 /** Applies crop, turn, flip and all colour work of one layer. */
-class Looks(context: Context, private val pool: TexPool) {
+class Looks(private val context: Context, private val pool: TexPool) {
     private val program = Program(context, "look.frag")
     private val curves = LinkedHashMap<String, Tex>()
     private val luts = HashMap<String, Pair<Int, Int>?>()
@@ -54,6 +54,7 @@ class Looks(context: Context, private val pool: TexPool) {
         val key = look.optJSONObject("key")
         val keyColor = key?.let { try { Color.parseColor(it.optString("color", "#28C840")) } catch (_: Exception) { Color.GREEN } } ?: 0
         val filter = l.optJSONObject("filter")
+        val grade = filter?.let { Styles.grade(context, it.optString("id")) }
         out.target()
         glDisable(GL_BLEND)
         program.use().bind("image", 0, t.id).bind("curves", 1, (curve ?: t).id)
@@ -64,7 +65,8 @@ class Looks(context: Context, private val pool: TexPool) {
             .set("key", if (key == null) 0f else 1f, Color.red(keyColor) / 255f, Color.green(keyColor) / 255f, Color.blue(keyColor) / 255f,
                 (key?.optDouble("reach", .14) ?: 0.0).toFloat(), (key?.optDouble("soft", .06) ?: 0.0).toFloat())
             .set("spill", (key?.optDouble("spill", 1.0) ?: 0.0).toFloat())
-            .set("filterId", filter?.let { FILTERS.indexOf(it.optString("id")) }?.coerceAtLeast(0) ?: 0)
+            .set("filterId", if (grade != null) 99 else filter?.let { FILTERS.indexOf(it.optString("id")) }?.coerceAtLeast(0) ?: 0)
+            .set("grade", *(grade ?: NONE))
             .set("filterMix", filter?.optDouble("intensity", 1.0)?.toFloat() ?: 0f)
             .set("curvesOn", if (curve == null) 0f else 1f)
             .set("lutMix", if (lut == null) 0f else look.getJSONObject("lut").optDouble("mix", 1.0).toFloat())
@@ -140,6 +142,8 @@ class Looks(context: Context, private val pool: TexPool) {
         private val KEYS = listOf("crop", "turn", "flipH", "flipV", "hsl", "curves", "wheels", "lut", "key")
         private val ADJUST = listOf("brightness", "contrast", "saturation", "vibrance", "highlights", "shadows",
             "temperature", "tint", "sharpen", "clarity", "texture", "vignette", "grain")
+        private val NONE = FloatArray(27)
+        /** The older filters, which have their own lines in look.frag. */
         private val FILTERS = listOf("", "mono", "noir", "sepia", "vintage", "warm", "cool", "vivid", "fade", "cinema",
             "film", "sunset", "forest", "candy", "cyber", "bleach", "dusk")
     }
