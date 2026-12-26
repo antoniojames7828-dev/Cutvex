@@ -8,7 +8,10 @@ os.makedirs(OUT, exist_ok=True)
 
 def sh(*a, check=True, binary=False):
     try: r = subprocess.run(a, capture_output=True, timeout=300 if a[0] == "adb" else 1500)
-    except subprocess.TimeoutExpired: raise SystemExit(f"FAILED: the emulator hangs ({' '.join(map(str, a))[:90]})")
+    except subprocess.TimeoutExpired:
+        try: print("LAST LINES", "\n".join(l[:230] for l in open("/tmp/logcat.txt", errors="replace").read().splitlines()[-90:]))
+        except OSError: pass
+        raise SystemExit(f"FAILED: the emulator hangs ({' '.join(map(str, a))[:90]})")
     if check and r.returncode:
         raise SystemExit(f"FAILED {' '.join(a)}\n{r.stdout.decode(errors='replace')}{r.stderr.decode(errors='replace')}")
     return r.stdout if binary else r.stdout.decode(errors="replace")
@@ -136,6 +139,8 @@ def install(*media):
     adb("shell", "settings put global hide_error_dialogs 1")  # slow emulator launcher, not our app
     adb("install", "-r", APK)
     adb("logcat", "-c")
+    p = subprocess.Popen(["adb", "logcat"], stdin=subprocess.DEVNULL, stdout=open("/tmp/logcat.txt", "w"), stderr=subprocess.DEVNULL, start_new_session=True)
+    import atexit; atexit.register(p.kill)
     size[:] = [int(v) for v in re.findall(r"\d+", adb("shell", "wm size"))][:2]
 
 
