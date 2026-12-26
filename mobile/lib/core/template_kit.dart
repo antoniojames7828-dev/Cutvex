@@ -71,7 +71,9 @@ class TemplateKit {
     return _commands.length - 1;
   }
 
-  void background(Map<String, Object?> b) => _add('setCanvas', {'ratio': ratio, 'background': b});
+  /// [pattern] is a shape drawn on it, behind the pictures.
+  void background(Map<String, Object?> b, {String pattern = '', Map<String, Object?> style = const {}}) =>
+      _add('setCanvas', {'ratio': ratio, 'background': {...b, if (pattern.isNotEmpty) 'pattern': {'name': pattern, ...style}}});
 
   /// Crop and size that fill a box of [w] x [h] with the picture.
   (List<double>?, double) _fit(Footage f, double w, double h) {

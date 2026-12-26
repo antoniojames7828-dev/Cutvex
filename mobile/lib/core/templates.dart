@@ -32,7 +32,7 @@ Map<String, Object?> _t(String font, double size, String color, [Map<String, Obj
 
 void _birthday(TemplateKit k) {
   const party = ['#FF5D8F', '#FFD23F', '#3BCEAC', '#6C63FF', '#FF8C42'];
-  k.background({'type': 'gradient', 'from': '#FF7EB3', 'to': '#FFC371'});
+  k.background({'type': 'gradient', 'from': '#FF7EB3', 'to': '#FFC371'}, pattern: 'burst', style: {'color': '#33FFFFFF', 'count': 14});
   final n = k.count(5);
   for (var i = 0; i < n; i++) {
     i == 0
@@ -40,7 +40,7 @@ void _birthday(TemplateKit k) {
         : k.scene(i, 2.4, w: .84, h: .62, y: i.isOdd ? .05 : -.04, turn: i.isOdd ? 3 : -3, frame: {'radius': .07, 'border': .03, 'color': i.isOdd ? '#FFF3B0' : '#FFFFFF', 'shadow': .5});
     k.cut(i.isOdd ? 'drop' : 'push', .45);
   }
-  k.shape(0, 'confetti', {'colors': party, 'count': 90, 'loop': 'float'}, until: k.last, z: 1, opacity: .95);
+  k.shape(0, 'confetti', {'colors': party, 'count': 60, 'loop': 'float'}, until: k.last, z: 1, opacity: .95);
   k.text(0, k.word(0), _t('TitanOne', .15, '#FFFFFF', {'stroke': .07, 'strokeColor': '#6C2BD9', 'in': 'pop', 'loop': 'wiggle'}), y: -.32);
   k.text(0, k.word(1), _t('Pacifico', .15, '#6C2BD9', {'in': 'zoom'}), at: .7, y: .36);
   for (final (e, x, y, at) in const [('🎈', -.36, -.14, .3), ('🎈', .37, .3, .6), ('🎂', -.33, .36, .9)]) {
@@ -49,7 +49,6 @@ void _birthday(TemplateKit k) {
   k.text(1, k.word(2), _t('TitanOne', .1, '#FFFFFF', {'box': '#6C2BD9', 'radius': .5, 'in': 'slideUp'}), y: .4);
   k.emoji(1, '🎉', x: .36, y: -.32, size: .22, at: .3);
   if (k.last > 2) k.emoji(2, '🎁', x: -.35, y: .34, size: .24, at: .3);
-  k.shape(k.last, 'burst', {'color': '#66FFFFFF', 'count': 14, 'loop': 'float'}, z: 0, w: 1.6, h: 1.1);
   k.text(k.last, k.word(3), _t('TitanOne', .13, '#FFD23F', {'stroke': .07, 'strokeColor': '#6C2BD9', 'in': 'pop', 'loop': 'pulse'}), y: .39);
 }
 
@@ -90,11 +89,12 @@ void _travel(TemplateKit k) {
   k.emoji(0, '✈️', at: .8, x: .32, y: .338, size: .15, style: const {'in': 'slideRight', 'loop': 'float'});
   for (var i = 1; i < n - 1; i++) {
     final word = k.word(1 + (i - 1) % 3);
-    k.shape(i, 'badge', {'color': const ['#E63946', '#2A9D8F', '#F4A261'][i % 3], 'in': 'spin'}, at: .25, w: .36, h: .36 * k.canvas, x: i.isOdd ? -.27 : .27, y: .3, z: 4);
+    if (i <= 3) k.shape(i, 'badge', {'color': const ['#E63946', '#2A9D8F', '#F4A261'][i % 3], 'in': 'spin'}, at: .25, w: .36, h: .36 * k.canvas, x: i.isOdd ? -.27 : .27, y: .3, z: 4);
     if (i <= 3) k.text(i, word, _t('Righteous', .075, '#FFFFFF', {'in': 'pop'}), at: .4, x: i.isOdd ? -.27 : .27, y: .3, turn: i.isOdd ? -10 : 10);
     k.emoji(i, const ['📸', '🗺️', '🌊', '🏔️'][i % 4], at: .5, x: i.isOdd ? .33 : -.33, y: -.33, size: .2);
   }
-  k.text(k.last, k.word(4), _t('Lobster', .14, '#FFFFFF', {'shadow': .2, 'in': 'zoom'}), at: .3);
+  k.text(k.last, k.word(4), _t('Lobster', .14, '#FFFFFF', {'shadow': .2, 'in': 'zoom'}), at: .3, y: .32);
+  k.shape(k.last, 'rect', {'color': '#00000000', 'color2': '#99000000'}, h: .4, y: .3, z: 1);
 }
 
 void _dance(TemplateKit k) {
@@ -130,8 +130,8 @@ void _gym(TemplateKit k) {
     k.text(i, k.word(1 + (i - 1) % 3), _t('Anton', .34, '#FFFFFF', {'caps': true, 'in': 'zoom', 'animSec': .2, 'stroke': .03, 'strokeColor': '#101010', 'out': 'none'}), y: i.isOdd ? -.27 : .27, turn: -6);
     k.shape(i, 'brush', {'color': yellow, 'in': 'slideLeft', 'animSec': .3}, at: .15, w: .7, h: .06, y: i.isOdd ? -.14 : .4, turn: -6, z: 2);
   }
-  k.shape(k.last, 'rect', {'color': '#CC101010', ..._soft}, z: 2, h: .34);
-  k.text(k.last, k.word(4), _t('Anton', .15, yellow, {'caps': true, 'in': 'type', 'animSec': .9, 'out': 'none'}), at: .2);
+  k.shape(k.last, 'rect', {'color': '#CC101010', ..._soft}, z: 2, h: .28, y: .28);
+  k.text(k.last, k.word(4), _t('Anton', .15, yellow, {'caps': true, 'in': 'type', 'animSec': .9, 'out': 'none'}), at: .2, y: .28);
 }
 
 void _food(TemplateKit k) {
@@ -207,13 +207,12 @@ void _business(TemplateKit k) {
 }
 
 void _product(TemplateKit k) {
-  k.background({'type': 'gradient', 'from': '#2B2D42', 'to': '#0A0A12'});
+  k.background({'type': 'gradient', 'from': '#2B2D42', 'to': '#0A0A12'}, pattern: 'burst', style: {'color': '#22FFB703', 'count': 16});
   final n = k.count(4);
   for (var i = 0; i < n; i++) {
     k.scene(i, i == 0 ? 3.2 : 2.8, w: .82, h: .82 * k.canvas, y: i == 0 ? -.05 : -.1, frame: {'radius': i.isEven ? .5 : .08, 'shadow': .6}, zoom: i.isEven ? .06 : -.06);
     k.cut(const ['spin', 'swirl', 'zoom'][i % 3], .6);
   }
-  k.shape(0, 'burst', {'color': '#22FFB703', 'count': 16, 'loop': 'float'}, until: k.last, w: 1.8, h: 1.1, y: -.08, z: 0);
   k.shape(0, 'ring', {'color': '#FFB703', 'color2': '#FB8500', 'stroke': .008, 'in': 'zoom', 'loop': 'pulse'}, w: .92, h: .92 * k.canvas, y: -.05);
   k.text(0, k.word(0), _t('Poppins', .05, '#FFB703', {'caps': true, 'spacing': .3, 'in': 'slideDown'}), at: .2, y: -.38);
   k.text(0, k.word(1), _t('ArchivoBlack', .115, '#FFFFFF', {'in': 'slideUp'}), at: .4, y: .31);
@@ -260,9 +259,9 @@ void _gospel(TemplateKit k) {
   final n = k.count(4);
   for (var i = 0; i < n; i++) {
     k.scene(i, 3.8, filter: 'sunset', much: .55, zoom: .08, mask: const {'type': 'band', 'w': 1, 'h': .82, 'feather': .35});
-    k.cut('lightLeak', 1.0);
+    k.cut('dissolve', 1.4);
   }
-  k.grade(0, k.last, effect: 'sunRays', mix: .55);
+  k.grade(0, k.last, effect: 'sunRays', mix: .4);
   k.shape(0, 'cross', {'color': '#FFF4D6', 'color2': gold, ..._soft, 'animSec': 1.4}, w: .34, h: .3, y: -.16);
   k.text(0, k.word(0), _t('AbrilFatface', .125, '#FFF4D6', {'shadow': .2, 'animSec': 1.2}), at: .5, y: .13);
   for (var i = 1; i < k.last; i++) {
@@ -296,22 +295,22 @@ void _news(TemplateKit k) {
 }
 
 void _vlog(TemplateKit k) {
-  k.background({'type': 'solid', 'color': '#FFE66D'});
+  k.background({'type': 'solid', 'color': '#FFE66D'}, pattern: 'dots', style: {'color': '#331A1A2E', 'gap': .09, 'dot': .16});
   final n = k.count(4);
   for (var i = 0; i < n; i++) {
     i == n - 1 ? k.scene(i, 3, w: .52, h: .74, x: -.2, frame: {'radius': .06, 'border': .02, 'color': '#1A1A2E'}, turn: -3) : k.scene(i, i == 0 ? 2.4 : 1.3, zoom: .1, filter: 'vivid', much: .4);
     k.cut(i == n - 2 ? 'iris' : 'push', .35);
   }
-  final cam = k.last > 1 ? 0 : 0;
+  const cam = 0;
   k.shape(cam, 'corners', {'color': '#FFFFFF', 'stroke': .012, 'length': .14}, w: .9, h: .86);
   k.shape(cam, 'circle', {'color': '#FF3B30', 'loop': 'flash'}, w: .022, h: .022 * k.canvas, x: -.4, y: -.37);
   k.text(cam, k.word(0), _t('', .05, '#FFFFFF', {'shadow': .2, 'in': 'none'}), x: -.35, y: -.37);
   k.shape(cam, 'ring', {'color': '#CCFFFFFF', 'stroke': .02, 'loop': 'pulse'}, w: .1, h: .1 * k.canvas);
   for (var i = 1; i < k.last; i++) {
-    k.shape(i, 'slant', {'color': const ['#4ECDC4', '#FF6B6B', '#6C5CE7'][i % 3], 'lean': .25, 'in': 'slideRight', 'animSec': .3}, w: .5, h: .2, x: -.2, y: .33);
-    if (i == 1) k.text(i, k.word(1), _t('Bangers', .15, '#FFFFFF', {'in': 'slideRight', 'animSec': .35}), x: -.2, y: .33, z: 6);
+    if (i > 1) break;
+    k.shape(i, 'slant', {'color': '#FF6B6B', 'lean': .25, 'in': 'slideRight', 'animSec': .3}, w: .5, h: .2, x: -.2, y: .33);
+    k.text(i, k.word(1), _t('Bangers', .15, '#FFFFFF', {'in': 'slideRight', 'animSec': .35}), x: -.2, y: .33, z: 6);
   }
-  k.shape(k.last, 'dots', {'color': '#331A1A2E', 'gap': .09, 'dot': .16}, z: 0);
   k.text(k.last, k.word(1), _t('Bangers', .2, '#FF6B6B', {'stroke': .05, 'strokeColor': '#1A1A2E', 'in': 'pop'}), x: .28, y: -.17, turn: -4, at: .2);
   k.text(k.last, k.word(2), _t('PermanentMarker', .1, '#1A1A2E', {'in': 'slideLeft'}), x: .28, y: .04, at: .5);
   k.text(k.last, k.word(3), _t('Poppins', .045, '#FFFFFF', {'bold': true, 'box': '#4ECDC4', 'radius': .8, 'in': 'pop'}), x: .28, y: .24, at: .8);
@@ -347,7 +346,7 @@ void _beforeAfter(TemplateKit k) {
     // Both at once, one above the other.
     k.scene(i * 2, 2.8, h: .497, y: -.2515, filter: 'fade', much: .4);
     k.cut('fadeBlack', .5);
-    k.over(s + 2, i * 2 + 1, h: .497, y: .2515, filter: 'vivid', much: .35, style: const {'in': 'slideUp', 'animSec': .4});
+    k.over(s + 2, i * 2 + 1, w: 1, h: .497, y: .2515, filter: 'vivid', much: .35, style: const {'in': 'slideUp', 'animSec': .4});
     for (final (n, word, y) in [(s, 0, .37), (s + 1, 1, .37), (s + 2, 0, -.05), (s + 2, 1, .06)]) {
       k.text(n, k.word(word), _t('Anton', n == s + 2 ? .07 : .13, word == 0 ? '#FFFFFF' : '#111111', {'box': word == 0 ? '#D9111111' : '#F20BE881', 'radius': .15, 'in': 'pop'}),
           y: y, at: n == s + 1 ? .5 : .15, z: word + 5);
@@ -358,7 +357,7 @@ void _beforeAfter(TemplateKit k) {
 }
 
 void _slideshow(TemplateKit k) {
-  k.background({'type': 'gradient', 'from': '#E9DFCF', 'to': '#D3C1A5'});
+  k.background({'type': 'gradient', 'from': '#E9DFCF', 'to': '#D3C1A5'}, pattern: 'grid', style: {'color': '#22705A3A', 'gap': .06, 'stroke': .004});
   final n = k.count(6);
   const turns = [-5.0, 4.0, -2.0, 6.0, -4.0, 2.0];
   for (var i = 0; i < n; i++) {
@@ -366,7 +365,6 @@ void _slideshow(TemplateKit k) {
     k.cut(const ['drop', 'slide', 'dissolve'][i % 3], .6);
     k.shape(i, 'tape', {'color': '#F0E2A0', 'in': 'fade'}, w: .26, h: .035, x: i.isEven ? .02 : -.04, y: (i == 0 ? .04 : -.02) - .262, turn: turns[i % 6] + (i.isEven ? 3 : -4), z: 4, at: .3);
   }
-  k.shape(0, 'grid', {'color': '#22705A3A', 'gap': .06, 'stroke': .003}, until: k.last, z: 0);
   k.text(0, k.word(0), _t('CaveatBrush', .16, '#5A4632', {'in': 'type', 'animSec': 1}), at: .3, y: -.36);
   for (var i = 1; i < k.last; i++) {
     if (i % 2 == 1) k.emoji(i, const ['🌼', '📎', '💛', '🍂'][i ~/ 2 % 4], x: .34, y: .34, size: .17, at: .4, turn: 12);
@@ -420,7 +418,7 @@ void _realEstate(TemplateKit k) {
 
 void _holiday(TemplateKit k) {
   const red = '#A4161A', green = '#1B4332', gold = '#F9C74F';
-  k.background({'type': 'gradient', 'from': green, 'to': '#081C15'});
+  k.background({'type': 'gradient', 'from': green, 'to': '#081C15'}, pattern: 'snow', style: {'color': '#88FFFFFF', 'count': 70, 'seed': 3});
   final n = k.count(5);
   for (var i = 0; i < n; i++) {
     i == 0
@@ -428,8 +426,7 @@ void _holiday(TemplateKit k) {
         : k.scene(i, 2.7, w: .9, h: .78, y: .02, frame: {'radius': .04, 'border': .015, 'color': '#FFFFFF'}, filter: 'warm', much: .4, zoom: .04);
     k.cut(i.isEven ? 'dissolve' : 'iris', .8);
   }
-  k.shape(0, 'snow', {'color': '#FFFFFF', 'count': 46, 'loop': 'float'}, until: k.last, z: 6);
-  k.shape(0, 'snow', {'color': '#FFFFFF', 'count': 60, 'seed': 3}, until: k.last, z: 0, opacity: .5);
+  k.shape(0, 'snow', {'color': '#FFFFFF', 'count': 30, 'loop': 'float'}, until: k.last, z: 6);
   k.text(0, k.word(0), _t('Pacifico', .125, '#FFFFFF', {'shadow': .2, 'in': 'zoom', 'animSec': .9}), at: .3, y: -.32);
   k.text(0, k.word(1), _t('CaveatBrush', .07, gold), at: .8, y: -.22);
   k.emoji(0, '🎄', x: -.35, y: .37, size: .28, at: .6);

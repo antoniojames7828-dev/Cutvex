@@ -26,12 +26,12 @@ tap("^All 100 tools$"); time.sleep(2); shot("all-tools"); tap("^Close list$"); t
 # 1 --- templates: the previews, then one with real footage
 if PART == "templates":
     tap("^Templates"); wait("^Birthday$"); began = time.time()
-    for k in range(5):
-        time.sleep(9); shot(f"templates-{k}")
+    for k in range(8):
+        time.sleep(8); shot(f"templates-{k}")
         adb("shell", f"input swipe {size[0]//2} {int(size[1]*.84)} {size[0]//2} {int(size[1]*.30)} 900"); time.sleep(1.5)
     print("gap seeing all previews took", round(time.time() - began), "s")
     adb("root", check=False); time.sleep(4)
-    where_ = f"/data/data/{APP}/cache/templates2"
+    where_ = f"/data/data/{APP}/cache/templates3"
     got = adb("shell", f"ls {where_}", check=False).split(); print("gap previews made:", len(got), got)
     if len([g for g in got if g.endswith(".jpg")]) < 20: failures.append(f"only {len(got)} of 20 previews were made")
     for k in range(0, len(got), 5):   # 8 moments of each, to look at

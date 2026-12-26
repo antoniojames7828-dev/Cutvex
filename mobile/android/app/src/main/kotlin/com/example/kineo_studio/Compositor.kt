@@ -118,6 +118,15 @@ class Compositor(private val context: Context, private val exporting: Boolean = 
                 glClear(GL_COLOR_BUFFER_BIT)
             }
         }
+        // A drawn pattern on the background, behind the pictures.
+        bg?.optJSONObject("pattern")?.let { p ->
+            val key = "pattern $p ${target.width}x${target.height}"
+            val t = drawn[key] ?: Tex.of(Drawn.shape(p.optString("name"), p, target.width, target.height)).also { drawn[key] = it }
+            target.target(clear = false)
+            glEnable(GL_BLEND); glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA)
+            simple(t.id).draw()
+            glDisable(GL_BLEND)
+        }
         if (l != null) place(l, target, used)
     }
 

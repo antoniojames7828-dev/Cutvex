@@ -757,9 +757,33 @@ class EditorController extends ChangeNotifier {
     if (project.clips.isEmpty) return;
     final a = project.aspect, to = app.projectFile(draftId, 'last.jpg'), tmp = File('$to.part');
     final w = a >= 1 ? (360 * a).round() : 360, h = a >= 1 ? 360 : (360 / a).round();
-    unawaited(Media.still(jsonEncode(project.json), math.max(0, math.min(playhead.value, project.durationUs - frameUs)), w, h, tmp.path)
-        .then((_) => tmp.existsSync() && Directory(File(to).parent.path).existsSync() ? tmp.renameSync(to) : null)
-        .then((_) {}, onError: (_) {}));
+    final json = jsonEncode(project.json), here = math.max(0, math.min(playhead.value, project.durationUs - frameUs)), start = math.min(700000, project.durationUs ~/ 3);
+    final cover = app.coverPath(draftId), own = app.ownCover(draftId).existsSync();
+    bool put(String name) {
+      if (!tmp.existsSync() || !tmp.parent.existsSync()) return false; // the project was deleted meanwhile
+      tmp.renameSync(name);
+      return true;
+    }
+
+    unawaited(() async {
+      try {
+        await Media.still(json, here, w, h, tmp.path);
+        put(to);
+        if (own) return;
+        // The home screen shows the finished design, not the bare first file.
+        await Media.still(json, start, w, h, tmp.path);
+        if (put(cover)) app.coverChanged();
+      } on PlatformException catch (_) {
+        // The old pictures stay.
+      }
+    }());
+  }
+
+  /// Waits until everything asked of the player so far has been drawn.
+  Future<void> settled() async {
+    while ((_showing || _seeking) && !_closed) {
+      await Future<void>.delayed(const Duration(milliseconds: 30));
+    }
   }
 
   bool _showing = false, _showAgain = false;
@@ -915,9 +939,6 @@ class EditorController extends ChangeNotifier {
   }
 
   // ------------------------------------------------------------- closing
-
-  /// The project looks different now: its picture on the home screen is made anew.
-  void cover() => _writeCover();
 
   String? _coverKey;
   void _writeCover() {

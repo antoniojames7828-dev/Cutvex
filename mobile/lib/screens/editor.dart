@@ -160,9 +160,11 @@ class _EditorScreenState extends State<EditorScreen>
   void _afterTemplate() {
     final c = _c!;
     c.seek(0);
-    c.cover();
-    if (!c.playing) c.togglePlay();
     _texts();
+    unawaited(() async {
+      await c.settled();
+      if (mounted && !c.playing && c.playhead.value == 0) c.togglePlay();
+    }());
   }
 
   void _texts() => _show<void>('texts', () => TextsPanel(controller: _c!), share: .42);

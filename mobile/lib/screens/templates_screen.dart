@@ -37,7 +37,7 @@ class TemplatePreviews {
 
   /// The strip of small pictures, made once and kept.
   Future<File?> strip(VideoTemplate t, {required bool Function() wanted}) async {
-    final file = File('${app.cache.path}/templates2/${t.id}.jpg');
+    final file = File('${app.cache.path}/templates3/${t.id}.jpg');
     if (file.existsSync()) return file;
     final before = _last, done = Completer<void>();
     _last = done.future;
