@@ -114,6 +114,10 @@ void main() {
   Project saved() {
     sleep(const Duration(milliseconds: 400)); // saving happens on its own thread
     final d = Directory('${dir.path}/projects').listSync().single;
+    // A busy machine can need longer: the new file lies beside the old one until it is safely on disk.
+    for (var i = 0; i < 100 && File('${d.path}/draft.json.tmp').existsSync(); i++) {
+      sleep(const Duration(milliseconds: 100));
+    }
     return Project.fromJson(
         jsonDecode(File('${d.path}/draft.json').readAsStringSync()) as Map<String, dynamic>);
   }
