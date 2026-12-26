@@ -1,11 +1,41 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../core/features.dart';
 import '../core/look.dart';
+import '../core/speed.dart';
 
 /// The list of all 100 tools, with an honest word on each.
 class ToolsScreen extends StatelessWidget {
-  const ToolsScreen({super.key});
+  /// What the last visit to the editor measured.
+  final File speed;
+  const ToolsScreen(this.speed, {super.key});
+
+  void _report(BuildContext context) {
+    final text = Speed.told(speed);
+    showDialog<void>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Speed on this phone'),
+        content: SingleChildScrollView(
+          child: Text(text ?? 'Nothing was measured yet. Open a project, play it, scroll the timeline, trim a clip, then close the project and come back here.',
+              style: const TextStyle(fontSize: 12.5, height: 1.4)),
+        ),
+        actions: [
+          if (text != null)
+            FilledButton(
+                onPressed: () {
+                  Clipboard.setData(ClipboardData(text: text));
+                  Navigator.pop(context);
+                },
+                child: const Text('Copy')),
+          TextButton(onPressed: () => Navigator.pop(context), child: const Text('Close')),
+        ],
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) => Scaffold(
@@ -15,6 +45,9 @@ class ToolsScreen extends StatelessWidget {
             Row(children: [
               IconButton(onPressed: () => Navigator.pop(context), icon: const Icon(Icons.close_rounded, semanticLabel: 'Close list')),
               const Text('All 100 tools', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
+              const Spacer(),
+              TextButton(onPressed: () => _report(context), child: const Text('Speed report')),
+              const SizedBox(width: 6),
             ]),
             Expanded(
               child: ListView.builder(

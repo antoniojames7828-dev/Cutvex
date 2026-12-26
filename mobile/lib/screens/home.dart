@@ -146,7 +146,7 @@ class _HomeScreenState extends State<HomeScreen> {
         Row(children: [
           Expanded(child: _title('Quick tools', k)),
           TextButton(
-              onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const ToolsScreen())),
+              onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => ToolsScreen(File('${widget.state.root.path}/speed.json')))),
               child: const Text('All 100 tools')),
         ]),
         const SizedBox(height: 12),

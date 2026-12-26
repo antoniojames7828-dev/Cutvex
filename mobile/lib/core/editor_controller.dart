@@ -935,6 +935,10 @@ class EditorController extends ChangeNotifier {
   void _onPlayer(dynamic raw) {
     if (_closed) return;
     final e = raw as Map<dynamic, dynamic>;
+    if (e['played'] != null) {
+      Speed.preview((e['played'] as Map).cast<String, dynamic>());
+      return;
+    }
     final wasPlaying = playing;
     final lost = ((e['missing'] as List?) ?? const []).cast<String>();
     final news = lost.length != missing.length;

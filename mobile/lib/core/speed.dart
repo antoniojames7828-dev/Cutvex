@@ -3,7 +3,6 @@ import 'dart:developer';
 import 'dart:io';
 import 'dart:ui' show FramePhase, FrameTiming;
 
-import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 
 /// Measures how smoothly the editor moves, split by what the finger is doing. It costs next to nothing.
@@ -12,6 +11,7 @@ class Speed {
   static final _marks = <(int, String)>[(0, 'still')];
   static final _all = <String, List<(int, int, int)>>{}; // build, raster and whole time of each frame, in microseconds
   static final _edits = <String, List<int>>{};
+  static final _previews = <Map<String, dynamic>>[];
   static File? _file;
 
   /// Says what goes on from now.
@@ -31,10 +31,17 @@ class Speed {
     }
   }
 
+  /// How many pictures of the video were shown while it played, and how many came too late.
+  static void preview(Map<String, dynamic> played) {
+    _previews.add(played);
+    if (_previews.length > 6) _previews.removeAt(0);
+  }
+
   static void start(File file) {
     _file = file;
     _all.clear();
     _edits.clear();
+    _previews.clear();
     WidgetsBinding.instance.addTimingsCallback(_timed);
   }
 
@@ -74,7 +81,28 @@ class Speed {
             'build': three(e.value.map((f) => f.$1)),
             'draw': three(e.value.map((f) => f.$2)),
           },
+      if (_previews.isNotEmpty) 'video': _previews.toList(),
       for (final e in _edits.entries) 'edit ${e.key}': {'times': e.value.length, 'ms': three(e.value)},
     };
+  }
+
+  /// The last visit to the editor, in words. Null when nothing was measured yet.
+  static String? told(File file) {
+    try {
+      final m = jsonDecode(file.readAsStringSync()) as Map<String, dynamic>;
+      const names = {'play': 'Playing', 'scroll': 'Scrolling', 'zoom': 'Zooming', 'trim': 'Trimming', 'still': 'Tapping'};
+      return [
+        for (final e in m.entries)
+          if (e.key == 'video')
+            for (final v in e.value as List)
+              'Video ${(v as Map)['size']}: ${v['frames']} pictures shown, ${v['leftOut']} left out, ${(v['msEach'] as num).toStringAsFixed(1)} ms each'
+          else if (e.value case {'ms': final List<dynamic> ms, 'times': final int n})
+            '${e.key}: $n times, longest ${ms.last} ms'
+          else if (e.value case {'frames': final int n, 'late': final int late, 'frozen': final int frozen, 'build': final List<dynamic> b, 'draw': final List<dynamic> d})
+            '${names[e.key] ?? e.key}: $n frames, $late% late, $frozen frozen. Computing ${b[0]} / ${b[1]} / ${b[2]} ms, drawing ${d[0]} / ${d[1]} / ${d[2]} ms',
+      ].join('\n');
+    } catch (_) {
+      return null;
+    }
   }
 }

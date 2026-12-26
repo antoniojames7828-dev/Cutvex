@@ -685,6 +685,9 @@ void main() {
     // Pasted in the middle of a clip: that one is cut there, nothing is lost.
     expect(p.durationUs, before.durationUs + before.clips.first.durationUs);
     expect(p.clips.length, before.clips.length + 2);
+    expect(find.text('Pasted'), findsOneWidget);
+    // The button for more clips has its own row and covers no clip.
+    expect(t.getRect(find.bySemanticsLabel('Add clip')).bottom, lessThanOrEqualTo(t.getRect(find.bySemanticsLabel(RegExp('^Clip 1'))).top));
     await t.tap(find.byTooltip('Undo')); // one step
     await settle(t);
     expect(saved().clips.length, before.clips.length);
@@ -1058,7 +1061,7 @@ void main() {
     expect(find.textContaining('Answered by GPT-OSS 120B (Groq), because Gemini 3.8 Flash (Google): its free limit is used up'), findsOneWidget);
     await t.tap(find.text('Server'));
     await settle(t);
-    final page = find.descendant(of: find.byType(TabBarView), matching: find.byType(Scrollable)).last;
+    final page = find.descendant(of: find.byKey(const ValueKey('server')), matching: find.byType(Scrollable)).first;
     await t.scrollUntilVisible(find.text('Test connection'), 60, scrollable: page);
     await settle(t);
     await t.tap(find.text('Test connection'));
@@ -1261,6 +1264,11 @@ void main() {
     await t.tap(find.text('All 100 tools'));
     await settle(t);
     expect(find.text('Ready'), findsWidgets);
+    await t.tap(find.text('Speed report'));
+    await settle(t);
+    expect(find.text('Speed on this phone'), findsOneWidget);
+    await t.tap(find.text('Close'));
+    await settle(t);
     await close(t);
   });
 }

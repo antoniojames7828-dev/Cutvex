@@ -221,6 +221,10 @@ class PreviewPlayer(activity: Activity, messenger: BinaryMessenger, private val 
         fun pause() = onDrawing { val was = speaker != null; loop = null; stopSound(); if (was) send() }
 
         private fun stopSound() {
+            if (shownFrames > 0) {
+                val m = mapOf("playing" to false, "posUs" to position, "missing" to Program.missing.toList(), "played" to mapOf("frames" to shownFrames, "leftOut" to lateFrames.toInt(), "msEach" to drawNs / shownFrames / 1e6, "size" to "${width}x$height"))
+                main.post { if (!closed) sink?.success(m) }
+            }
             if (shownFrames > 0) Log.i("Cutvex", "played $shownFrames frames, $lateFrames left out, ${drawNs / shownFrames / 1000} us each at ${width}x$height")
             shownFrames = 0; lateFrames = 0; drawNs = 0
             screen.removeFrameCallback(step)

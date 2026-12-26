@@ -725,7 +725,7 @@ class _ServerState extends State<_Server> {
     if (c.app.models == null && !c.app.studio.isSet || _guide) {
       return ServerGuide(onPassword: (v) => _password.text = v, connect: _form(), start: 0);
     }
-    return ListView(padding: const EdgeInsets.fromLTRB(16, 10, 16, 18), children: [
+    return ListView(key: const ValueKey('server'), padding: const EdgeInsets.fromLTRB(16, 10, 16, 18), children: [
       _form(),
       if (c.app.models != null) ...[
         const Divider(height: 30),

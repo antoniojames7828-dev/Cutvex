@@ -10,6 +10,7 @@ import 'package:kineo_studio/core/agent.dart';
 import 'package:kineo_studio/core/engine.dart';
 import 'package:kineo_studio/core/project.dart';
 import 'package:kineo_studio/core/server.dart';
+import 'package:kineo_studio/core/speed.dart';
 import 'package:kineo_studio/core/takes.dart';
 import 'package:kineo_studio/core/template_kit.dart';
 import 'package:kineo_studio/core/templates.dart';
@@ -139,6 +140,16 @@ void main() {
     expect([for (final m in kModels) (m.id, m.kind, m.free, m.locked, m.usd, m.note)],
         [for (final m in server.cast<Map<dynamic, dynamic>>()) (m['id'], m['kind'], m['tier'] == 'free', m['locked'] == true, (m['usd'] as num?)?.toDouble(), m['note'])]);
     expect(kModels.where((m) => !m.free && !m.locked), isEmpty); // paid ones stay locked until the owner opens them
+  });
+
+  test('the speed report is told in words', () {
+    final f = File('${Directory.systemTemp.createTempSync().path}/speed.json')
+      ..writeAsStringSync('{"scroll":{"frames":200,"late":3,"frozen":0,"build":[1.0,5.1,9.0],"draw":[4.0,7.5,20.1]},"video":[{"frames":300,"leftOut":2,"msEach":8.25,"size":"720x1280"}],"edit splitClip":{"times":2,"ms":[1.0,1.0,4.5]}}');
+    final said = Speed.told(f)!;
+    expect(said, contains('Scrolling: 200 frames, 3% late, 0 frozen. Computing 1.0 / 5.1 / 9.0 ms'));
+    expect(said, contains('Video 720x1280: 300 pictures shown, 2 left out, 8.3 ms each'));
+    expect(said, contains('edit splitClip: 2 times, longest 4.5 ms'));
+    expect(Speed.told(File('/nothing')), isNull);
   });
 
   test('every tool of the agent has a schema the AI services accept', () {

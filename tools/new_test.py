@@ -88,7 +88,7 @@ if PART == "agent":
             now = [t for t, _ in nodes() if t.startswith("FIELD")][k][6:].strip(); adb("shell", "input keyevent 111", check=False); time.sleep(1.5)
             if now == text or now == "\u2022" * len(text): return
             print("typed wrong:", repr(now))
-    fill(0, "http://10.0.2.2:8000"); fill(1, "testpassword1"); press(reach("^Connect$")); time.sleep(4); press(reach("^Test connection$")); done = wait("models? works?|cannot|does not", 60); shot("models"); print("gap connection:", [t for t, _ in nodes() if "works" in t or "optional" in t]) tap("^Agent\\n"); time.sleep(1.5); shot("agent-ready")
+    fill(0, "http://10.0.2.2:8000"); fill(1, "testpassword1"); press(reach("^Connect$")); time.sleep(4); press(reach("^Test connection$")); done = wait("models? works?|cannot|does not", 60); shot("models"); print("gap connection:", [t for t, _ in nodes() if "works" in t or "optional" in t]); tap("^Agent\\n"); time.sleep(1.5); shot("agent-ready")
     def ask(text):
         for _ in range(4):
             boxes = [q for t, q in nodes() if t.startswith("FIELD")]; print("gap fields before:", boxes); press(max(boxes, key=lambda q: q[3])); time.sleep(4)      # the panel moves up with the keyboard
