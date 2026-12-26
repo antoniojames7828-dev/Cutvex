@@ -119,7 +119,7 @@ jobs:
         test: [ phone_test, feature_test, panels_test, tools_test, new_test ]
         part: [ "" ]
         exclude: [ { test: new_test, part: "" } ]
-        include: [ { test: new_test, part: templates }, { test: new_test, part: editing } ]
+        include: [ { test: new_test, part: templates }, { test: new_test, part: editing }, { test: new_test, part: agent } ]
     steps:
       - uses: actions/checkout@v7
       - uses: actions/download-artifact@v8

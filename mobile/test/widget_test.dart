@@ -1019,6 +1019,46 @@ void main() {
     await close(t);
   });
 
+  testWidgets('Typing to the agent after typing the password of the server', (t) async {
+    connected((path, body) async => {'message': 'Which clip?', 'commands': <Map<String, dynamic>>[]});
+    await start(t);
+    await t.tap(find.bySemanticsLabel('AI Agent'));
+    await settle(t);
+    await t.tap(find.text('Server'));
+    await settle(t);
+    final password = find.byWidgetPredicate((w) => w is TextField && w.obscureText);
+    await t.ensureVisible(password);
+    await settle(t);
+    await t.tap(password);
+    await t.pump();
+    t.view.viewInsets = const FakeViewPadding(bottom: 800);
+    await settle(t);
+    t.view.viewInsets = FakeViewPadding.zero;
+    await settle(t);
+    await t.tap(find.text('Agent'));
+    await settle(t);
+    final field = find.byType(TextField);
+    expect(field, findsOneWidget);
+    await t.tap(field); // a real tap, and the panel moves up with the keyboard
+    await t.pump();
+    t.view.viewInsets = const FakeViewPadding(bottom: 800);
+    addTearDown(t.view.resetViewInsets);
+    await settle(t);
+    final box = t.state<EditableTextState>(find.byType(EditableText));
+    expect(box.widget.focusNode.hasFocus, isTrue);
+    t.testTextInput.enterText('Put the last clip first');
+    await settle(t);
+    expect(box.textEditingValue.text, 'Put the last clip first');
+    await t.tap(find.bySemanticsLabel('Send'));
+    await settle(t);
+    expect(find.text('Put the last clip first'), findsOneWidget);
+    expect(find.text('Which clip?'), findsOneWidget);
+    await t.tap(field);
+    await t.pump();
+    expect(box.widget.focusNode.hasFocus, isTrue);
+    await t.pumpWidget(const SizedBox());
+  });
+
   testWidgets('video from an idea: scenes, cost first, one failed clip, editable timeline', (t) async {
     var starts = 0, storyboards = 0;
     connected((path, body) async {

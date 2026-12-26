@@ -29,13 +29,18 @@ class AgentPanel extends StatefulWidget {
 
 class _AgentPanelState extends State<AgentPanel> with SingleTickerProviderStateMixin {
   late final _tabs = TabController(length: 3, vsync: this, initialIndex: widget.start);
+  int _page = 0;
   EditorController get c => widget.controller;
 
   @override
   void initState() {
     super.initState();
     // A field of the page that was left must not go on taking the letters.
-    _tabs.addListener(() => FocusManager.instance.primaryFocus?.unfocus());
+    _tabs.addListener(() {
+      if (_tabs.indexIsChanging || _tabs.index != _page) FocusManager.instance.primaryFocus?.unfocus();
+      _page = _tabs.index;
+    });
+    _page = _tabs.index;
     if (c.app.studio.isSet && c.app.models == null) c.app.loadModels();
   }
 
@@ -587,6 +592,7 @@ class _ServerState extends State<_Server> {
   }
 
   Future<void> _connect() async {
+    FocusManager.instance.primaryFocus?.unfocus(); // this form is about to be replaced
     // A key of an AI company is never stored on the phone.
     if (RegExp(r'sk-|AIza|AQ\.|[0-9a-f-]{30,}:[0-9a-f]{20,}').hasMatch('${_address.text} ${_password.text}')) {
       setState(() => _said = 'That is the secret key of an AI company. It belongs only on your server, never in the app. Type the password you made yourself.');

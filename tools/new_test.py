@@ -56,7 +56,7 @@ if PART == "templates":
     tap("^Close project$"); wait("Recent projects"); time.sleep(1)
 
 # 3 --- copy, paste, duplicate, several at once
-if PART != "templates":
+if PART == "editing":
     tap("New Video"); choose("walk.mp4", "cars.mp4"); line_up("^Clip 2"); time.sleep(4); go(3)
     def clips(): return [t for t, _ in nodes() if re.match("Clip|Layer", t)]
     hit = [b for t, b in nodes() if t.startswith("Clip 1")][0]; cx, cy = (max(hit[0], size[0] * .2) + size[0] * .5) / 2, (hit[1] + hit[3]) // 2
@@ -75,7 +75,9 @@ if PART != "templates":
     tap("^Back to all tools$"); time.sleep(1); shot("many-rows")
 
 # 4 --- the server and the agent
-if PART != "templates":
+if PART == "agent":
+    tap("New Video"); choose("walk.mp4", "cars.mp4"); line_up("^Clip 2"); time.sleep(4)
+    def clips(): return [t for t, _ in nodes() if re.match("Clip|Layer", t)]
     tap("^AI Agent$"); wait("Connect your server first"); shot("agent-no-server"); tap("^Show me how$"); time.sleep(2); shot("guide-cost"); tap("^Start$"); time.sleep(1)
     for _ in range(5): tap("^Next"); time.sleep(1)
     shot("guide-connect")
@@ -85,8 +87,9 @@ if PART != "templates":
     wait("^Free$", 30); tap("^Agent\\n"); time.sleep(1.5); shot("agent-ready")
     def ask(text):
         for _ in range(4):
-            press(max((q for t, q in nodes() if t.startswith("FIELD")), key=lambda q: q[3])); time.sleep(4)      # the panel moves up with the keyboard
-            press(max((q for t, q in nodes() if t.startswith("FIELD")), key=lambda q: q[3])); time.sleep(2)
+            boxes = [q for t, q in nodes() if t.startswith("FIELD")]; print("gap fields before:", boxes); press(max(boxes, key=lambda q: q[3])); time.sleep(4)      # the panel moves up with the keyboard
+            shot("agent-keyboard"); boxes = [q for t, q in nodes() if t.startswith("FIELD")]; print("gap fields with the keyboard:", boxes)
+            print("\n".join(l.strip()[:200] for l in adb("shell", "dumpsys input_method", check=False).splitlines() if re.search("inputType|mServedView|mInputShown|privateImeOptions|fieldId", l))[:1500])
             adb("shell", f"input text '{text.replace(' ', '%s')}'"); time.sleep(3)
             if any(t.startswith("FIELD") and text in t for t, _ in nodes()): break
             print("typing went wrong:", [t for t, _ in nodes()][:12])
@@ -98,7 +101,7 @@ if PART != "templates":
     tap("^Close project$"); wait("Recent projects"); time.sleep(1)
 
 # 5 --- a video from an idea
-if PART != "templates":
+if PART == "agent":
     tap("^AI video"); time.sleep(3); b = [q for t, q in nodes() if t.startswith("FIELD")][0]; press(b); time.sleep(1.5); adb("shell", "input text 'a%sboy%swho%sloves%sto%sdance'"); time.sleep(1); adb("shell", "input keyevent 111", check=False); time.sleep(1.5)
     press(reach("^15 s$")); time.sleep(1); press(reach("^Write the scene list$")); wait("Leo dances", 60); time.sleep(1); shot("scenes")
     press(reach("^Paid$", 14)); time.sleep(1.5); press(reach("same character")); time.sleep(1); b = reach("^Yes, make it for"); shot("cost")
