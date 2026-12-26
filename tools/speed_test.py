@@ -29,8 +29,8 @@ def new(**k):
 S = 1000000
 def words(i): return ["This", "is", "caption", str(i + 1)]
 captions = [new(type="text", source="", text=" ".join(words(i)), width=0, height=0, hasAudio=False, sourceDurationUs=0, sourceOutUs=int(1.8 * S), startUs=i * 2 * S,
-                style={"font": "Poppins", "size": 64, "caption": True, "wordsUs": [0, 400000, 800000, 1200000]}) for i in range(90)]
-titles = [new(type="text", source="", text=f"Title {i+1}", width=0, height=0, hasAudio=False, sourceDurationUs=0, sourceOutUs=4 * S, startUs=(5 + i * 28) * S) for i in range(6)]
+                style={"size": .075, "font": "asset:Poppins", "color": "#FFFFFF", "stroke": .08, "strokeColor": "#000000", "wordMode": "colour", "wordColor": "#FFD60A", "caption": True, "wordsUs": [0, 400000, 800000, 1200000]}) for i in range(90)]
+titles = [new(type="text", source="", text=f"Title {i+1}", width=0, height=0, hasAudio=False, sourceDurationUs=0, sourceOutUs=4 * S, startUs=(5 + i * 28) * S, style={"size": .09, "font": "asset:Poppins", "color": "#FFFFFF"}) for i in range(6)]
 def sound(f, long): return new(type="audio", source=f"file://{home}/{f}", width=0, height=0, hasAudio=True, sourceDurationUs=long * S, sourceOutUs=long * S, startUs=0)
 over = [new(startUs=(10 + i * 40) * S, sourceOutUs=6 * S, props={**clip["props"], "scale": .4}, keyframes={"x": [{"tUs": 0, "v": -.2, "ease": "easeInOut"}, {"tUs": 5 * S, "v": .2, "ease": "easeInOut"}]}) for i in range(4)]
 j["tracks"] += [{"kind": k, "muted": False, "hidden": False, "clips": c} for k, c in (("overlay", over), ("text", titles), ("text", captions), ("audio", [sound("music.m4a", 180)]), ("audio", [sound("voice.m4a", 170)]))]
