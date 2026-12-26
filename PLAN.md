@@ -265,3 +265,112 @@ Built on the phase-6 branch in this order. Everything that already works stays, 
 - Run the automated tests and the emulator phone test in GitHub Actions.
 - After each section, update PROGRESS.md.
 - At the end, give me the APK name and list what works, what doesn't and what needs my server.
+
+
+## 10. Update of 26 December 2026
+
+Order asked for: 10.1 first, then 10.9 (AI, guided one step at a time), then the rest in order. Keep everything that works, no merge into main. Cutvex's own design, names and artwork; music, fonts and graphics original or licensed for commercial use.
+
+### 10.1. Fix first
+- The timeline freezes on my phone. Measure frame times, find the cause, fix it and report before and after. Test a 3-minute project: play, scroll, zoom, trim, split, copy, paste.
+- Copy then Paste must show the new clip, scroll to it, highlight it and say "Pasted".
+- Show the first frame and thumbnails immediately: no black or blank boxes.
+- The + button must not cover clips or transition icons. The Copy/Paste bar must not hide the ruler. The bottom toolbar shows whole icons and words.
+- Only logo: the scissors icon "Cutvex app icon.png". If you don't have it, ask me.
+
+### 10.2. Bigger timeline
+- Make the timeline much taller: about 40% of the screen, preview about 45%, the rest for bars and toolbar. Adjust for small and large phones.
+- Taller clip thumbnails (at least 64 dp) and rows for audio, text, captions, overlay and effects (at least 40 dp), with large trim handles.
+- A drag handle between preview and timeline so I can resize them; remember my choice.
+- Pinch to zoom the timeline. All tracks scroll up and down. Nothing overlaps.
+
+### 10.3. Audio, delete
+- Added or recorded voice over, music and audio keep their FULL length, even if the video is 10 seconds. The timeline grows. Black picture where there is no video. Trim only when I do it.
+- Every item has Delete and Delete all (all of the same type, ask me to confirm). Undo restores.
+- Every video has Extract audio: same position and length, video muted so it doesn't play twice.
+
+### 10.4. EFFECTS (most important)
+Build as many high-quality effects as possible: target 250 or more. EVERY effect must look clearly different and have its own animated preview showing its real look, colors and background style. No recolored copies counted as new effects, no placeholder icons.
+
+Panel: video stays visible; search; tabs for Saved, Popular, New and each category; 3-column grid with None first; name under each; apply to one or all; sliders for strength, speed, size and color; its own block on the timeline that I can move and trim; several effects can be stacked.
+
+Categories (add more variations where they are truly different):
+- Zoom: slow cinema, pulse, punch, bounce, push in, pull out, snap, double, heartbeat, spiral.
+- Camera: handheld, small shake, hard shake, earthquake, sway, pan, tilt, swerve, wobble, orbit, roll, drift up, drift down.
+- Blur: blur in, blur out, pulse, focus switch, slow shutter, tunnel, radial, motion, tilt-shift, frosted glass, smudge.
+- Light: flash, double flash, flare, anamorphic streak, light leak (warm, cool, pink), sun rays, light beam, spotlight, flicker, exposure pulse, halo, bloom, laser.
+- Color: black and white fade, hue shift, rainbow, color wipe, duotone, neon tint, thermal, negative, color splash, sunset wash.
+- Retro: film grain, dust and scratches, washed out, VHS, old TV, 8mm, sepia projector, film burn, date stamp, halftone, comic.
+- Glitch: digital glitch, scanlines, RGB split, pixel, low resolution, chroma blur, echo, static, datamosh look, hologram.
+- Distort: fisheye, bulge, pinch, ripple, water, heat wave, swirl, kaleidoscope, mirror left, mirror top, prism, lens drop.
+- Split screen: 2, 3, 4 and 9 grid, stack, stack collapse, film strip, collage, clones, popups, mirror frames.
+- Frames: white, black, gold, neon, polaroid, film, cinema bars, tilted card, torn paper, rounded, floral, phone screen.
+- Motion: spin, spin in, flip, roll, swipe, bounce in, stretch, infinite zoom, infinite grid, cube, page curl.
+- Sky: moving clouds, stars, starry night, galaxy, milky way, moon glow, aurora, lightning, comet, meteor shower.
+- Weather: snow, heavy snow, rain, rain on glass, frost, fog, smoke, wind leaves, falling petals, sand.
+- Particles: hearts, bubbles, sparkles, glitter, confetti, fireworks, gold dust, fireflies, feathers, butterflies, doves, balloons.
+- Holiday: Christmas lights, snow globe, ornaments, New Year countdown, fireworks text, birthday confetti.
+- Faith and inspiration: heavenly light, golden rays, soft glory glow, doves of peace, rising particles, gentle cross light.
+- Openings and endings: curtain, gold doors, sliding doors, circle open and close, split, film countdown, fade, smoke clear, burn away, "The End".
+- Body effects (using on-device person detection): outline glow, neon outline, aura, wings, sparkle trail, light trail, shadow clones, lightning outline, hearts around, speed lines.
+
+How to build without mistakes:
+- Make reusable shader and particle building blocks, with each effect defined as data, so the app stays small and fast.
+- Add them in batches of 25. For each batch: check every shader strictly, render every effect on a test video, compare the pictures automatically so none are identical or black, check preview matches export, and measure frame rate.
+- Test batch 1 and give me an APK before building the rest.
+- An effect that is slow, black or broken is not shipped. List it instead.
+- Previews load only when visible, so scrolling stays smooth.
+
+### 10.5. Captions
+- "Generating captions" with progress ring and Cancel.
+- Default: bold white text, thick black outline, spoken word red, centered. Option where words appear one at a time and stack up to 4 lines.
+- Drag and pinch on the video. Caption blocks on the timeline with trim handles; Style, Edit, Move, Delete, Delete all.
+- Style tabs: Presets (All, One line, Multi-line), at least 30 licensed fonts (Simple, Bold, Retro, Playful), Colors, Animation (typewriter, pop, fade, slide, bounce), Text effects (neon, glow, halo, shimmer, glitch, rainbow, retro), Background (none, outline, box, reverse). Apply to all, Save my style.
+
+### 10.6. Transitions
+- 4-column moving previews, None first, Apply to all, length and strength, search, Saved, Popular, New, categories.
+- At least 80 distinct: mix and fades; ripple, wave, splash, liquid; zooms; push, wipes, doors, split; page fold, card turn, cube, tile flip; snow, confetti, bokeh, glow; glitch; blur and whip pan; photo card, brush, ink, finger swipe.
+
+### 10.7. Filters
+- Tabs: Presets, Filters, Adjust, Video quality. Categories: Featured, Sunset, Sea and Sky, Nature, Portrait, Night, Winter, Christmas, New Year, Vintage, Black and White, Cinema.
+- At least 80 distinct original filters, 4-column grid with sample photo and colored name label. Strength, hold to compare, Apply to all, save my presets.
+
+### 10.8. Templates
+- Templates tab: search, categories, 2-column staggered moving previews, Free or Premium badge. No fake usage numbers or creators.
+- At least 40 original templates with their own layout: Bible verse, morning prayer, thank you God, gospel, motivation, New Year countdown, memories collage, photo calendar, Christmas, birthday, wedding, travel, vlog, film strip, giant word cut-out, logo intro, business, food, fashion, gym.
+- Tap for full preview, Use template, add media, edit all text including the year, export.
+
+### 10.9. AI: make it really work
+
+Start here: Google AI Studio
+- I already have a Google AI Studio API key. Don't ask me to send it to you.
+- Make the agent and scripts work with Google Gemini's free tier first, using the server setting GEMINI_API_KEY. The other free providers come later as fallbacks.
+- Guide me one step at a time to put the server online for free, if a suitable free host exists (for example Render). Wait for me after each step.
+- Tell me exactly where to paste the key and my APP_TOKEN password, then help me press Test connection and try the agent on my phone.
+
+Keys
+- API keys go ONLY in my server's settings, never in the app, repo, chat or logs. Give me click-by-click beginner steps to deploy the server and add each key, then a "Test connection" button that shows which models work.
+
+Free models (open)
+- Text to text and the agent: Google Gemini free tier, then Groq, then SambaNova, then OpenRouter ":free" models.
+- Text to image: Cloudflare Workers AI (FLUX or similar). Image to image: only if a model that really works on a free tier exists; otherwise show it as locked.
+- When one provider's free limit is used up or it fails, switch automatically to the next, tell me which model is in use, and try the first again after its reset. One account per provider; never make extra accounts to get around limits.
+- Check each provider's current free limits and terms before connecting it, including whether it allows use inside a public app.
+- Limit requests per user so one person can't use up everything.
+- Tell users before their photos or text are sent to a provider.
+- If all free limits are used, say so and keep manual editing working.
+
+Video without paying
+- Text to video and image to video have no dependable free API. For Free users, make a video from generated or own images with motion, transitions, the phone's voice and captions, and label it honestly.
+
+Paid models (LOCKED for now)
+- Show them with a lock and "Coming soon". The server must refuse them even if the app is changed. No payments yet. I will decide later.
+- Keep the model list in a server file so it can be changed without a new APK. Check current names, prices and availability before adding:
+  - Image and image-to-image: Nano Banana 3, GPT Image 2.6, MAI-Image 2.6.
+  - Text to video and image to video: Muse Video 2, PixVerse V7, HappyWan, Seedance 2.5, Gemini Omni 1.2 Flash, MAGI-2.
+
+Agent
+- Controls the real timeline, shows a plan with Apply and Cancel, one Undo, works with or without templates, shows cost before anything paid.
+
+### 10.Report
+After each section update PROGRESS.md, run the GitHub Actions tests including the emulator phone test, and give me the APK name. Say exactly what works, what doesn't, how many effects, transitions, filters and templates really work, and what needs my server. Never call something done if it isn't tested.
