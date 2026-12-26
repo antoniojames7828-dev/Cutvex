@@ -284,7 +284,7 @@ void _motivation(TemplateKit k) {
   k.grade(0, k.last, effect: 'oldFilm', mix: .35);
   for (var i = 0; i < n; i++) {
     final end = i == k.last;
-    k.text(i, k.word(end ? 3 : i % 3), end ? _t('CaveatBrush', .13, '#E63946', {'in': 'type', 'animSec': .8}) : _t('BebasNeue', i % 3 == 1 ? .2 : .32, '#FFFFFF', {'in': 'zoom', 'animSec': .9, 'spacing': .05}),
+    k.text(i, k.word(end ? 3 : i % 3), end ? _t('CaveatBrush', .13, '#E63946', {'in': 'type', 'animSec': .8}) : _t('BebasNeue', i % 3 == 1 ? .2 : .32, '#FFFFFF', {'in': 'zoom', 'animSec': .9, 'spacing': .05, 'shadow': .7, 'stroke': .03, 'strokeColor': '#99000000'}),
         at: .3, y: end ? .41 : 0);
     k.shape(i, 'rect', {'color': '#E63946', 'in': 'slideRight', 'animSec': 1.2}, at: .4, w: .2 + .6 * (i + 1) / n, h: .004, y: -.41, z: 3);
   }
@@ -303,7 +303,7 @@ void _gospel(TemplateKit k) {
   k.text(0, k.word(0), _t('AbrilFatface', .125, '#FFF4D6', {'shadow': .2, 'animSec': 1.2}), at: .5, y: .13);
   for (var i = 1; i < k.last; i++) {
     k.shape(i, 'rect', {'color': '#80140A05', 'radius': .06, ..._soft}, w: .88, h: .3, y: .24, z: 2);
-    k.text(i, k.word(1), _t('AbrilFatface', .08, '#FFF4D6', {'in': 'slideUp', 'animSec': 1}), at: .4, y: .21);
+    k.text(i, k.word(1), _t('AbrilFatface', .07, '#FFF4D6', {'in': 'slideUp', 'animSec': 1}), at: .4, y: .21);
     k.text(i, k.word(2), _t('Poppins', .045, gold, {'spacing': .15}), at: .9, y: .34);
   }
   k.shape(k.last, 'outline', {'color': gold, 'stroke': .006, 'radius': .05, ..._soft}, w: .86, h: .2, y: .28);
@@ -654,7 +654,7 @@ void _giantWord(TemplateKit k) {
       continue;
     }
     // The letters are cut out of a board that covers everything.
-    k.text(i, letters, _t('Anton', .5, '#FFFFFF', {'box': const ['#FFFFFF', '#FF4B2B', '#101010'][i % 3], 'boxMode': 'board', 'radius': 0, 'caps': true, 'in': 'none', 'out': 'none'}), z: 6);
+    k.text(i, letters, _t('Anton', .5, '#FFFFFF', {'box': const ['#FFD60A', '#FF4B2B', '#101010'][i % 3], 'boxMode': 'board', 'radius': 0, 'caps': true, 'in': 'none', 'out': 'none'}), z: 6);
   }
 }
 
