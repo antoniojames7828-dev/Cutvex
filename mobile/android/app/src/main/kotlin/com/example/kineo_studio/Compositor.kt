@@ -421,6 +421,29 @@ class Compositor(private val context: Context, private val exporting: Boolean = 
         else -> null
     }
 
+    /** Files that are being opened ahead of time on another thread, while the picture goes on. */
+    private class Coming(val eye: VideoPicture.Eye?, val task: java.util.concurrent.Future<Any>)
+    private val coming = HashMap<String, Coming>()
+    private val leaving = ArrayList<Pair<VideoPicture, java.util.concurrent.Future<*>>>()
+    private val opener by lazy { java.util.concurrent.Executors.newSingleThreadExecutor { Thread(it, "cutvex-opener") } }
+
+    private fun ask(l: JSONObject, key: String, maxSide: Int) {
+        val uri = Uri.parse(l.getString("source")); val us = l.getLong("sourceTimeUs"); val back = l.optBoolean("reversed")
+        val eye = if (l.getString("type") == "video") VideoPicture.Eye() else null
+        coming[key] = Coming(eye, opener.submit(java.util.concurrent.Callable<Any> {
+            if (eye == null) StillPicture.load(context, uri, maxSide)
+            else VideoPicture(context, uri, video, maxSide, eye).also { if (!back) try { it.ready(us + 500) } catch (e: Exception) { Log.w("Cutvex", "decoding ahead", e) } }
+        }))
+    }
+
+    /** Takes over a file that was opened ahead; waits for it if it is not quite there yet. */
+    private fun arrived(key: String, maxSide: Int): Picture? {
+        val c = coming.remove(key) ?: return null
+        return try {
+            when (val v = c.task.get()) { is Picture -> v; else -> StillPicture(v as android.graphics.Bitmap, maxSide) }
+        } catch (e: Exception) { Log.w("Cutvex", "opening ahead", e); c.eye?.release(); null }
+    }
+
     private fun open(l: JSONObject, key: String, maxSide: Int): Picture? {
         pictures[key]?.let {
             // The preview has grown since: read the file again in the size it needs now.
@@ -428,6 +451,7 @@ class Compositor(private val context: Context, private val exporting: Boolean = 
             pictures.remove(key)!!.release()
         }
         if (key in broken) return null
+        arrived(key, maxSide)?.let { pictures[key] = it; return it }
         val uri = Uri.parse(l.getString("source"))
         return try {
             (if (l.getString("type") == "image") StillPicture(context, uri, maxSide) else VideoPicture(context, uri, video, maxSide))
@@ -442,8 +466,29 @@ class Compositor(private val context: Context, private val exporting: Boolean = 
         onProblem(e.message ?: e.javaClass.simpleName)
     }
 
-    /** Closes decoders that are no longer needed and opens the ones needed within a second. */
+    /** Closes decoders that are no longer needed and opens the ones needed within the next seconds, without holding up the picture. */
     private fun tidy(timeline: NativeTimeline, us: Long, used: MutableSet<String>, maxSide: Int) {
+        if (!exporting) {
+            for (later in longArrayOf(500000, 1000000, 1600000, 2300000)) {
+                if (us + later >= timeline.durationUs) break
+                val soon = timeline.frameAt(us + later).getJSONArray("layers")
+                for (i in 0 until soon.length()) {
+                    val l = soon.getJSONObject(i); val k = key(l) ?: continue
+                    used.add(k)
+                    if (k in pictures || k in coming || k in broken || coming.size >= 2) continue
+                    // What it shows first, not what it shows at the moment of looking.
+                    val there = timeline.frameAt(maxOf(us, us + later - l.optLong("localUs"))).getJSONArray("layers")
+                    ask((0 until there.length()).map { there.getJSONObject(it) }.firstOrNull { key(it) == k } ?: l, k, maxSide)
+                }
+            }
+            for (k in pictures.keys.filter { it !in used }) {
+                val p = pictures.remove(k)!!
+                if (p is VideoPicture) leaving.add(p to opener.submit { p.end() }) else p.release()
+            }
+            leaving.removeAll { (p, task) -> task.isDone.also { if (it) p.release() } }
+            coming.keys.filter { it !in used && coming[it]!!.task.isDone }.forEach { arrived(it, maxSide)?.release() }
+            return
+        }
         val soon = timeline.frameAt(us + 1000000).getJSONArray("layers")
         for (i in 0 until soon.length()) {
             val l = soon.getJSONObject(i)
@@ -455,6 +500,9 @@ class Compositor(private val context: Context, private val exporting: Boolean = 
     }
 
     fun release() {
+        coming.keys.toList().forEach { arrived(it, 1080)?.release() }
+        leaving.forEach { it.first.release() }; leaving.clear()
+        opener.shutdown()
         pictures.values.forEach { it.release() }
         pictures.clear(); drawn.values.forEach { it.release() }; drawn.clear(); looks.release(); smart.release(); motion.release(); pool.release(); background?.second?.release(); background = null
     }

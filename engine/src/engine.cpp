@@ -509,7 +509,7 @@ json extractAudio(Ctx& c) {
   if (r.clip.type != "video" || !r.clip.hasAudio || r.clip.freezeAtUs >= 0) fail("BAD_PARAM", "this clip has no sound to take out");
   Clip k = r.clip;
   k.id = newId(p); k.type = "audio"; k.width = k.height = 0; k.transition = {}; k.muted = false;
-  k.adjustments.clear(); k.filter.clear(); k.style = json::object(); k.blendMode = "normal";
+  k.adjustments.clear(); k.filter.clear(); k.style = {{"from", "video"}}; k.blendMode = "normal";
   for (auto it = k.keyframes.begin(); it != k.keyframes.end();) it = it->first == "volume" ? std::next(it) : k.keyframes.erase(it);
   r.clip.muted = true;
   size_t ti = 1;
@@ -633,11 +633,11 @@ const std::vector<Command>& commands() {
        for (auto& [prop, ks] : r.clip.keyframes) for (auto& k : ks) if (std::llabs(k.t - t) <= near) { k.ease = c.a["ease"]; ++n; }
        if (!n) fail("NOT_FOUND", "there is no keyframe here");
        return {{"changed", n}}; }},
-    {"removeKeyframe", "Remove the keyframes of position, size, rotation and opacity at one moment, or those of the mask.", Kind::Edit,
-     {id, {"clipTimeSec", "number", "Seconds from the clip start", true, 0, kMaxSeconds}, {"mask", "boolean", "Those of the mask instead"}}, [](Ctx& c) -> json {
+    {"removeKeyframe", "Remove the keyframes of position, size, rotation and opacity at one moment, or those of the mask or the volume.", Kind::Edit,
+     {id, {"clipTimeSec", "number", "Seconds from the clip start", true, 0, kMaxSeconds}, {"mask", "boolean", "Those of the mask instead"}, {"volume", "boolean", "Those of the volume instead"}}, [](Ctx& c) -> json {
        auto r = clipArg(c); const Us t = toUs(c.a["clipTimeSec"]), near = 1000000 / c.p.fps / 2 + 1; int gone = 0;
-       const std::vector<std::string> own{"x", "y", "scale", "rotation", "opacity"}, masks{"maskX", "maskY", "maskSize", "maskRotation"};
-       for (const auto& prop : c.a.value("mask", false) ? masks : own) {
+       const std::vector<std::string> own{"x", "y", "scale", "rotation", "opacity"}, masks{"maskX", "maskY", "maskSize", "maskRotation"}, loud{"volume"};
+       for (const auto& prop : c.a.value("volume", false) ? loud : c.a.value("mask", false) ? masks : own) {
          auto it = r.clip.keyframes.find(prop);
          if (it == r.clip.keyframes.end()) continue;
          auto& ks = it->second;

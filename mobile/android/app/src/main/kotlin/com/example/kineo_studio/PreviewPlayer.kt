@@ -98,6 +98,7 @@ class PreviewPlayer(activity: Activity, messenger: BinaryMessenger, private val 
 
         private val screen by lazy { android.view.Choreographer.getInstance() }   // asked for on the drawing thread only
         private var drawn = -1L; private var told = 0L
+        private var before = 0L; private var stalls = 0; private var longest = 0L
         private var shownFrames = 0; private var lateFrames = 0L; private var drawNs = 0L
 
         /** Called with every refresh of the screen, so that each frame stays on it for the same time. */
@@ -124,7 +125,9 @@ class PreviewPlayer(activity: Activity, messenger: BinaryMessenger, private val 
                 if (frame != drawn) {
                     val began = System.nanoTime(); val skipped = if (drawn >= 0) maxOf(0L, frame - drawn - 1) else 0L
                     drawn = frame; draw()
-                    shownFrames++; lateFrames += skipped; drawNs += System.nanoTime() - began
+                    val end = System.nanoTime()
+                    if (before > 0) { longest = maxOf(longest, end - before); if (end - before > 100000000L) stalls++ }
+                    before = end; shownFrames++; lateFrames += skipped; drawNs += System.nanoTime() - began
                 }
                 if (System.nanoTime() - told > 100000000L) send()
                 screen.postFrameCallback(this)
@@ -222,11 +225,11 @@ class PreviewPlayer(activity: Activity, messenger: BinaryMessenger, private val 
 
         private fun stopSound() {
             if (shownFrames > 0) {
-                val m = mapOf("playing" to false, "posUs" to position, "missing" to Program.missing.toList(), "played" to mapOf("frames" to shownFrames, "leftOut" to lateFrames.toInt(), "msEach" to drawNs / shownFrames / 1e6, "size" to "${width}x$height"))
+                val m = mapOf("playing" to false, "posUs" to position, "missing" to Program.missing.toList(), "played" to mapOf("frames" to shownFrames, "leftOut" to lateFrames.toInt(), "msEach" to drawNs / shownFrames / 1e6, "longest" to longest / 1e6, "stalls" to stalls, "size" to "${width}x$height"))
                 main.post { if (!closed) sink?.success(m) }
             }
-            if (shownFrames > 0) Log.i("Cutvex", "played $shownFrames frames, $lateFrames left out, ${drawNs / shownFrames / 1000} us each at ${width}x$height")
-            shownFrames = 0; lateFrames = 0; drawNs = 0
+            if (shownFrames > 0) Log.i("Cutvex", "played $shownFrames frames, $lateFrames left out, ${drawNs / shownFrames / 1000} us each, $stalls stops, the longest ${longest / 1000000} ms, at ${width}x$height")
+            shownFrames = 0; lateFrames = 0; drawNs = 0; before = 0; stalls = 0; longest = 0
             screen.removeFrameCallback(step)
             speaker?.stop()
             speaker = null
@@ -261,7 +264,9 @@ class PreviewPlayer(activity: Activity, messenger: BinaryMessenger, private val 
 
         private fun send(ended: Boolean = false, error: String? = null) {
             told = System.nanoTime()
-            val m = mapOf("posUs" to position, "playing" to (speaker != null), "ended" to ended, "error" to error,
+            // The place that can be heard now, not the one that was drawn: drawing takes a different time for every frame.
+            val s = speaker; val now = if (s != null && loop == null) minOf(maxOf(s.positionUs(), position), timeline?.durationUs ?: position) else position
+            val m = mapOf("posUs" to now, "playing" to (speaker != null), "ended" to ended, "error" to error,
                 "missing" to Program.missing.toList())
             main.post { if (!closed) sink?.success(m) }
         }

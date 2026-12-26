@@ -48,9 +48,18 @@ class EditorController extends ChangeNotifier {
 
   late final Ticker _ticker;
   late final StreamSubscription<dynamic> _events;
-  int _basePos = 0;
-  final _sinceBase = Stopwatch();
+  // The clock of the timeline while it plays: the time it shows, and how far the sound card is ahead of it.
+  double _at = 0, _off = 0;
+  int? _before;
+  final _heard = Stopwatch();
   bool _closed = false;
+
+  /// The clip whose picture gives way to its volume line on the timeline.
+  String? volumeOf;
+  void showVolume(String? id) {
+    volumeOf = id;
+    notifyListeners();
+  }
   ({int start, int end})? _loop;
 
   Clip? clip(String? id) {
@@ -593,8 +602,9 @@ class EditorController extends ChangeNotifier {
         'style': {'strokes': strokes, if (animate) 'drawSec': 1.5},
       }, 'overlay');
 
-  /// Adds a sound at the playhead, or from the start for music.
-  Future<String?> addSound(String uri, {bool music = false, int? atUs}) async {
+  /// Adds a sound, or the sound of a video, at the playhead, or from the start for music.
+  /// It keeps its whole length, also when the video is shorter: the timeline grows and the picture there is black.
+  Future<String?> addSound(String uri, {bool music = false, bool fit = false, int? atUs}) async {
     final MediaInfo m;
     try {
       m = await Media.probe(uri);
@@ -602,18 +612,19 @@ class EditorController extends ChangeNotifier {
       return e.message;
     }
     if (_closed) return null;
-    if (m.type != 'audio') return 'That file is not a sound';
+    final film = m.type == 'video';
+    if (film && !m.hasAudio) return 'This video has no sound';
+    if (m.type != 'audio' && !film) return 'That file is not a sound';
     final from = atUs ?? (music ? 0 : math.min<int>(playhead.value, math.max<int>(0, project.durationUs - 100000)));
-    var length = m.durationUs;
-    // Music ends with the video instead of running on over black.
-    if (music) length = math.min<int>(length, math.max<int>(500000, project.durationUs - from));
+    // Only what the app makes by itself (templates, the agent) ends with the video.
+    final length = fit ? math.min<int>(m.durationUs, math.max<int>(500000, project.durationUs - from)) : m.durationUs;
     final error = edit('batch', {
       'commands': [
         {
           'command': 'addClip',
           'params': {
             'type': 'audio', 'source': uri, 'sourceDurationSec': m.durationUs / 1e6, 'durationSec': length / 1e6,
-            'startSec': from / 1e6,
+            'startSec': from / 1e6, if (film) 'style': {'from': 'video'},
             'trackIndex': project.layerWithRoom('audio', from - frameUs, from + length + frameUs),
           }
         },
@@ -726,6 +737,7 @@ class EditorController extends ChangeNotifier {
   }
 
   void select(String? id) {
+    if (id != volumeOf) volumeOf = null;
     selectedId = id;
     if (id != null) chosen = null;
     notifyListeners();
@@ -948,12 +960,20 @@ class EditorController extends ChangeNotifier {
     if (e['error'] != null) playerError = 'A clip cannot be read: ${e['error']}';
     if (playing) {
       // Reports arrive a little early or late. Small differences are taken in gently, so the timeline glides.
-      final real = e['posUs'] as int, mine = _basePos + _sinceBase.elapsedMicroseconds, off = real - mine;
-      _basePos = _ticker.isActive && off.abs() < 120000 ? mine + off ~/ 8 : real;
-      _sinceBase
+      final real = e['posUs'] as int;
+      _heard
         ..reset()
         ..start();
-      if (!_ticker.isActive) unawaited(_ticker.start());
+      if (!_ticker.isActive || (real - _at).abs() > 250000) {
+        _at = real.toDouble();
+        _off = 0;
+      } else {
+        _off += ((real - _at) - _off) / 4;
+      }
+      if (!_ticker.isActive) {
+        _before = null;
+        unawaited(_ticker.start());
+      }
     } else {
       _stopClock();
       if (e['ended'] == true) playhead.value = project.durationUs;
@@ -962,15 +982,21 @@ class EditorController extends ChangeNotifier {
     if (wasPlaying != playing || e['error'] != null || news) notifyListeners();
   }
 
-  void _onTick(Duration _) {
-    // Between reports the clock runs on, so the timeline scrolls smoothly.
-    final t = _basePos + math.min<int>(_sinceBase.elapsedMicroseconds, 400000);
-    playhead.value = math.min<int>(t, _loop?.end ?? project.durationUs);
+  void _onTick(Duration now) {
+    // The time comes from the refresh of the screen itself, so every step has the same length, however late this code runs.
+    // The sound card only corrects the speed, by a few percent that nobody sees.
+    final step = _before == null ? 0 : now.inMicroseconds - _before!;
+    _before = now.inMicroseconds;
+    if (_heard.elapsedMilliseconds > 700) return; // no word from the player: it is loading something
+    final pull = (_off / 600000).clamp(-.06, .06) * step;
+    _at += step + pull;
+    _off -= pull;
+    playhead.value = math.min<int>(_at.round(), _loop?.end ?? project.durationUs);
   }
 
   void _stopClock() {
     if (_ticker.isActive) _ticker.stop();
-    _sinceBase.stop();
+    _heard.stop();
   }
 
   // ------------------------------------------------------------- closing

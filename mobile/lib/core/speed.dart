@@ -95,7 +95,7 @@ class Speed {
         for (final e in m.entries)
           if (e.key == 'video')
             for (final v in e.value as List)
-              'Video ${(v as Map)['size']}: ${v['frames']} pictures shown, ${v['leftOut']} left out, ${(v['msEach'] as num).toStringAsFixed(1)} ms each'
+              'Video ${(v as Map)['size']}: ${v['frames']} pictures shown, ${v['leftOut']} left out, ${(v['msEach'] as num).toStringAsFixed(1)} ms each, ${v['stalls'] ?? 0} stops, longest ${((v['longest'] ?? 0) as num).round()} ms'
           else if (e.value case {'ms': final List<dynamic> ms, 'times': final int n})
             '${e.key}: $n times, longest ${ms.last} ms'
           else if (e.value case {'frames': final int n, 'late': final int late, 'frozen': final int frozen, 'build': final List<dynamic> b, 'draw': final List<dynamic> d})

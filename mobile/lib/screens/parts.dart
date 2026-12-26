@@ -20,6 +20,67 @@ class PanelHost extends InheritedWidget {
   bool updateShouldNotify(PanelHost old) => false;
 }
 
+/// Rebuilds only when what it shows has changed, not with every move of the playhead.
+class Watch<T> extends StatefulWidget {
+  final Listenable on;
+  final T Function() read;
+  final Widget Function(BuildContext context, T value) build;
+  const Watch({super.key, required this.on, required this.read, required this.build});
+  @override
+  State<Watch<T>> createState() => _WatchState<T>();
+}
+
+class _WatchState<T> extends State<Watch<T>> {
+  late T _now = widget.read();
+  void _look() {
+    final v = widget.read();
+    if (v != _now) setState(() => _now = v);
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    widget.on.addListener(_look);
+  }
+
+  @override
+  void didUpdateWidget(Watch<T> old) {
+    super.didUpdateWidget(old);
+    if (old.on != widget.on) {
+      old.on.removeListener(_look);
+      widget.on.addListener(_look);
+    }
+    _now = widget.read();
+  }
+
+  @override
+  void dispose() {
+    widget.on.removeListener(_look);
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.build(context, _now);
+}
+
+/// Asks before something big is removed.
+Future<bool> confirm(BuildContext context, String title, String text, String yes) async =>
+    await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text(title),
+        content: Text(text),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')),
+          FilledButton(
+              style: FilledButton.styleFrom(backgroundColor: const Color(0xFFE5383B), foregroundColor: Colors.white),
+              onPressed: () => Navigator.pop(context, true),
+              child: Text(yes)),
+        ],
+      ),
+    ) ??
+    false;
+
 /// The common shape of every drawer above the timeline.
 class SheetFrame extends StatelessWidget {
   final String? title;

@@ -10,11 +10,13 @@ import 'package:flutter/physics.dart';
 import 'package:flutter/services.dart';
 
 import '../core/editor_controller.dart';
+import '../core/items.dart';
 import '../core/look.dart';
 import '../core/project.dart' as p;
 import '../core/speed.dart';
 import '../core/thumbs.dart';
 import 'parts.dart';
+import 'style_panels.dart' show effectName;
 
 /// Clips scroll under a fixed centre playhead. Neighbours touch, split only by a 2 px line.
 /// Layers lie below the main track. Holding a clip picks it up.
@@ -49,7 +51,7 @@ class TimelineView extends StatefulWidget {
 
 class _TimelineViewState extends State<TimelineView> with SingleTickerProviderStateMixin {
   static const _head = 40.0, _ruler = 20.0;
-  static const _clipH = 60.0, _clipTop = _ruler + 4, _rowH = 34.0, _rowGap = 7.0, _handleW = 20.0, _tile = 50.0;
+  static const _clipH = 66.0, _clipTop = _ruler + 4, _rowH = 40.0, _rowGap = 7.0, _handleW = 24.0, _tile = 54.0;
 
   double _pps = 60; // pixels per second
   double _startPps = 60, _dragPos = 0, _down = 0;
@@ -63,6 +65,10 @@ class _TimelineViewState extends State<TimelineView> with SingleTickerProviderSt
   String? _trimId;
   bool _trimLeft = false;
   double _trimPx = 0;
+
+  // A volume point under the finger: where it was, how far it moved.
+  int? _pointAt;
+  Offset _pointBy = Offset.zero;
 
   // A clip being held and moved.
   p.Clip? _held;
@@ -231,6 +237,7 @@ class _TimelineViewState extends State<TimelineView> with SingleTickerProviderSt
     }
     _down = math.min(_down, maxDown);
     _strips = null; // something changed: draw the clips anew
+    _rowsFor = null;
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
       onTap: () => _c.select(null),
@@ -348,10 +355,10 @@ class _TimelineViewState extends State<TimelineView> with SingleTickerProviderSt
   int? _lit;
 
   Widget _moving(double origin, double width) {
-    final here = _c.selected == null ? null : _c.keyframeHere(_c.selected!);
+    final here = _c.selected == null ? null : _c.keyframeHere(_c.selected!) ?? _c.volumeHere(_c.selected!);
     if (_strips == null || (origin - _base).abs() > _spare * .9 || here != _lit) {
       // Under a finger that zooms, trims or carries a clip it changes with every frame: then only what can be seen is made.
-      _spare = _zooming || _trimId != null || _held != null ? 24 : width * .8;
+      _spare = _zooming || _trimId != null || _held != null || _pointAt != null ? 24 : width * .8;
       _base = origin;
       _lit = here;
       _strips = RepaintBoundary(child: Stack(clipBehavior: Clip.none, children: _clips(origin + _spare, width + _spare * 2)));
@@ -533,7 +540,8 @@ class _TimelineViewState extends State<TimelineView> with SingleTickerProviderSt
           over.addAll(_selection(c, left, w, top, h, c.durationUs + change));
         }
         if (_c.fresh.contains(c.id)) over.add(_glow(c, left, top, w, h));
-        if (_held == null) over.addAll(_diamonds(c, left, trimming && _trimLeft ? _trimUs : 0, top, h, width));
+        if (_held == null && c.hasAudio) over.addAll(_volume(c, left, w, trimming && _trimLeft ? _trimUs : 0, top, h, width));
+        if (_held == null && _c.volumeOf != c.id) over.addAll(_diamonds(c, left, trimming && _trimLeft ? _trimUs : 0, top, h, width));
       }
     }
     return [...under, ...seams, ...over];
@@ -637,20 +645,26 @@ class _TimelineViewState extends State<TimelineView> with SingleTickerProviderSt
         ),
       );
     }
-    final first = Color(switch (c.type) { 'text' => 0xFF6B4BD8, 'audio' => 0xFF1F6F5C, 'adjust' => 0xFF3A4A78, _ => 0xFFB4583A });
+    final first = Color(switch (c.type) { 'text' => 0xFF6B4BD8, 'audio' => 0xFF1F6F5C, 'adjust' => c.look['effect'] == null ? 0xFF3A4A78 : 0xFF8A3B9E, _ => 0xFFB4583A });
     return ClipRRect(
       borderRadius: BorderRadius.circular(6),
       child: Container(
         color: first,
         alignment: Alignment.centerLeft,
         child: c.isAudio
-            ? CustomPaint(
-                size: Size(w, h),
-                painter: _Wave(c, widget.thumbs.wave(c.source), _pps, left, view, skippedUs))
+            ? Stack(children: [
+                CustomPaint(size: Size(w, h), painter: _Wave(c, widget.thumbs.wave(c.source), _pps, left, view, skippedUs)),
+                if (w > 60)
+                  Positioned(
+                    left: math.max(6, 6 - left),
+                    top: 2,
+                    child: Text(kindOf(c).one, maxLines: 1, style: const TextStyle(fontSize: 10, color: Color(0xE6FFFFFF), shadows: [Shadow(blurRadius: 3)])),
+                  ),
+              ])
             : Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 8),
                 child: Text(
-                    c.isText ? c.text.replaceAll('\n', ' ') : c.isDoodle ? 'Drawing' : c.source.startsWith('shape:') ? 'Shape' : c.isAdjust ? 'Adjustment' : c.source.replaceFirst('emoji:', ''),
+                    c.isText ? c.text.replaceAll('\n', ' ') : c.isDoodle ? 'Drawing' : c.source.startsWith('shape:') ? 'Shape' : c.isAdjust ? nameOfAdjust(c) : c.source.replaceFirst('emoji:', ''),
                     maxLines: 1,
                     overflow: TextOverflow.clip,
                     softWrap: false,
@@ -658,6 +672,115 @@ class _TimelineViewState extends State<TimelineView> with SingleTickerProviderSt
               ),
       ),
     );
+  }
+
+  /// The volume of a sound as a line over its clip, from silent at the bottom to 200% at the top.
+  /// On the chosen clip its points can be dragged: up and down for the volume, sideways for the time.
+  List<Widget> _volume(p.Clip c, double left, double w, int skippedUs, double top, double h, double view) {
+    final keys = c.keyframes('volume'), mine = c.id == _c.selectedId && (c.isAudio || _c.volumeOf == c.id);
+    if (keys.isEmpty && !mine || left + w < 0 || left > view) return const [];
+    var points = [for (final k in keys) ((k as Map)['tUs'] as int, (k['v'] as num).toDouble())];
+    (int, double)? moving;
+    if (mine && _pointAt != null) {
+      final was = points.where((k) => k.$1 == _pointAt).firstOrNull;
+      if (was != null) {
+        moving = _moved(c, was, h);
+        points = [for (final k in points) k.$1 == was.$1 ? moving : k]..sort((a, b) => a.$1.compareTo(b.$1));
+      }
+    }
+    double y(double v) => h - 5 - (v.clamp(0, 2) / 2) * (h - 10);
+    double x(int t) => _x(t - skippedUs);
+    return [
+      Positioned(
+        left: left,
+        top: top,
+        width: w,
+        height: h,
+        child: IgnorePointer(
+          child: ColoredBox(
+            color: mine && !c.isAudio ? const Color(0x77000000) : const Color(0x00000000),
+            child: CustomPaint(
+              painter: _VolumeLine([
+                Offset(0, y(points.isEmpty ? c.prop('volume') : points.first.$2)),
+                for (final k in points) Offset(x(k.$1), y(k.$2)),
+                Offset(w, y(points.isEmpty ? c.prop('volume') : points.last.$2)),
+              ], mine ? const Color(0xFFFFD60A) : const Color(0xCCFFFFFF), !mine),
+            ),
+          ),
+        ),
+      ),
+      if (mine)
+        for (final k in points)
+          if (k.$1 >= skippedUs && k.$1 <= c.durationUs && left + x(k.$1) > -24 && left + x(k.$1) < view + 24)
+            Positioned(
+              key: ValueKey('volume ${k == moving ? _pointAt : k.$1}'),
+              left: left + x(k.$1) - 22,
+              top: top - 4,
+              width: 44,
+              height: h + 8,
+              child: Semantics(
+                button: true,
+                label: 'Volume point ${(k.$2 * 100).round()}% at ${p.clock(k.$1, tenths: true)}',
+                child: GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTap: () => _c.seek(c.startUs + k.$1),
+                  onVerticalDragStart: (_) => _take(k.$1),
+                  onVerticalDragUpdate: (d) => setState(() => _pointBy += d.delta),
+                  onVerticalDragEnd: (_) => _put(c, h),
+                  onVerticalDragCancel: () => setState(() => _pointAt = null),
+                  onHorizontalDragStart: (_) => _take(k.$1),
+                  onHorizontalDragUpdate: (d) => setState(() => _pointBy += d.delta),
+                  onHorizontalDragEnd: (_) => _put(c, h),
+                  onHorizontalDragCancel: () => setState(() => _pointAt = null),
+                  child: Stack(clipBehavior: Clip.none, children: [
+                    Positioned(
+                      left: 13,
+                      top: y(k.$2) + 4 - 9,
+                      child: KeyframeIcon(filled: true, size: 18, edge: true, color: k == moving || _c.volumeHere(c) == k.$1 ? kBlue : const Color(0xFFFFD60A)),
+                    ),
+                  ]),
+                ),
+              ),
+            ),
+      if (moving != null)
+        Positioned(
+          left: left + x(moving.$1) - 26,
+          top: top - 26,
+          width: 52,
+          child: IgnorePointer(
+            child: Container(
+              alignment: Alignment.center,
+              padding: const EdgeInsets.symmetric(vertical: 2),
+              decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(6)),
+              child: Text('${(moving.$2 * 100).round()}%', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: Colors.black)),
+            ),
+          ),
+        ),
+    ];
+  }
+
+  void _take(int at) {
+    widget.onTouch();
+    _fling.stop();
+    HapticFeedback.selectionClick();
+    setState(() {
+      _pointAt = at;
+      _pointBy = Offset.zero;
+    });
+  }
+
+  (int, double) _moved(p.Clip c, (int, double) was, double h) => (
+        (was.$1 + _pointBy.dx / _pps * 1e6).round().clamp(0, c.durationUs),
+        (((was.$2 - _pointBy.dy / (h - 10) * 2).clamp(0.0, 2.0)) * 50).round() / 50,
+      );
+
+  void _put(p.Clip c, double h) {
+    final was = [for (final k in c.keyframes('volume')) if ((k as Map)['tUs'] == _pointAt) (k['tUs'] as int, (k['v'] as num).toDouble())].firstOrNull;
+    final to = was == null ? null : _moved(c, was, h);
+    setState(() => _pointAt = null);
+    if (was == null || to == null || was == to) return;
+    final error = _c.moveVolume(c, was.$1, to.$1, to.$2);
+    if (error != null) widget.onError(error);
   }
 
   /// Keyframes. On the selected clip a tap moves the playhead to one.
@@ -727,7 +850,7 @@ child: Center(child: KeyframeIcon(filled: true, size: t == here ? 20 : 13, color
                       : const BorderRadius.horizontal(right: Radius.circular(8)),
                 ),
                 child: Icon(isLeft ? Icons.chevron_left_rounded : Icons.chevron_right_rounded,
-                    size: 18, color: Colors.black),
+                    size: 24, color: Colors.black),
               ),
             ),
           ),
@@ -760,9 +883,15 @@ child: Center(child: KeyframeIcon(filled: true, size: t == here ? 20 : 13, color
     ];
   }
 
+  // While the timeline moves, the two buttons mostly stay where they are; then nothing is built again.
+  List<Widget> _rows = const [];
+  (double, double, int, bool)? _rowsFor;
   List<Widget> _extra(double origin, double width) {
-    final n = _c.project.layers.length;
-    return [
+    final n = _c.project.layers.length, left = math.max(8.0, origin);
+    final key = (left, math.max<double>(150, math.min(_x(_c.project.durationUs) + origin, width + 40) - left), n, _c.project.clips.isEmpty);
+    if (key == _rowsFor) return _rows;
+    _rowsFor = key;
+    return _rows = [
       _row('Add audio', Icons.music_note_rounded, _top(n), origin, width, widget.onAudio),
       _row('Add text', Icons.title_rounded, _top(n + 1), origin, width, widget.onText),
     ];
@@ -791,6 +920,34 @@ child: Center(child: KeyframeIcon(filled: true, size: t == here ? 20 : 13, color
       ),
     );
   }
+}
+
+/// The effect of a block of its own, or what it is for.
+String nameOfAdjust(p.Clip c) {
+  final id = (c.look['effect'] as Map?)?['id'] as String?;
+  return id == null ? 'Adjustment' : effectName(id);
+}
+
+class _VolumeLine extends CustomPainter {
+  final List<Offset> points;
+  final Color color;
+  final bool dots;
+  const _VolumeLine(this.points, this.color, this.dots);
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    canvas.clipRect(Offset.zero & size);
+    final path = Path()..addPolygon(points, false);
+    canvas.drawPath(path, Paint()..color = Colors.black54..style = PaintingStyle.stroke..strokeWidth = 4);
+    canvas.drawPath(path, Paint()..color = color..style = PaintingStyle.stroke..strokeWidth = 2);
+    if (!dots) return;
+    for (final o in points.skip(1).take(points.length - 2)) {
+      canvas.drawCircle(o, 3, Paint()..color = color);
+    }
+  }
+
+  @override
+  bool shouldRepaint(_VolumeLine o) => o.color != color || !listEquals(o.points, points);
 }
 
 class _Ruler extends CustomPainter {

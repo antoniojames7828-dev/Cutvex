@@ -338,7 +338,7 @@ class Creation extends ChangeNotifier {
         }
       }
       if (song && !c.project.all.any((k) => k.isAudio && k.source.contains('/sounds/music_'))) {
-        error = await c.addSound(await c.app.soundFile('music_$music'), music: true);
+        error = await c.addSound(await c.app.soundFile('music_$music'), music: true, fit: true);
         if (error != null) return error;
         final id = c.selectedId;
         error = c.edit('setSound', {'clipId': id, 'duck': true}) ?? c.edit('setClipProperties', {'clipId': id, 'volume': .45});

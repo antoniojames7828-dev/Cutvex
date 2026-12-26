@@ -280,7 +280,7 @@ extension Templates on EditorController {
     if (error != null) return error;
     final name = edit('renameProject', {'name': t.name});
     if (name != null) return name;
-    final sound = await addSound(await app.soundFile('music_${t.song}'), music: true);
+    final sound = await addSound(await app.soundFile('music_${t.song}'), music: true, fit: true);
     if (sound == null) {
       final made = selectedId;
       edit('setSound', {'clipId': made, 'duck': true});

@@ -227,7 +227,7 @@ extension Agent on EditorController {
     if (id != null && one == null) return 'there is no such clip';
     switch (name) {
       case 'appAddMusic':
-        final error = await addSound(await app.soundFile('music_${p['song']}'), music: true);
+        final error = await addSound(await app.soundFile('music_${p['song']}'), music: true, fit: true);
         if (error != null) return error;
         final made = selectedId;
         return edit('setSound', {'clipId': made, 'duck': true}) ?? edit('setClipProperties', {'clipId': made, 'volume': n('volume', .5)});

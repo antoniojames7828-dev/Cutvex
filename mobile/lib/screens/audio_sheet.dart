@@ -7,6 +7,7 @@ import '../core/editor_controller.dart';
 import '../core/look.dart';
 import '../core/media.dart';
 import '../core/project.dart' as p;
+import 'gallery.dart';
 import 'parts.dart';
 import 'smart_sheet.dart';
 
@@ -53,7 +54,7 @@ class _AddAudioSheetState extends State<AddAudioSheet> {
 
   Future<void> _file() async {
     try {
-      final f = await Media.openDocument(const ['audio/*', 'application/ogg']);
+      final f = await Media.openDocument(const ['audio/*', 'application/ogg', 'video/*']);
       if (f != null && mounted) {
         // Kept with the project, because the chosen file could move or disappear.
         await _add(Future.value(Uri.file(_c.app.keep(_c.draftId, f.path, f.name)).toString()), music: true);
@@ -62,6 +63,27 @@ class _AddAudioSheetState extends State<AddAudioSheet> {
       if (mounted) toast(context, e.message ?? 'The file could not be opened', above: 340);
     }
   }
+
+  /// The sound of any video in the gallery.
+  Future<void> _extract() async {
+    try {
+      final uris = await GalleryScreen.open(context, single: true);
+      if (uris.isNotEmpty && mounted) await _add(Future.value(uris.first));
+    } on PlatformException catch (e) {
+      if (mounted) toast(context, e.message ?? 'The gallery could not be opened', above: 340);
+    }
+  }
+
+  Widget _source(String what, IconData icon, String button, VoidCallback tap) => Center(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.all(18),
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            Text(what, textAlign: TextAlign.center, style: TextStyle(color: Look.black.dim)),
+            const SizedBox(height: 14),
+            FilledButton.icon(onPressed: _busy ? null : tap, icon: Icon(icon), label: Text(button)),
+          ]),
+        ),
+      );
 
   Future<void> _record() async {
     if (_recording) {
@@ -107,21 +129,17 @@ class _AddAudioSheetState extends State<AddAudioSheet> {
 
   @override
   Widget build(BuildContext context) => DefaultTabController(
-        length: 5,
+        length: 6,
         child: SheetFrame(
           tabs: const TabBar(
               isScrollable: true,
               tabAlignment: TabAlignment.start,
-              tabs: [Tab(text: 'Music'), Tab(text: 'Effects'), Tab(text: 'Your files'), Tab(text: 'Record'), Tab(text: 'Speech')]),
+              tabs: [Tab(text: 'Music'), Tab(text: 'Effects'), Tab(text: 'Your files'), Tab(text: 'Extract'), Tab(text: 'Record'), Tab(text: 'Speech')]),
           child: TabBarView(children: [
             _list(_music, Icons.music_note_rounded, music: true),
             _list(_effects, Icons.graphic_eq_rounded, music: false),
-            Center(
-              child: FilledButton.icon(
-                  onPressed: _busy ? null : _file,
-                  icon: const Icon(Icons.folder_open_rounded),
-                  label: const Text('Choose a sound file')),
-            ),
+            _source('Its whole length is added, also when your video is shorter.', Icons.folder_open_rounded, 'Choose a sound file', _file),
+            _source('Takes only the sound out of a video in your gallery and puts it at the playhead.', Icons.multitrack_audio_rounded, 'Choose a video', _extract),
             Padding(
               padding: const EdgeInsets.all(18),
               child: Column(children: [

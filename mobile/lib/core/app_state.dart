@@ -44,6 +44,8 @@ class AppState extends ChangeNotifier {
         chosen = ((m['models'] as Map?) ?? const {}).cast<String, String>();
         shares = m['shares'] == true;
         _device = m['device'] as String? ?? '';
+        timelineShare = ((m['timeline'] as num?) ?? timelineShare).toDouble();
+        kept = ((m['kept'] as Map?) ?? const {}).map((k, v) => MapEntry(k as String, (v as List).toList()));
       } catch (_) {}
     }
     try {
@@ -56,6 +58,21 @@ class AppState extends ChangeNotifier {
 
   void setWhite(bool v) {
     white = v;
+    _saveSettings();
+  }
+
+  /// How much of the editor's height the timeline has. The user can drag its edge.
+  double timelineShare = .4;
+  void setTimelineShare(double v) {
+    timelineShare = v;
+    _write();
+  }
+
+  /// What the user saved in each panel (effects, transitions, filters, caption styles), newest first.
+  Map<String, List<dynamic>> kept = {};
+  void keepIn(String panel, Object? what, {required bool on}) {
+    final all = [...?kept[panel]]..removeWhere((x) => jsonEncode(x) == jsonEncode(what));
+    kept = {...kept, panel: [if (on) what, ...all]};
     _saveSettings();
   }
 
@@ -129,7 +146,7 @@ class AppState extends ChangeNotifier {
 
   void _write() {
     File('${root.path}/settings.json').writeAsStringSync(
-        jsonEncode({'white': white, if (server.isNotEmpty) 'server': server, if (password.isNotEmpty) 'password': password, if (chosen.isNotEmpty) 'models': chosen, if (shares) 'shares': true, if (server.isNotEmpty && _device.isNotEmpty) 'device': _device}));
+        jsonEncode({'white': white, 'timeline': timelineShare, if (kept.isNotEmpty) 'kept': kept, if (server.isNotEmpty) 'server': server, if (password.isNotEmpty) 'password': password, if (chosen.isNotEmpty) 'models': chosen, if (shares) 'shares': true, if (server.isNotEmpty && _device.isNotEmpty) 'device': _device}));
   }
 
   Directory get _projects => Directory('${root.path}/projects');

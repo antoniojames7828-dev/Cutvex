@@ -557,7 +557,7 @@ extension SmartTools on EditorController {
       if (r.words != null && r.words!.length > 3 && addCaptions(r.words!) == null) done.add('Added captions');
     }
     if (!project.all.any((c) => c.isAudio)) {
-      if (await addSound(await app.soundFile('music_sunny_walk'), music: true) == null) {
+      if (await addSound(await app.soundFile('music_sunny_walk'), music: true, fit: true) == null) {
         edit('setSound', {'clipId': selectedId, 'duck': true});
         edit('setClipProperties', {'clipId': selectedId, 'volume': .5});
         done.add('Added music that steps back for speech');

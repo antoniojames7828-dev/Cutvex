@@ -51,6 +51,15 @@ const kEffects = <String, List<(String, String)>>{
   'Art': [('comic', 'Comic'), ('pencil', 'Pencil'), ('twoColours', 'Two colours'), ('heat', 'Heat camera'), ('negative', 'Negative')],
 };
 
+String effectName(String id) {
+  for (final g in kEffects.values) {
+    for (final (k, name) in g) {
+      if (k == id) return name;
+    }
+  }
+  return 'Effect';
+}
+
 /// A panel over the timeline: search and tick, category tabs, and a grid of moving previews that starts with None.
 class StyleBrowser extends StatefulWidget {
   final Map<String, List<(String, String)>> groups;

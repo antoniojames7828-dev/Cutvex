@@ -14,6 +14,7 @@ import '../core/media.dart';
 import '../core/project.dart' as p;
 import '../core/snap.dart';
 import 'cutout_panels.dart';
+import 'parts.dart';
 import 'sticker_sheet.dart';
 
 /// The live picture. A selected layer can be moved, scaled and turned with the fingers.
@@ -417,10 +418,15 @@ class _PreviewViewState extends State<PreviewView> {
                   const Center(
                       child: SizedBox.square(dimension: 26, child: CircularProgressIndicator(strokeWidth: 2.5))),
                 if (edits && !widget.quiet)
-                  ValueListenableBuilder<int>(
-                    valueListenable: _c.playhead,
-                    builder: (_, us, __) {
-                      if (us < c.startUs || us > c.endUs) return const SizedBox.shrink();
+                  Watch<int>(
+                    on: _c.playhead,
+                    // It only has to be drawn again while the clip itself moves.
+                    read: () {
+                      final us = _c.playhead.value;
+                      return us < c.startUs || us > c.endUs ? -1 : c.animated || masking ? us : 0;
+                    },
+                    build: (_, inside) {
+                      if (inside < 0) return const SizedBox.shrink();
                       if (widget.cropping == c.id && (c.isVideo || c.isImage)) return Stack(clipBehavior: Clip.none, children: _cropFrame(c, size));
                       if (masking) return _maskFrame(c, size);
                       final r = _box(c, size).shift(_snap);

@@ -11,6 +11,7 @@ import '../core/creation.dart';
 import '../core/editor_controller.dart';
 import '../core/engine.dart';
 import '../core/features.dart';
+import '../core/items.dart';
 import '../core/look.dart';
 import '../core/project.dart' as p;
 import '../core/speed.dart';
@@ -278,6 +279,22 @@ class _EditorScreenState extends State<EditorScreen>
     if (adding && first) _say('Keyframe added. Move the timeline, then move, resize or turn the picture: Cutvex animates between the two.');
   }
 
+  /// Adds a point to the volume line, or takes the one under the playhead away.
+  void _volumeKey(p.Clip t) {
+    final c = _c!, first = t.keyframes('volume').isEmpty;
+    if (c.playing) c.pause();
+    final error = c.toggleVolume(t);
+    _say(error ?? (first ? 'Volume point added. Move the timeline, tap the diamond again, then drag the points up or down.' : c.volumeHere(c.clip(t.id)!) == null ? 'Volume point removed' : 'Volume point added'));
+  }
+
+  /// Shows the volume line of a clip; the diamond then works on it.
+  void _volumeLine(p.Clip k) {
+    final c = _c!;
+    if (k.isAudio) return _volumeKey(k);
+    c.showVolume(c.volumeOf == k.id ? null : k.id);
+    if (c.volumeOf == k.id) _say('The yellow line is the volume. Tap the yellow diamond to add a point, then drag it up or down.');
+  }
+
   void _say(String m) {
     if (mounted) toast(context, m, above: kEditorPanel);
   }
@@ -449,10 +466,9 @@ class _EditorScreenState extends State<EditorScreen>
                 ),
               )
             else ...[
-            _controls(c),
+            _divider(c, box),
             SizedBox(
-              // As high as its rows, but the video keeps most of the screen; more rows scroll.
-              height: TimelineView.wanted(c.project.layers.length - 1).clamp(236.0, math.max(236.0, box.maxHeight * .38)),
+              height: _timelineHeight(box),
               child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                 _side(c),
                 Expanded(
@@ -482,6 +498,73 @@ class _EditorScreenState extends State<EditorScreen>
     });
   }
 
+  // ------------------------------------------------------ the edge between video and timeline
+
+  /// How much of the height the timeline has while its edge is dragged; what was chosen last is remembered.
+  double? _share;
+
+  double _timelineHeight(BoxConstraints box) {
+    final h = box.maxHeight, bars = 48 + _barH + 74.0;
+    // One whole row of clips always stays, and the video never gets smaller than a stamp.
+    final most = math.max(170.0, h - bars - 110);
+    return (h * (_share ?? widget.state.timelineShare)).clamp(math.min(190.0, most), most);
+  }
+
+  static const _barH = 60.0;
+
+  /// The row with the play button, with a grip: dragging it makes the timeline larger or smaller. Two taps bring back 40%.
+  Widget _divider(EditorController c, BoxConstraints box) => GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onVerticalDragUpdate: (d) {
+          final now = _timelineHeight(box) / box.maxHeight;
+          setState(() => _share = (_share ?? now) - d.delta.dy / box.maxHeight);
+        },
+        onVerticalDragEnd: (_) {
+          widget.state.setTimelineShare(_timelineHeight(box) / box.maxHeight);
+          setState(() => _share = null);
+        },
+        onVerticalDragCancel: () => setState(() => _share = null),
+        child: SizedBox(
+          height: _barH,
+          child: Column(children: [
+            Semantics(
+              label: 'Timeline size',
+              child: GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onDoubleTap: () => setState(() => widget.state.setTimelineShare(.4)),
+                child: SizedBox(
+                  height: 12,
+                  width: 120,
+                  child: Center(
+                    child: Container(width: 44, height: 5, decoration: BoxDecoration(color: _share == null ? Look.black.dim : kBlue, borderRadius: BorderRadius.circular(3))),
+                  ),
+                ),
+              ),
+            ),
+            _controls(c),
+          ]),
+        ),
+      );
+
+  /// Removes everything of the same kind, after asking.
+  Future<void> _deleteAll(p.Clip k) async {
+    final c = _c!, n = c.alike(k).length, name = kindOf(k);
+    if (c.playing) c.pause();
+    final yes = await confirm(context, 'Delete all ${name.many}?', '${n == 1 ? '1 ${name.one}' : '$n ${name.many}'} will be removed. Undo brings ${n == 1 ? 'it' : 'them'} back.', 'Delete all');
+    if (!yes || !mounted) return;
+    _run(() => c.deleteAll(k));
+    if (mounted) _say('Deleted. Undo brings ${n == 1 ? 'it' : 'them'} back.');
+  }
+
+  /// The sound of the chosen video, or of the one under the line, as a clip of its own.
+  void _extractAudio(p.Clip k) {
+    if (k.muted) return _say('This video is muted. Turn its sound on first, then extract it.');
+    final error = _c!.edit('extractAudio', {'clipId': k.id});
+    if (error != null) return _say(error);
+    _c!.select(_c!.result['clipId'] as String?);
+    _say('The sound is now a clip of its own, and the video is muted.');
+  }
+
   /// The video comes first: at least half of the height, or as much as its shape can use.
   double _panelHeight(_Panel<dynamic> panel, BoxConstraints box, bool typing) {
     final h = box.maxHeight, needed = math.min(h * (typing ? .5 : .46), box.maxWidth / _c!.project.aspect + 8);
@@ -491,7 +574,7 @@ class _EditorScreenState extends State<EditorScreen>
   }
 
   Widget _top(EditorController c) => Padding(
-        padding: const EdgeInsets.fromLTRB(4, 4, 12, 4),
+        padding: const EdgeInsets.fromLTRB(4, 0, 12, 0),
         child: Row(children: [
           IconButton(
               tooltip: 'Close project',
@@ -581,9 +664,10 @@ class _EditorScreenState extends State<EditorScreen>
   }
 
   /// Where the playhead is and how long the video lasts.
-  Widget _time(EditorController c) => ValueListenableBuilder<int>(
-        valueListenable: c.playhead,
-        builder: (_, us, __) => Semantics(
+  Widget _time(EditorController c) => Watch<int>(
+        on: c.playhead,
+        read: () => c.playhead.value ~/ 1000000 * 1000000,
+        build: (_, us) => Semantics(
           container: true,
           child: FittedBox(
             fit: BoxFit.scaleDown,
@@ -665,17 +749,22 @@ class _EditorScreenState extends State<EditorScreen>
             width: 144,
             child: Row(mainAxisAlignment: MainAxisAlignment.end, children: [
               if (!_full)
-                ValueListenableBuilder<int>(
-                  valueListenable: c.playhead,
-                  builder: (_, __, ___) {
-                    final t = c.selected, can = t != null && _picture(t), here = can && c.keyframeHere(t) != null;
+                Watch<(bool, bool)>(
+                  on: c.playhead,
+                  read: () {
+                    final t = c.selected, loud = t != null && (t.isAudio || c.volumeOf == t.id);
+                    return (loud, t != null && (loud ? c.volumeHere(t) != null : _picture(t) && c.keyframeHere(t) != null));
+                  },
+                  build: (_, now) {
+                    final (loud, here) = now;
+                    final t = c.selected, can = loud || t != null && _picture(t);
                     return IconButton(
-                      onPressed: c.project.clips.isEmpty ? null : () => can ? _keyframe() : _say('Tap a clip in the timeline first'),
+                      onPressed: c.project.clips.isEmpty ? null : () => loud ? _volumeKey(t!) : can ? _keyframe() : _say('Tap a clip in the timeline first'),
                       constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
                       padding: const EdgeInsets.all(8),
                       icon: KeyframeIcon(
-                          size: 31, pair: true, mark: here ? '-' : '+', color: can ? Colors.white : Look.black.dim.withAlpha(130),
-                          label: here ? 'Remove keyframe' : 'Add keyframe'),
+                          size: 31, pair: true, mark: here ? '-' : '+', color: loud ? const Color(0xFFFFD60A) : can ? Colors.white : Look.black.dim.withAlpha(130),
+                          label: loud ? (here ? 'Remove volume point' : 'Add volume point') : here ? 'Remove keyframe' : 'Add keyframe'),
                     );
                   },
                 ),
@@ -734,6 +823,9 @@ class _EditorScreenState extends State<EditorScreen>
         : [
             _button('Split', Icons.vertical_split_rounded, _split),
             _button('Delete', Icons.delete_outline_rounded, () => _run(c.delete)),
+            _button('Delete all', Icons.delete_sweep_outlined, () => _deleteAll(k)),
+            if (k.hasAudio) _button('Volume keys', Icons.diamond_outlined, () => _volumeLine(k), tile: c.volumeOf == k.id),
+            if (k.isVideo && k.hasAudio && !k.frozen) _button('Extract audio', Icons.multitrack_audio_rounded, () => _extractAudio(k)),
             if (k.isText || k.isSticker) _button(k.isText ? 'Edit text' : 'Animate', Icons.edit_rounded, _style),
             if (k.isText && k.style['caption'] == true) _button('Captions', Icons.closed_caption_rounded, _captions),
             if (k.hasAudio)
@@ -761,8 +853,6 @@ class _EditorScreenState extends State<EditorScreen>
             _button('Duplicate', Icons.control_point_duplicate_rounded, _duplicate),
             if (k.isVideo) _button('Reverse', Icons.fast_rewind_rounded, () => _run(c.reverse)),
             if (k.onMain) _button('Freeze', Icons.ac_unit_rounded, () => _run(c.freeze)),
-            if (k.isVideo && k.hasAudio)
-              _button('Extract audio', Icons.multitrack_audio_rounded, () => _run(() => c.edit('extractAudio', {'clipId': k.id}))),
             if (!k.onMain && c.project.layers[k.trackIndex].clips.length > 1)
               _button('Close gaps', Icons.compress_rounded, () => _run(() => c.edit('closeGaps', {'trackIndex': k.trackIndex}))),
           ];

@@ -28,10 +28,10 @@ interface Picture {
     val reduced: Boolean
 }
 
-class StillPicture(context: Context, uri: Uri, maxSide: Int) : Picture {
-    private val tex: Tex
+class StillPicture(picture: Bitmap, maxSide: Int) : Picture {
+    constructor(context: Context, uri: Uri, maxSide: Int) : this(load(context, uri, maxSide), maxSide)
+    private val tex = Tex.of(picture)
     override val limit = maxSide
-    init { val b = load(context, uri, maxSide); tex = Tex.of(b) }
     override val reduced = maxOf(tex.width, tex.height) >= maxSide
     override fun at(sourceUs: Long, reversed: Boolean) = tex
     override fun release() = tex.release()
@@ -87,12 +87,27 @@ class SlowPicture(context: Context, uri: Uri, private val maxSide: Int) : Pictur
  * Hardware video decoder that can show any frame. Going forward it just decodes on; going back it
  * jumps to the previous key frame. For reversed clips it keeps a short run of decoded frames.
  */
-class VideoPicture(context: Context, uri: Uri, private val blit: Program, maxSide: Int) : Picture {
+class VideoPicture(context: Context, uri: Uri, private val blit: Program, maxSide: Int, private val eye: Eye = Eye()) : Picture {
+    /** Where the decoder paints. Made on the drawing thread; everything else may then be opened on another one. */
+    class Eye {
+        val oes = IntArray(1).also { glGenTextures(1, it, 0) }[0]
+        val input: SurfaceTexture
+        val surface: Surface
+        init {
+            glBindTexture(Program.EXTERNAL, oes)
+            glTexParameteri(Program.EXTERNAL, GL_TEXTURE_MIN_FILTER, GL_LINEAR)
+            glTexParameteri(Program.EXTERNAL, GL_TEXTURE_MAG_FILTER, GL_LINEAR)
+            input = SurfaceTexture(oes)
+            surface = Surface(input)
+        }
+        fun release() { surface.release(); input.release(); glDeleteTextures(1, intArrayOf(oes), 0) }
+    }
+
     private val extractor = MediaExtractor()
     private val codec: MediaCodec
-    private val oes: Int
-    private val input: SurfaceTexture
-    private val surface: Surface
+    private val oes = eye.oes
+    private val input = eye.input
+    private val surface = eye.surface
     private val arrived = Semaphore(0)
     private val info = MediaCodec.BufferInfo()
     private val matrix = FloatArray(16)
@@ -148,27 +163,28 @@ class VideoPicture(context: Context, uri: Uri, private val blit: Program, maxSid
 
         setup = (0..2).mapNotNull { i -> f.getByteBuffer("csd-$i")?.duplicate()?.let { b -> b.rewind(); ByteArray(b.remaining()).also { b.get(it) } } }
 
-        val t = IntArray(1)
-        glGenTextures(1, t, 0)
-        oes = t[0]
-        glBindTexture(Program.EXTERNAL, oes)
-        glTexParameteri(Program.EXTERNAL, GL_TEXTURE_MIN_FILTER, GL_LINEAR)
-        glTexParameteri(Program.EXTERNAL, GL_TEXTURE_MAG_FILTER, GL_LINEAR)
-        input = SurfaceTexture(oes)
         input.setOnFrameAvailableListener({ arrived.release() }, listener)
-        surface = Surface(input)
         codec = MediaCodec.createDecoderByType(f.getString(MediaFormat.KEY_MIME)!!)
         try {
             codec.configure(f, surface, null, 0)
             codec.start()
         } catch (e: Exception) {
-            codec.release(); surface.release(); input.release(); extractor.release()
+            codec.release(); extractor.release()
             throw e
         }
     }
 
     private var ahead: Tex? = null          // the frame after `current`, when it was asked for
     private var aheadUs = -1L
+
+    private var readyFrom = -1L
+
+    /** Decodes up to the frame for a moment without drawing, so that it can be shown at once. May run on another thread. */
+    fun ready(us: Long) {
+        jump(us)
+        while (next()) { if (waitingUs + frameUs * 9 / 10 <= us) drop() else break }
+        readyFrom = us
+    }
 
     /** The frames before and after a moment, for work that looks at movement. */
     fun between(us: Long, reversed: Boolean): Between? {
@@ -244,7 +260,9 @@ class VideoPicture(context: Context, uri: Uri, private val blit: Program, maxSid
         }
         val have = shown >= 0
         if (have && sourceUs >= shown && (sourceUs < shown + frameUs || outputDone && waiting < 0)) return current
-        if (!have || sourceUs < shown || sourceUs > shown + 1500000) jump(sourceUs)
+        val prepared = !have && readyFrom >= 0 && waiting >= 0 && sourceUs >= readyFrom - 1000 && sourceUs < readyFrom + 1500000
+        readyFrom = -1
+        if (!prepared && (!have || sourceUs < shown || sourceUs > shown + 1500000)) jump(sourceUs)
         reached = -1
         var skipped = -1L
         while (next()) {
@@ -304,15 +322,17 @@ class VideoPicture(context: Context, uri: Uri, private val blit: Program, maxSid
         if (waiting >= 0) return true
         val giveUp = System.nanoTime() + 3000000000L
         while (!outputDone && System.nanoTime() < giveUp) {
-            if (!inputDone) {
+            // All free places are filled at once: the decoder then works ahead and the next picture is there when it is needed.
+            while (!inputDone) {
                 val i = codec.dequeueInputBuffer(0)
-                if (i >= 0) {
+                if (i < 0) break
+                feed@ do {
                     fed = true
                     val again = setupLeft.removeFirstOrNull()
                     if (again != null) {
                         codec.getInputBuffer(i)!!.put(again)
                         codec.queueInputBuffer(i, 0, again.size, 0, MediaCodec.BUFFER_FLAG_CODEC_CONFIG)
-                        continue
+                        break@feed
                     }
                     val n = extractor.readSampleData(codec.getInputBuffer(i)!!, 0)
                     if (n < 0) {
@@ -322,7 +342,7 @@ class VideoPicture(context: Context, uri: Uri, private val blit: Program, maxSid
                         codec.queueInputBuffer(i, 0, n, extractor.sampleTime, 0)
                         extractor.advance()
                     }
-                }
+                } while (false)
             }
             val o = codec.dequeueOutputBuffer(info, 2000)
             if (o == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED || o >= 0) answered = true
@@ -359,10 +379,19 @@ class VideoPicture(context: Context, uri: Uri, private val blit: Program, maxSid
         return true
     }
 
-    override fun release() {
+    private var ended = false
+
+    /** Lets go of the decoder. That can take a tenth of a second, and may be done on another thread. */
+    @Synchronized fun end() {
+        if (ended) return
+        ended = true
         try { codec.stop() } catch (_: Exception) {}
-        codec.release(); surface.release(); input.release(); extractor.release()
-        glDeleteTextures(1, intArrayOf(oes), 0)
+        codec.release(); extractor.release()
+    }
+
+    override fun release() {
+        end()
+        eye.release()
         current?.release(); ahead?.release()
         small.values.forEach { it.release() }; small.clear()
         run.forEach { it.second.release() }
