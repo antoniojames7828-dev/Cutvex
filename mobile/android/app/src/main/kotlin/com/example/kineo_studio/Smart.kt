@@ -231,7 +231,8 @@ class Analysis(private val context: Context, private val source: String, private
      */
     fun body(from: Long, to: Long): String {
         val finder = PoseDetection.getClient(PoseDetectorOptions.Builder()
-            .setDetectorMode(if (image) PoseDetectorOptions.SINGLE_IMAGE_MODE else PoseDetectorOptions.STREAM_MODE).build())
+            .setDetectorMode(if (image) PoseDetectorOptions.SINGLE_IMAGE_MODE else PoseDetectorOptions.STREAM_MODE)
+            .setPreferredHardwareConfigs(PoseDetectorOptions.CPU).build())   // the graphics chip is busy with the preview
         val out = JSONArray(); var calm: DoubleArray? = null
         try {
             val step = maxOf(133333L, (to - from) / 500)

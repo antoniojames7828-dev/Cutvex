@@ -34,6 +34,8 @@ class _AgentPanelState extends State<AgentPanel> with SingleTickerProviderStateM
   @override
   void initState() {
     super.initState();
+    // A field of the page that was left must not go on taking the letters.
+    _tabs.addListener(() => FocusManager.instance.primaryFocus?.unfocus());
     if (c.app.studio.isSet && c.app.models == null) c.app.loadModels();
   }
 

@@ -18,9 +18,9 @@ def frames(f, start=0, length=None, w=640, h=360, every=1):
 
 def make(name, src, at, change=None, seconds=5, fps=30, sound="sine=300:d=6"):
     """A piece of real footage, changed frame by frame."""
-    f = frames(f"files/{src}.mp4", at, seconds + 1, 1280, 720); rate = 30 * len(f) / ((seconds + 1) * 30)
-    p = subprocess.Popen(["ffmpeg", "-y", "-v", "error", "-f", "rawvideo", "-s", "1280x720", "-pix_fmt", "bgr24", "-r", str(fps), "-i", "-", "-f", "lavfi", "-i", sound, "-t", str(seconds),
-                          "-pix_fmt", "yuv420p", "-c:v", "libx264", "-crf", "17", "-maxrate", "24M", "-bufsize", "24M", "-g", "30", "-c:a", "aac", "-shortest", name], stdin=subprocess.PIPE)
+    f = frames(f"files/{src}.mp4", at, seconds + 1, 640, 360); rate = 30 * len(f) / ((seconds + 1) * 30)
+    p = subprocess.Popen(["ffmpeg", "-y", "-v", "error", "-f", "rawvideo", "-s", "640x360", "-pix_fmt", "bgr24", "-r", str(fps), "-i", "-", "-f", "lavfi", "-i", sound, "-t", str(seconds),
+                          "-pix_fmt", "yuv420p", "-c:v", "libx264", "-crf", "17", "-maxrate", "8M", "-bufsize", "8M", "-g", "30", "-c:a", "aac", "-shortest", name], stdin=subprocess.PIPE)
     for i in range(int(seconds * fps)):
         im = f[min(len(f) - 1, int(i / fps * rate))]; p.stdin.write((change(im, i) if change else im).astype("u1").tobytes())
     p.stdin.close(); p.wait()
@@ -28,9 +28,9 @@ def make(name, src, at, change=None, seconds=5, fps=30, sound="sine=300:d=6"):
 
 walk = [0, 0, 0]
 def shake(im, i):
-    for k, s in enumerate((9, 7, .5)): walk[k] = walk[k] * .75 + R.gauss(0, s)
-    m = cv2.getRotationMatrix2D((640, 360), walk[2], 1.12); m[0, 2] += walk[0]; m[1, 2] += walk[1]
-    return cv2.warpAffine(im, m, (1280, 720), flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_REFLECT)
+    for k, s in enumerate((4.5, 3.5, .5)): walk[k] = walk[k] * .75 + R.gauss(0, s)
+    m = cv2.getRotationMatrix2D((320, 180), walk[2], 1.12); m[0, 2] += walk[0]; m[1, 2] += walk[1]
+    return cv2.warpAffine(im, m, (640, 360), flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_REFLECT)
 def lamp(im, i): return np.clip(im * (1 + .16 * math.sin(i * 2.4)), 0, 255)
 G = np.random.default_rng(1)
 def noise(im, i): return np.clip(im + G.normal(0, 17, im.shape), 0, 255)
@@ -99,8 +99,7 @@ slow = part(5, 7); same = lambda f: float(np.mean([np.abs(p.astype(int) - q).mea
 # ---- faces: hidden with mosaic, then follow a car, then a .cube file
 tap("^Close project$"); wait("Recent projects"); time.sleep(1); tap("New Video"); choose("face.mp4", "cars.mp4"); line_up("^Clip 2"); time.sleep(4)
 smart(2, "^Hide faces with mosaic", "People")
-go(6); g = frames("cars.mp4", 1, .1, 1280, 720)[0]
-tool("Overlay"); choose("person.jpg"); time.sleep(6); knob = wait("^Resize and rotate$")[0][1]; box = region()
+go(6); tool("Overlay"); choose("person.jpg"); time.sleep(6); knob = wait("^Resize and rotate$")[0][1]; box = region()
 adb("shell", f"input swipe {(knob[0]+knob[2])//2} {(knob[1]+knob[3])//2} {int(size[0]*.62)} {int(box[1]+box[3]*.56)} 900"); time.sleep(3); shot("photo-on-road")
 tool("Smart"); tap("^Picture\\n"); time.sleep(1); press(reach("^Follow what is under it")); time.sleep(25); shot("following"); tap("^Done$"); time.sleep(1)
 print("gap keyframes of the photo:", len([t for t, _ in nodes() if t.startswith("Keyframe at")]))
