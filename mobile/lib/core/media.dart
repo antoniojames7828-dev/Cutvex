@@ -88,6 +88,10 @@ class Media {
     return _channel.invokeMethod<String>('captions', {'json': json, 'language': language});
   }
 
+  /// Draws moving previews of caption styles with the code that draws the video.
+  static Future<void> captionPreviews(List<Map<String, Object?>> styles, String says, List<String> paths, int frames, int width, int height) => _channel.invokeMethod(
+      'captionPreviews', {'styles': [for (final s in styles) jsonEncode(s)], 'says': says, 'paths': paths, 'frames': frames, 'width': width, 'height': height});
+
   static Future<void> stopCaptions() => _channel.invokeMethod('stopCaptions');
 
   static Future<MediaInfo> probe(String uri) async =>

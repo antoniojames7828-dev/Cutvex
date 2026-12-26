@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart';
@@ -250,7 +251,7 @@ class _StyleBrowserState extends State<StyleBrowser> with SingleTickerProviderSt
   }
 }
 
-/// Plays a preview: its steps stand side by side in one file. It is read when it comes on the screen and let go when it leaves.
+/// Plays a preview from the app's own files or from a file on the phone: its steps stand side by side. It is read when it comes on the screen and let go when it leaves.
 class MovingPicture extends StatefulWidget {
   final String asset;
   final int frames;
@@ -274,9 +275,15 @@ class _MovingPictureState extends State<MovingPicture> {
       // A list that flies past is not worth reading.
       await Future<void>.delayed(const Duration(milliseconds: 60));
       if (!mounted) return;
-      final data = await rootBundle.load(widget.asset);
+      final Uint8List bytes;
+      if (widget.asset.startsWith('/')) {
+        bytes = await File(widget.asset).readAsBytes();
+      } else {
+        final data = await rootBundle.load(widget.asset);
+        bytes = data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes);
+      }
       if (!mounted) return;
-      final codec = await ui.instantiateImageCodec(data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes));
+      final codec = await ui.instantiateImageCodec(bytes);
       final image = (await codec.getNextFrame()).image;
       codec.dispose();
       if (!mounted) return image.dispose();

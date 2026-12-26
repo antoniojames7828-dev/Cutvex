@@ -33,6 +33,24 @@ flutter:
     - family: Poppins
       fonts:
         - asset: assets/fonts/Poppins.ttf
+    - family: Lato
+      fonts:
+        - asset: assets/fonts/Lato.ttf
+    - family: Barlow
+      fonts:
+        - asset: assets/fonts/Barlow.ttf
+    - family: Kanit
+      fonts:
+        - asset: assets/fonts/Kanit.ttf
+    - family: Prompt
+      fonts:
+        - asset: assets/fonts/Prompt.ttf
+    - family: DMSerif
+      fonts:
+        - asset: assets/fonts/DMSerif.ttf
+    - family: AbrilFatface
+      fonts:
+        - asset: assets/fonts/AbrilFatface.ttf
     - family: Anton
       fonts:
         - asset: assets/fonts/Anton.ttf
@@ -42,33 +60,87 @@ flutter:
     - family: ArchivoBlack
       fonts:
         - asset: assets/fonts/ArchivoBlack.ttf
+    - family: PassionOne
+      fonts:
+        - asset: assets/fonts/PassionOne.ttf
+    - family: RussoOne
+      fonts:
+        - asset: assets/fonts/RussoOne.ttf
+    - family: BowlbyOne
+      fonts:
+        - asset: assets/fonts/BowlbyOne.ttf
+    - family: AlfaSlab
+      fonts:
+        - asset: assets/fonts/AlfaSlab.ttf
+    - family: Staatliches
+      fonts:
+        - asset: assets/fonts/Staatliches.ttf
+    - family: Bungee
+      fonts:
+        - asset: assets/fonts/Bungee.ttf
+    - family: Righteous
+      fonts:
+        - asset: assets/fonts/Righteous.ttf
+    - family: Monoton
+      fonts:
+        - asset: assets/fonts/Monoton.ttf
+    - family: Audiowide
+      fonts:
+        - asset: assets/fonts/Audiowide.ttf
+    - family: Shrikhand
+      fonts:
+        - asset: assets/fonts/Shrikhand.ttf
+    - family: Limelight
+      fonts:
+        - asset: assets/fonts/Limelight.ttf
+    - family: Lobster
+      fonts:
+        - asset: assets/fonts/Lobster.ttf
+    - family: SpecialElite
+      fonts:
+        - asset: assets/fonts/SpecialElite.ttf
+    - family: VT323
+      fonts:
+        - asset: assets/fonts/VT323.ttf
+    - family: PressStart2P
+      fonts:
+        - asset: assets/fonts/PressStart2P.ttf
     - family: Bangers
       fonts:
         - asset: assets/fonts/Bangers.ttf
     - family: TitanOne
       fonts:
         - asset: assets/fonts/TitanOne.ttf
-    - family: Righteous
+    - family: LuckiestGuy
       fonts:
-        - asset: assets/fonts/Righteous.ttf
-    - family: Lobster
+        - asset: assets/fonts/LuckiestGuy.ttf
+    - family: Chewy
       fonts:
-        - asset: assets/fonts/Lobster.ttf
+        - asset: assets/fonts/Chewy.ttf
+    - family: Boogaloo
+      fonts:
+        - asset: assets/fonts/Boogaloo.ttf
+    - family: Sniglet
+      fonts:
+        - asset: assets/fonts/Sniglet.ttf
     - family: Pacifico
       fonts:
         - asset: assets/fonts/Pacifico.ttf
+    - family: Courgette
+      fonts:
+        - asset: assets/fonts/Courgette.ttf
+    - family: Satisfy
+      fonts:
+        - asset: assets/fonts/Satisfy.ttf
+    - family: GreatVibes
+      fonts:
+        - asset: assets/fonts/GreatVibes.ttf
     - family: CaveatBrush
       fonts:
         - asset: assets/fonts/CaveatBrush.ttf
+    - family: GochiHand
+      fonts:
+        - asset: assets/fonts/GochiHand.ttf
     - family: PermanentMarker
       fonts:
         - asset: assets/fonts/PermanentMarker.ttf
-    - family: AbrilFatface
-      fonts:
-        - asset: assets/fonts/AbrilFatface.ttf
-    - family: SpecialElite
-      fonts:
-        - asset: assets/fonts/SpecialElite.ttf
-    - family: PressStart2P
-      fonts:
-        - asset: assets/fonts/PressStart2P.ttf

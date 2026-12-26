@@ -177,8 +177,9 @@ class Compositor(private val context: Context, private val exporting: Boolean = 
             val text = l.getString("text")
             val shown = if (pose.letters >= 1f) text.length else (text.length * pose.letters).toInt()
             val word = word(style, l.getLong("localUs"))
-            key = "$text|$style|${canvas.width}x${canvas.height}|$shown|$word"
-            make = { Drawn.text(text, style, canvas.width, canvas.height, shown, word) }
+            val us = l.getLong("localUs")
+            key = "$text|$style|${canvas.width}x${canvas.height}|$shown|$word|${if (Lettering.wanted(style)) Lettering.step(style, us) else 0}"
+            make = { Drawn.text(text, style, canvas.width, canvas.height, shown, word, us) }
         } else if (source.startsWith("emoji:")) {
             key = source
             make = { Drawn.emoji(source.removePrefix("emoji:")) }

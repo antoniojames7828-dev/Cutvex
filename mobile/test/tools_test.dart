@@ -85,10 +85,11 @@ void main() {
     expect(lookFor(.6, .45, .3, .2, .3).$1, 'sunset');
   });
 
-  test('all 20 templates build on the real engine, for one file and for many', () {
-    expect(kTemplates, hasLength(20));
-    expect({for (final t in kTemplates) t.id}, hasLength(20));
-    expect(kTemplates.where((t) => t.premium), hasLength(5));
+  test('all 45 templates build on the real engine, for one file and for many', () {
+    expect(kTemplates, hasLength(45));
+    expect([...kTemplateGroups.values.expand((g) => g)]..sort(), [for (final t in kTemplates) t.id]..sort());
+    expect({for (final t in kTemplates) t.id}, hasLength(45));
+    expect(kTemplates.where((t) => t.premium), hasLength(9));
     final dir = Directory.systemTemp.createTempSync('cutvex_templates');
     const kinds = [
       Footage('video', 'a.mp4', 1920, 1080, seconds: 9, hasAudio: true), Footage('image', 'b.jpg', 3000, 4000),
@@ -131,7 +132,7 @@ void main() {
         e.close();
       }
     }
-    expect(designs, hasLength(20)); // no two share the same colours, fonts and transitions
+    expect(designs, hasLength(45)); // no two share the same colours, fonts and transitions
     dir.deleteSync(recursive: true);
   });
 

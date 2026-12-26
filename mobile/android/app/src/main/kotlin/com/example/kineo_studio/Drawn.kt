@@ -38,7 +38,8 @@ object Drawn {
     }
 
     /** Text block for a canvas of [w] x [h]. [shown] letters are visible, which types text out letter by letter. */
-    fun text(given: String, s: JSONObject, w: Int, h: Int, letters: Int, spoken: Int): Bitmap {
+    fun text(given: String, s: JSONObject, w: Int, h: Int, letters: Int, spoken: Int, us: Long = 0): Bitmap {
+        if (Lettering.wanted(s)) return Lettering.draw(given, s, w, h, letters, spoken, us, font(s))
         val mode = s.optString("wordMode", "colour")
         var text = if (s.optBoolean("caps")) given.uppercase() else given
         var word = spoken; var shown = if (text.length == given.length) letters else if (letters >= given.length) text.length else minOf(letters, text.length)

@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../core/caption_styles.dart';
 import '../core/editor_controller.dart';
 import '../core/fonts.dart';
 import '../core/look.dart';
@@ -286,7 +287,16 @@ class _TextPanelState extends State<TextPanel> {
               Colors2(value: s['strokeColor'] as String? ?? '#000000', onChanged: (v) => _style({'strokeColor': v})),
               Setting('Shadow', n('shadow', 0), 0, .5, (v) => _style({'shadow': v}), percent: true),
               Colors2(value: s['shadowColor'] as String? ?? '#000000', onChanged: (v) => _style({'shadowColor': v})),
+              const Label('Text effect'),
+              Choices(options: kTextFx, value: s['fx'] as String? ?? 'none', onChanged: (v) => _style({'fx': v})),
+              if (const {'neon', 'glow', 'halo'}.contains(s['fx'])) Colors2(value: s['glowColor'] as String? ?? '', onChanged: (v) => _style({'glowColor': v})),
+              const Label('Words come in'),
+              Choices(options: kWordIn, value: s['wordIn'] as String? ?? 'none', onChanged: (v) => _style({'wordIn': v})),
               const Label('Background'),
+              Choices(
+                  options: {...kBoxModes}..remove('none'),
+                  value: s['boxMode'] as String? ?? 'block',
+                  onChanged: (v) => _style({'boxMode': v, if ((s['box'] as String? ?? '').isEmpty) 'box': '#CC101418'})),
               Colors2(value: s['box'] as String? ?? '', none: true, onChanged: (v) => _style({'box': v})),
               Setting('Rounded corners', n('radius', .2), 0, 1, (v) => _style({'radius': v}), percent: true),
             ]),
@@ -308,6 +318,7 @@ class _TextPanelState extends State<TextPanel> {
 const _blank = <String, Object?>{
   'font': '', 'bold': true, 'italic': false, 'color': '#FFFFFF', 'color2': '', 'stroke': 0.0, 'strokeColor': '#000000', 'shadow': 0.0,
   'shadowColor': '#000000', 'box': '', 'radius': .2, 'spacing': 0.0, 'align': 'center', 'in': 'none', 'out': 'none', 'loop': 'none',
+  'fx': 'none', 'glowColor': '', 'boxMode': 'block', 'wordIn': 'none',
 };
 
 /// Every font, written in itself.
@@ -317,11 +328,14 @@ class FontList extends StatelessWidget {
   final ValueChanged<String> onChanged;
   final VoidCallback? onAdd;
   final ScrollPhysics? physics;
-  const FontList({super.key, required this.value, required this.added, required this.onChanged, this.onAdd, this.physics});
+
+  /// Shows only these.
+  final Map<String, String>? only;
+  const FontList({super.key, this.only, required this.value, required this.added, required this.onChanged, this.onAdd, this.physics});
 
   @override
   Widget build(BuildContext context) {
-    final fonts = allFonts(added);
+    final fonts = only ?? allFonts(added);
     return GridView.count(
       crossAxisCount: 3,
       childAspectRatio: 2.4,

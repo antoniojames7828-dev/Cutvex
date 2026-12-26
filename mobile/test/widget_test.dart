@@ -798,6 +798,18 @@ void main() {
     await t.tap(find.text('Top'));
     await settle(t);
     expect([for (final c in lines()) c.prop('y')], [-.36, -.36]);
+    // A look that stacks takes the same words in longer pieces, in the same place.
+    await t.tap(find.text('Style'));
+    await settle(t);
+    await t.tap(find.text('Multi-line'));
+    await settle(t);
+    await t.tap(find.bySemanticsLabel('Stack up'));
+    await settle(t);
+    expect({for (final c in lines()) (c.style['wordMode'], c.style['caption'], c.prop('y'))}, {('stack', true, -.36)});
+    expect([for (final c in lines()) c.text].join(' '), 'Ciao a tutti, domani andiamo al mare');
+    await t.tap(find.text('Save my style'));
+    await settle(t);
+    expect(find.text('My style 1'), findsOneWidget);
     await t.tap(find.bySemanticsLabel('Done'));
     await settle(t);
     await close(t);

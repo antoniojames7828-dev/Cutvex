@@ -3,6 +3,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/services.dart';
 
+import 'caption_styles.dart';
 import 'editor_controller.dart';
 import 'media.dart';
 import 'project.dart';
@@ -98,11 +99,6 @@ String transitionFor(List<double> a, List<double> b, int turn) {
 }
 
 /// How new captions look.
-const kCaptionStyle = <String, Object?>{
-  'size': .075, 'font': 'asset:Poppins', 'bold': false, 'color': '#FFFFFF', 'stroke': .08, 'strokeColor': '#000000',
-  'wordMode': 'colour', 'wordColor': '#FFD60A',
-};
-
 /// Start times for the words of a line. They stay as they are when their number is the same.
 List<int> retime(String text, List<int> old, int durationUs) {
   final words = text.split(RegExp(r'\s+')).where((w) => w.isNotEmpty).toList();
@@ -350,7 +346,7 @@ extension SmartTools on EditorController {
 
   /// Adds caption lines whose spoken word lights up. With [replace] they take the place of the captions there are.
   String? addCaptions(List<({String text, double start, double end})> words,
-      {int atUs = 0, int maxLetters = 24, bool replace = false, Map<String, Object?> style = kCaptionStyle, double x = 0, double y = .3}) {
+      {int atUs = 0, int maxLetters = 24, bool replace = false, Map<String, Object?> style = kCaptionStyle, double x = 0, double y = 0}) {
     final lines = captionLines(words, maxLetters: maxLetters);
     if (lines.isEmpty) return 'No words were found';
     final old = replace ? captions : const <Clip>[];
@@ -420,6 +416,23 @@ extension SmartTools on EditorController {
           {'command': 'setClipProperties', 'params': {'clipId': c.id, if (style.isNotEmpty) 'style': style, ...place}}
       ]
     }, join);
+  }
+
+  /// Puts the same words into shorter or longer captions. The looks and the place stay.
+  String? regroupCaptions(int maxLetters, Map<String, Object?> style) {
+    final old = captions;
+    if (old.isEmpty) return null;
+    final words = [
+      for (final c in old)
+        for (final (i, w) in c.text.split(RegExp(r'\s+')).where((w) => w.isNotEmpty).toList().indexed)
+          () {
+            final t = ((c.style['wordsUs'] as List?) ?? const []).cast<int>();
+            final from = i < t.length ? t[i] : c.durationUs * i ~/ (i + 1), to = i + 1 < t.length ? t[i + 1] : c.durationUs;
+            return (text: w, start: (c.startUs + from) / 1e6, end: (c.startUs + math.max(from + 50000, math.min(to, from + 900000))) / 1e6);
+          }()
+    ];
+    final first = old.first;
+    return addCaptions(words, maxLetters: maxLetters, replace: true, style: {...first.style, ...style}..remove('wordsUs'), x: first.prop('x'), y: first.prop('y'));
   }
 
   /// New words for one line. Unchanged counts keep their times; otherwise they are shared out by length.

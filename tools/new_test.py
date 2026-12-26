@@ -26,21 +26,21 @@ tap("^All 100 tools$"); time.sleep(2); shot("all-tools"); tap("^Close list$"); t
 # 1 --- templates: the previews, then one with real footage
 if PART == "templates":
     tap("^Templates"); wait("^Birthday$"); began = time.time()
-    for k in range(9):
-        time.sleep(16); shot(f"templates-{k}")
-        adb("shell", f"input swipe {size[0]//2} {int(size[1]*.84)} {size[0]//2} {int(size[1]*.52)} 900"); time.sleep(1.5)
+    for k in range(16):
+        time.sleep(24); shot(f"templates-{k}")
+        adb("shell", f"input swipe {size[0]//2} {int(size[1]*.88)} {size[0]//2} {int(size[1]*.30)} 1200"); time.sleep(1.5)
     print("gap seeing all previews took", round(time.time() - began), "s")
     adb("root", check=False); time.sleep(4)
-    where_ = f"/data/data/{APP}/cache/templates4"
+    where_ = f"/data/data/{APP}/cache/templates5"
     got = adb("shell", f"ls {where_}", check=False).split(); print("gap previews made:", len(got), got)
-    if len([g for g in got if g.endswith(".jpg")]) < 20: failures.append(f"only {len(got)} of 20 previews were made")
+    if len([g for g in got if g.endswith(".jpg")]) < 45: failures.append(f"only {len(got)} of 45 previews were made")
     for k in range(0, len(got), 5):   # 8 moments of each, to look at
         for g in got[k:k + 5]: adb("pull", f"{where_}/{g}", f"strip-{g}", check=False)
         part = [g for g in got[k:k + 5] if os.path.exists(f"strip-{g}")]
         if len(part) < 2: continue
         ffmpeg(*sum((["-i", f"strip-{g}"] for g in part), []), "-filter_complex", "".join(f"[{i}]scale=2400:-2,pad=2400:290:0:0[s{i}];" for i in range(len(part))) + "".join(f"[s{i}]" for i in range(len(part))) + f"vstack=inputs={len(part)}", "-q:v", "5", f"sheet{k}.jpg")
         print(f"SHEET strips{k//5} " + base64.b64encode(open(f"sheet{k}.jpg", "rb").read()).decode()); print("gap strips", k // 5, part, flush=True)
-    for _ in range(6): adb("shell", f"input swipe {size[0]//2} {int(size[1]*.3)} {size[0]//2} {int(size[1]*.88)} 300")
+    for _ in range(14): adb("shell", f"input swipe {size[0]//2} {int(size[1]*.3)} {size[0]//2} {int(size[1]*.88)} 300")
     time.sleep(2); tap("^Birthday$"); time.sleep(3); shot("template-page"); tap("^Choose photos and videos$"); choose("walk.mp4", "face.mp4", "person.jpg", "cars.mp4")
     wait("^Edit texts$", 120); time.sleep(3); view("template-filled"); time.sleep(3); view("template-playing")
     adb("shell", "input keyevent 111", check=False); tap("^Done$"); time.sleep(1); shot("template-timeline"); line_up("^(Clip|Layer) "); 

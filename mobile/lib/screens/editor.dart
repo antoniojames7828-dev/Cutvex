@@ -265,10 +265,12 @@ class _EditorScreenState extends State<EditorScreen>
       _open('effects', (id) => EffectPanel(key: ValueKey('effects $id'), controller: c, clipId: id, onDone: _closePanel), fits: (_) => true, share: .54);
     }
   }
-  Future<void> _captions() async {
+  Future<void> _captions({int start = 0, String? line}) async {
     if (_c!.playing) _c!.pause();
+    final k = _c!.clip(line);
     _c!.select(null);
-    await _show<void>('captions', () => CaptionPanel(controller: _c!, onMessage: _say, onTranslate: _translate), share: .48);
+    if (k != null) _c!.bringIntoView(k);
+    await _show<void>('captions', () => CaptionPanel(key: ValueKey('captions $start $line'), controller: _c!, onMessage: _say, onTranslate: _translate, start: start, line: line), share: .52);
   }
 
   void _translate() => _show<void>('translate', () => TranslateSheet(controller: _c!));
@@ -837,8 +839,13 @@ class _EditorScreenState extends State<EditorScreen>
             _button('Delete all', Icons.delete_sweep_outlined, () => _deleteAll(k)),
             if (k.hasAudio) _button('Volume keys', Icons.diamond_outlined, () => _volumeLine(k), tile: c.volumeOf == k.id),
             if (k.isVideo && k.hasAudio && !k.frozen) _button('Extract audio', Icons.multitrack_audio_rounded, () => _extractAudio(k)),
-            if (k.isText || k.isSticker) _button(k.isText ? 'Edit text' : 'Animate', Icons.edit_rounded, _style),
-            if (k.isText && k.style['caption'] == true) _button('Captions', Icons.closed_caption_rounded, _captions),
+            if (k.isText && k.style['caption'] != true || k.isSticker) _button(k.isText ? 'Edit text' : 'Animate', Icons.edit_rounded, _style),
+            if (k.isText && k.style['caption'] == true) ...[
+              _button('Style', Icons.style_outlined, () => _captions(start: 1, line: k.id)),
+              _button('Edit', Icons.edit_note_rounded, () => _captions(line: k.id)),
+              _button('Move', Icons.open_with_rounded, () => _say('Drag the caption on the video. Two fingers make it larger or turn it.')),
+              _button('All captions', Icons.closed_caption_rounded, _captions),
+            ],
             if (k.hasAudio)
               _button(k.muted ? 'Unmute' : 'Mute', k.muted ? Icons.volume_off_rounded : Icons.volume_up_rounded, () => _run(() => c.toggleMute(k))),
             if (_isPicture(k)) _button('Overlay', Icons.photo_size_select_large_rounded, _overlay, tile: true),

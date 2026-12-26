@@ -37,7 +37,7 @@ tool("Delete all"); time.sleep(1); shot("ask"); hit = [b for t, b in nodes() if 
 if have("Layer"): failures.append("Delete all left something")
 tap("^Undo$"); time.sleep(2)
 if len(have("Layer")) != n: failures.append("Undo does not bring them back")
-tap("^Undo$"); time.sleep(1); tap("^Undo$"); time.sleep(2)
+tap("^Undo$"); time.sleep(2); print("gap after two steps back", have("Clip|Layer"))
 
 none(); go(8); tool("Filters"); time.sleep(3); shot("filters"); a = look("no-filter"); pick("ink", "Ink"); b = look("filter")
 if far(a, b) < 2: failures.append("the filter does not show")

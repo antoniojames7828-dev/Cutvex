@@ -47,6 +47,11 @@ class MediaLibrary(var activity: Activity, messenger: BinaryMessenger) {
                 "openLink" -> try {
                     activity.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(call.argument<String>("url")))); result.success(null)
                 } catch (e: Exception) { result.error("LINK", "no browser was found", null) }
+                "captionPreviews" -> background(result) {
+                    Drawn.assets = activity.applicationContext.assets
+                    Lettering.strip(call.argument<List<String>>("styles")!!.map { JSONObject(it) }, call.argument<String>("says")!!, call.argument<List<String>>("paths")!!, call.argument<Int>("frames")!!, call.argument<Int>("width")!!, call.argument<Int>("height")!!)
+                    true
+                }
                 "captions" -> captions(call, result)
                 "stopCaptions" -> { hearing?.stopped = true; result.success(null) }
                 "probe" -> background(result) { probe(Uri.parse(call.argument<String>("uri")!!)) }

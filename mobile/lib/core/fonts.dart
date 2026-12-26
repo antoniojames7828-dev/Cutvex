@@ -1,11 +1,13 @@
 import 'package:flutter/material.dart';
 
-/// Fonts packed inside the app, by the name of their file in assets/fonts (free licences, see LICENSES.txt there).
-const kOwnFonts = {
-  'Poppins': 'Modern', 'Anton': 'Headline', 'BebasNeue': 'Tall', 'ArchivoBlack': 'Block', 'Bangers': 'Comic', 'TitanOne': 'Round',
-  'Righteous': 'Retro', 'Lobster': 'Diner', 'Pacifico': 'Beach', 'CaveatBrush': 'Hand', 'PermanentMarker': 'Marker',
-  'AbrilFatface': 'Elegant', 'SpecialElite': 'Old typewriter', 'PressStart2P': 'Arcade',
+/// Fonts packed inside the app in four groups, by the name of their file in assets/fonts (free licences, see LICENSES.txt there).
+const kFontGroups = {
+  'Simple': {'Poppins': 'Modern', 'Lato': 'Clean', 'Barlow': 'Sign', 'Kanit': 'Studio', 'Prompt': 'Soft', 'DMSerif': 'Book', 'AbrilFatface': 'Elegant'},
+  'Bold': {'Anton': 'Headline', 'BebasNeue': 'Tall', 'ArchivoBlack': 'Block', 'PassionOne': 'Strong', 'RussoOne': 'Sport', 'BowlbyOne': 'Heavy round', 'AlfaSlab': 'Slab', 'Staatliches': 'Poster', 'Bungee': 'Street'},
+  'Retro': {'Righteous': 'Retro', 'Monoton': 'Disco', 'Audiowide': 'Racer', 'Shrikhand': 'Seventies', 'Limelight': 'Theatre', 'Lobster': 'Diner', 'SpecialElite': 'Old typewriter', 'VT323': 'Terminal', 'PressStart2P': 'Arcade'},
+  'Playful': {'Bangers': 'Comic', 'TitanOne': 'Round', 'LuckiestGuy': 'Lucky', 'Chewy': 'Chewy', 'Boogaloo': 'Boogie', 'Sniglet': 'Bubble', 'Pacifico': 'Beach', 'Courgette': 'Brush', 'Satisfy': 'Signature', 'GreatVibes': 'Wedding', 'CaveatBrush': 'Hand', 'GochiHand': 'School', 'PermanentMarker': 'Marker'},
 };
+final kOwnFonts = {for (final g in kFontGroups.values) ...g};
 
 /// Fonts that belong to Android.
 const kPhoneFonts = {

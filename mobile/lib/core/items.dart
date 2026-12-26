@@ -54,8 +54,9 @@ extension Items on EditorController {
 
   /// A block of its own with an effect, at the playhead, over everything below it.
   String? addEffect(String id, double seconds, Object join) {
-    final total = project.durationUs, from = math.max(0, math.min(playhead.value, total - 300000)) ~/ frameUs * frameUs;
-    final length = math.max(300000, math.min((seconds * 1e6).round(), total - from));
+    // At the end of the video it begins earlier, so that it always has its whole length.
+    final total = project.durationUs, length = math.max(300000, math.min((seconds * 1e6).round(), total));
+    final from = math.max(0, math.min(playhead.value, total - length)) ~/ frameUs * frameUs;
     // Effects get rows of their own, so that they can be stacked and never push a picture away.
     final row = project.layers.skip(1).where((l) => l.clips.isNotEmpty && l.clips.every((c) => c.isAdjust) && l.free(from - frameUs, from + length + frameUs)).firstOrNull;
     final error = edit('batch', {
