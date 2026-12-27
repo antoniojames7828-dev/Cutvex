@@ -35,7 +35,7 @@ adb("shell", f"input swipe {(s[0]+s[2])//2} {(s[1]+s[3])//2} {s[2]-4} {(s[1]+s[3
 top = [t for t, _ in nodes() if re.search(r"\d+%", t)][0]; print("gap slider at its end:", top); shot("volume-most"); tap("^Done$"); time.sleep(1.5)
 if "1000%" not in top: failures.append(f"the volume ends at {top}")
 most = export("most")
-import numpy as np
+sh(sys.executable, "-m", "pip", "install", "-q", "numpy", check=False); import numpy as np
 def pcm(f, a, b): return np.frombuffer(sh("ffmpeg", "-v", "error", "-ss", str(a), "-t", str(b - a), "-i", f, "-ac", "1", "-ar", "48000", "-f", "f32le", "-", binary=True), "<f4")
 x, y = pcm(plain, 1, 8), pcm(most, 1, 8); n = min(len(x), len(y)); x, y = x[:n], y[:n]
 c = np.fft.irfft(np.fft.rfft(y, 2 * n) * np.conj(np.fft.rfft(x, 2 * n))); d = int(np.argmax(c)); d = d - 2 * n if d > n else d
