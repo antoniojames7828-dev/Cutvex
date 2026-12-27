@@ -157,7 +157,7 @@ class _Strips {
   static bool _busy = false;
 
   static Future<String?> get(Directory cache, Map<String, Object?> style, String says, bool Function() wanted) async {
-    final path = '${cache.path}/styles/cards-2/${ThumbCache.hash('$says ${jsonEncode(style)}').toRadixString(16)}.webp';
+    final path = '${cache.path}/styles/cards-3/${ThumbCache.hash('$says ${jsonEncode(style)}').toRadixString(16)}.webp';
     if (await File(path).exists()) return path;
     // A list that flies past is not worth the work.
     await Future<void>.delayed(const Duration(milliseconds: 90));
@@ -287,7 +287,7 @@ class LetterChoices extends StatelessWidget {
               onTap: () => onChanged(e.key),
               child: LetterCard(
                   // One word always stays on one line.
-                  style: {...plain, if (says == null) 'size': math.min(.2, 1.1 / words.length), ...look(e.key)},
+                  style: {...plain, 'size': says == null ? math.min(.2, 1.1 / words.length) : .115, ...look(e.key)},
                   says: words, photo: first + i, cache: cache, frame: beat.frame),
             );
           }(),

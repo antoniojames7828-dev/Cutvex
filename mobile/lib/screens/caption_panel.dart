@@ -408,7 +408,7 @@ class _CaptionPanelState extends State<CaptionPanel> with TickerProviderStateMix
                     name: e.key,
                     selected: e.value.entries.every((x) => s[x.key] == x.value),
                     onTap: () => _all(e.value),
-                    child: LetterCard(style: {...LetterChoices.plain, 'wordMode': 'colour', ...e.value}, says: 'Your words here', photo: i, cache: cache, frame: _beat.frame),
+                    child: LetterCard(style: {...LetterChoices.plain, 'size': .105, 'wordMode': 'colour', ...e.value}, says: 'Your words here', photo: i, cache: cache, frame: _beat.frame),
                   ),
               ]),
               const Label('Text'),

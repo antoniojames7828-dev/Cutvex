@@ -178,6 +178,7 @@ object Lettering {
                 val us = 60000L + 1700000L * k / frames
                 c.save(); c.clipRect(k * w, 0, (k + 1) * w, h)
                 var now = 0; for (q in 0 until n) if (q * gap <= us) now = q
+                if (s.optString("wordMode") == "off") now = -1
                 val pose = Drawn.pose(s, us, lasts)
                 val t = Drawn.text(says, s, canvasW, big, ceil(says.length * pose.letters).toInt(), now, us)
                 val z = (if (board) 1f else minOf(1f, w * .94f / t.width, h * .96f / t.height)) * pose.scale

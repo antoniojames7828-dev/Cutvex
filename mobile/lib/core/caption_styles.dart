@@ -92,7 +92,7 @@ Map<String, Object?> fxLook(String fx) => {
       if (fx == 'retro') 'color': '#FFF3D6',
     };
 Map<String, Object?> boxLook(String mode) => {
-      'size': mode == 'board' ? .3 : .16,
+      'size': mode == 'board' ? .3 : .115,
       if (mode != 'none') 'boxMode': mode,
       if (mode != 'none') 'box': boxColour(mode) == '#CC101418' ? '#F0101418' : boxColour(mode),
       'radius': .2,
