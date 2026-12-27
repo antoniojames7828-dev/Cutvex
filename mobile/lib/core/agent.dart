@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart';
 
 import 'editor_controller.dart';
 import 'engine.dart';
+import 'items.dart';
 import 'project.dart';
 import 'styles.g.dart';
 import 'server.dart';
