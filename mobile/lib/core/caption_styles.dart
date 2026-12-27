@@ -96,5 +96,4 @@ Map<String, Object?> boxLook(String mode) => {
       if (mode != 'none') 'boxMode': mode,
       if (mode != 'none') 'box': boxColour(mode) == '#CC101418' ? '#F0101418' : boxColour(mode),
       'radius': .2,
-      if (mode == 'underline') 'color': '#101010',
     };
