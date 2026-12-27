@@ -95,7 +95,12 @@ tap("^Done$"); time.sleep(1); tap("^Undo$"); time.sleep(3)
 tap("^AI Agent$"); time.sleep(2); shot("agent")
 if not [n for n in nodes() if "Connect your server first" in n[0]]: failures.append("the agent does not say that a server is needed")
 tap("^Done$"); time.sleep(1)
-tool("Audio"); [(adb("shell", f"input swipe {size[0]*3//4} {int(size[1]*.64)} {size[0]//4} {int(size[1]*.64)} 300"), time.sleep(1)) for _ in range(3)]; tap("^Speech"); time.sleep(2); shot("speech")
+tool("Audio"); time.sleep(2)
+for _ in range(5):   # the tab lies past the edge: the row itself is swiped, wherever the panel has it
+    if [n for n in nodes() if n[0].startswith("Speech")]: break
+    row = [n[1] for n in nodes() if re.search(r"\nTab \d of", n[0])][0]; h = (row[1] + row[3]) // 2
+    adb("shell", f"input swipe {size[0]*3//4} {h} {size[0]//5} {h} 500"); time.sleep(2)
+tap("^Speech"); time.sleep(2); shot("speech")
 tap("^Done$"); time.sleep(1)
 tap("^Export$"); wait("Frame rate"); time.sleep(1); shot("export")
 total = None
