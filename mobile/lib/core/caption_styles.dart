@@ -65,3 +65,36 @@ const kCaptionLooks = <CaptionLook>[
 const kWordIn = {'none': 'None', 'type': 'Typewriter', 'pop': 'Pop', 'fade': 'Fade', 'slide': 'Slide', 'bounce': 'Bounce', 'zoom': 'Zoom', 'side': 'From the side', 'spin': 'Spin'};
 const kTextFx = {'none': 'None', 'neon': 'Neon', 'glow': 'Glow', 'halo': 'Halo', 'shimmer': 'Shimmer', 'glitch': 'Glitch', 'rainbow': 'Rainbow', 'retro': 'Retro'};
 const kBoxModes = {'none': 'None', 'outline': 'Outline', 'block': 'Box', 'line': 'Line by line', 'word': 'Every word', 'underline': 'Marker', 'reverse': 'Reverse', 'board': 'Giant cut-out'};
+
+/// Colours that go well together: letters, a second colour, their edge and the spoken word.
+const kColourStyles = <String, Map<String, Object?>>{
+  'Clean white': {'color': '#FFFFFF', 'color2': '', 'stroke': .09, 'strokeColor': '#000000', 'wordColor': '#FFD60A'},
+  'Night': {'color': '#111318', 'color2': '', 'stroke': .1, 'strokeColor': '#FFFFFF', 'wordColor': '#4F6BFF'},
+  'Sunset': {'color': '#FFE29A', 'color2': '#FF5F6D', 'stroke': .07, 'strokeColor': '#3A1024', 'wordColor': '#FFFFFF'},
+  'Ocean': {'color': '#9FF3FF', 'color2': '#1788FF', 'stroke': .07, 'strokeColor': '#06203F', 'wordColor': '#FFFFFF'},
+  'Lime': {'color': '#D8FF3E', 'color2': '', 'stroke': .1, 'strokeColor': '#14200A', 'wordColor': '#FFFFFF'},
+  'Candy': {'color': '#FFC2E8', 'color2': '#FF4FA0', 'stroke': .08, 'strokeColor': '#5A0F3C', 'wordColor': '#FFF36B'},
+  'Gold': {'color': '#FFF0C0', 'color2': '#D99A2B', 'stroke': .06, 'strokeColor': '#2A1804', 'wordColor': '#FFFFFF'},
+  'Fire': {'color': '#FFD54A', 'color2': '#FF3B1F', 'stroke': .09, 'strokeColor': '#200400', 'wordColor': '#FFFFFF'},
+  'Mint': {'color': '#EFFFF8', 'color2': '#4CE0B3', 'stroke': .07, 'strokeColor': '#0B3B31', 'wordColor': '#FFE14A'},
+};
+
+/// The colour a background shape has at first.
+String boxColour(String mode) => mode == 'outline' || mode == 'reverse' || mode == 'board' ? '#FFFFFF' : mode == 'underline' ? '#FFD60A' : '#CC101418';
+
+/// How the cards for text effects and background shapes are drawn.
+Map<String, Object?> fxLook(String fx) => {
+      'fx': fx,
+      if (const {'neon': '#FF3DDC', 'glow': '#FFB45E', 'halo': '#FFFFFF'}[fx] case final String light) 'glowColor': light,
+      if (fx == 'halo') 'color': '#2A2140',
+      if (fx == 'neon') 'color': '#FFD9F7',
+      if (fx == 'shimmer') 'color': '#E8B64C',
+      if (fx == 'retro') 'color': '#FFF3D6',
+    };
+Map<String, Object?> boxLook(String mode) => {
+      'size': mode == 'board' ? .3 : .16,
+      if (mode != 'none') 'boxMode': mode,
+      if (mode != 'none') 'box': boxColour(mode) == '#CC101418' ? '#F0101418' : boxColour(mode),
+      'radius': .2,
+      if (mode == 'underline') 'color': '#101010',
+    };

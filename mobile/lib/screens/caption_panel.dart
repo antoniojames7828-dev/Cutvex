@@ -12,9 +12,9 @@ import '../core/media.dart';
 import '../core/project.dart' as p;
 import '../core/smart.dart';
 import '../core/subtitles.dart';
+import 'cards.dart';
 import 'parts.dart';
-import 'style_panels.dart' show MovingPicture;
-import 'text_sheet.dart' show FontList;
+import 'style_panels.dart' show Beat;
 
 /// Languages the speech model knows well enough.
 const kSpeech = {
@@ -51,39 +51,17 @@ class _CaptionPanelState extends State<CaptionPanel> with TickerProviderStateMix
   // The part of Style that is open, whether every line changes, and the clock of the moving previews.
   int _part = 0, _kind = 0;
   bool _every = true;
-  late final _clock = AnimationController(vsync: this, duration: const Duration(milliseconds: 2000));
-  final _frame = ValueNotifier<int>(0);
-  String? _drawn; // the folder of the previews, once they are made
+  late final _beat = Beat(c);
 
   @override
   void initState() {
     super.initState();
     if (widget.line != null) _every = false;
-    _clock
-      ..addListener(() => _frame.value = (_clock.value * _frames).floor() % _frames)
-      ..repeat();
-    unawaited(_draw());
     if (widget.start == 0 && widget.line != null) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         final k = c.clip(widget.line);
         if (mounted && k != null) _edit(k);
       });
-    }
-  }
-
-  static const _frames = 12;
-
-  Future<void> _draw() async {
-    final folder = '${c.app.cache.path}/styles/captions-1';
-    try {
-      final paths = [for (final (i, _) in kCaptionLooks.indexed) '$folder/$i.jpg'];
-      if (!paths.every((f) => File(f).existsSync())) {
-        await Media.captionPreviews([for (final l in kCaptionLooks) if (!l.many) l.whole], 'This is my story', [for (final (i, l) in kCaptionLooks.indexed) if (!l.many) paths[i]], _frames, 200, 112);
-        await Media.captionPreviews([for (final l in kCaptionLooks) if (l.many) l.whole], 'Words come one by one', [for (final (i, l) in kCaptionLooks.indexed) if (l.many) paths[i]], _frames, 200, 112);
-      }
-      if (mounted) setState(() => _drawn = folder);
-    } catch (_) {
-      // The names are enough to choose; the video above shows the look.
     }
   }
 
@@ -95,8 +73,7 @@ class _CaptionPanelState extends State<CaptionPanel> with TickerProviderStateMix
   void dispose() {
     if (_making) unawaited(Media.stopCaptions());
     _tabs.dispose();
-    _clock.dispose();
-    _frame.dispose();
+    _beat.dispose();
     _text.dispose();
     _focus.dispose();
     super.dispose();
@@ -372,7 +349,8 @@ class _CaptionPanelState extends State<CaptionPanel> with TickerProviderStateMix
     final now = _every ? first : _one ?? first, s = now.style;
     double n(String k, double d) => (s[k] as num?)?.toDouble() ?? d;
     final mode = s['wordMode'] as String? ?? 'colour';
-    const pad = EdgeInsets.fromLTRB(16, 4, 16, 16);
+    const pad = EdgeInsets.fromLTRB(14, 2, 14, 16);
+    final cache = c.app.cache;
     final box = s['box'] as String? ?? '', boxMode = box.isEmpty ? 'none' : s['boxMode'] as String? ?? 'block';
     return Column(children: [
       SizedBox(
@@ -384,13 +362,15 @@ class _CaptionPanelState extends State<CaptionPanel> with TickerProviderStateMix
                 child: Text(name, style: TextStyle(fontSize: 13, color: _part == i ? Colors.white : Look.black.dim, fontWeight: _part == i ? FontWeight.w700 : FontWeight.w500))),
         ]),
       ),
-      SizedBox(
-        height: 38,
+      // A row of its own with an edge: what is scrolled goes under it, not through it.
+      Container(
+        height: 40,
+        decoration: BoxDecoration(color: Look.black.card, border: Border(bottom: BorderSide(color: Look.black.line))),
         child: Row(children: [
           const SizedBox(width: 12),
           // Large system letters are made smaller here.
           Expanded(child: FittedBox(fit: BoxFit.scaleDown, alignment: Alignment.centerLeft, child: FilterChip(
-              visualDensity: VisualDensity.compact, label: const Text('Apply to all'), selected: _every, onSelected: (v) {
+              visualDensity: VisualDensity.compact, materialTapTargetSize: MaterialTapTargetSize.shrinkWrap, label: const Text('Apply to all'), selected: _every, onSelected: (v) {
                 setState(() => _every = v);
                 if (v) _all({...s}..remove('wordsUs'));
               }))),
@@ -410,26 +390,42 @@ class _CaptionPanelState extends State<CaptionPanel> with TickerProviderStateMix
         ]),
       ),
       Expanded(
-        child: switch (_part) {
+        child: ClipRect(child: _beat.around(switch (_part) {
           0 => _presets(),
-          1 => ListView(children: [
-              for (final g in kFontGroups.entries) ...[
-                Padding(padding: const EdgeInsets.only(left: 16), child: Label(g.key)),
-                FontList(value: s['font'] as String? ?? '', only: {for (final e in g.value.entries) 'asset:${e.key}': e.value}, added: const {}, onChanged: (v) => _all(useFont(v)), physics: const NeverScrollableScrollPhysics()),
-              ],
-              const Padding(padding: EdgeInsets.only(left: 16), child: Label('On your phone')),
-              FontList(value: s['font'] as String? ?? '', only: {...kPhoneFonts, ...c.app.fonts}, added: const {}, onChanged: (v) => _all(useFont(v)), physics: const NeverScrollableScrollPhysics()),
-            ]),
-          2 => ListView(padding: pad, children: [
+          1 => FontCards(
+              value: s['font'] as String? ?? '',
+              groups: {
+                for (final g in kFontGroups.entries) g.key: {for (final e in g.value.entries) 'asset:${e.key}': e.value},
+                'On your phone': {...kPhoneFonts, ...c.app.fonts},
+              },
+              onChanged: (v) => _all(useFont(v))),
+          2 => ListView(key: const PageStorageKey('caption colours'), padding: pad, children: [
+              const Label('Colour styles'),
+              CardGrid([
+                for (final (i, e) in kColourStyles.entries.indexed)
+                  StyleCard(
+                    key: ValueKey('card ${e.key}'),
+                    name: e.key,
+                    selected: e.value.entries.every((x) => s[x.key] == x.value),
+                    onTap: () => _all(e.value),
+                    child: LetterCard(style: {...LetterChoices.plain, 'wordMode': 'colour', ...e.value}, says: 'Your words here', photo: i, cache: cache, frame: _beat.frame),
+                  ),
+              ]),
               const Label('Text'),
               Colors2(value: s['color'] as String? ?? '#FFFFFF', onChanged: (v) => _all({'color': v})),
               const Label('Second colour'),
               Colors2(value: s['color2'] as String? ?? '', none: true, onChanged: (v) => _all({'color2': v})),
               const Label('Spoken word'),
-              Choices(
+              LetterChoices(
                   options: const {'colour': 'Colour', 'box': 'Box', 'grow': 'Grow', 'only': 'One word', 'stack': 'Stack up', 'off': 'Off'},
                   value: mode,
+                  says: 'Every word counts',
+                  first: 3,
+                  cache: cache,
+                  beat: _beat,
+                  look: (k) => {'wordMode': k, 'wordColor': k == 'box' ? '#8B5CFF' : '#FFD60A', if (k == 'stack') 'wide': .7},
                   onChanged: (v) => v == 'stack' || mode == 'stack' ? _wear({'wordMode': v, 'wide': v == 'stack' ? .66 : .92}, many: v == 'stack') : _all({'wordMode': v})),
+              const SizedBox(height: 8),
               if (mode != 'off') Colors2(value: s['wordColor'] as String? ?? '#FFD60A', onChanged: (v) => _all({'wordColor': v})),
               Setting('Size', n('size', .075), .03, .25, (v) => _all({'size': v}), percent: true),
               Setting('Width', n('wide', .92), .3, .92, (v) => _all({'wide': v}), percent: true),
@@ -437,46 +433,58 @@ class _CaptionPanelState extends State<CaptionPanel> with TickerProviderStateMix
               Colors2(value: s['strokeColor'] as String? ?? '#000000', onChanged: (v) => _all({'strokeColor': v})),
               FilterChip(label: const Text('CAPITALS'), selected: s['caps'] == true, onSelected: (v) => _all({'caps': v})),
             ]),
-          3 => ListView(padding: pad, children: [
+          3 => ListView(key: const PageStorageKey('caption movement'), padding: pad, children: [
               const Label('Each word'),
-              Choices(options: kWordIn, value: s['wordIn'] as String? ?? 'none', onChanged: (v) {
-                _all({'wordIn': v});
-                if (!c.playing) c.togglePlay();
-              }),
+              LetterChoices(
+                  options: kWordIn, value: s['wordIn'] as String? ?? 'none', says: 'Word by word', cache: cache, beat: _beat,
+                  look: (k) => {'wordIn': k, 'wordMode': 'stack', 'wide': .9, 'wordColor': '#FFFFFF'},
+                  onChanged: (v) {
+                    _all({'wordIn': v});
+                    if (!c.playing) c.togglePlay();
+                  }),
+              const SizedBox(height: 8),
               Text('Words come in like this when they stack up, when one word is shown at a time, and when they are spoken.', style: TextStyle(fontSize: 12, color: Look.black.dim)),
               const Label('The whole caption'),
-              Choices(
+              MoveChoices(
+                  when: 'in', letters: true, first: 4, cache: cache, beat: _beat,
                   options: const {'none': 'None', 'fade': 'Fade', 'pop': 'Pop', 'slideUp': 'Slide up', 'slideLeft': 'Slide in', 'zoom': 'Zoom', 'spin': 'Spin'},
                   value: s['in'] as String? ?? 'none',
                   onChanged: (v) => _all({'in': v})),
               const Label('All the time'),
-              Choices(
+              MoveChoices(
+                  when: 'loop', letters: true, first: 2, cache: cache, beat: _beat,
                   options: const {'none': 'None', 'pulse': 'Pulse', 'wiggle': 'Wiggle', 'float': 'Float', 'bounce': 'Bounce', 'shake': 'Shake'},
                   value: s['loop'] as String? ?? 'none',
                   onChanged: (v) => _all({'loop': v})),
             ]),
-          4 => ListView(padding: pad, children: [
+          4 => ListView(key: const PageStorageKey('caption effects'), padding: pad, children: [
               const Label('Text effect'),
-              Choices(options: kTextFx, value: s['fx'] as String? ?? 'none', onChanged: (v) => _all({'fx': v})),
+              LetterChoices(options: kTextFx, value: s['fx'] as String? ?? 'none', cache: cache, beat: _beat, look: fxLook, onChanged: (v) => _all({'fx': v})),
               if (const {'neon', 'glow', 'halo'}.contains(s['fx'])) ...[
                 const Label('Colour of the light'),
                 Colors2(value: s['glowColor'] as String? ?? '', onChanged: (v) => _all({'glowColor': v})),
               ],
+              const SizedBox(height: 8),
               Setting('Shadow', n('shadow', 0), 0, .5, (v) => _all({'shadow': v}), percent: true),
               Colors2(value: s['shadowColor'] as String? ?? '#000000', onChanged: (v) => _all({'shadowColor': v})),
             ]),
-          _ => ListView(padding: pad, children: [
+          _ => ListView(key: const PageStorageKey('caption background'), padding: pad, children: [
               const Label('Shape'),
-              Choices(
+              LetterChoices(
                   options: kBoxModes,
                   value: boxMode,
-                  onChanged: (v) => _all(v == 'none' ? {'box': ''} : {'boxMode': v, 'box': box.isNotEmpty ? box : v == 'outline' || v == 'reverse' ? '#FFFFFF' : v == 'underline' ? '#FFD60A' : '#CC101418'})),
+                  says: 'Your words',
+                  first: 5,
+                  cache: cache,
+                  beat: _beat,
+                  look: boxLook,
+                  onChanged: (v) => _all(v == 'none' ? {'box': ''} : {'boxMode': v, 'box': box.isNotEmpty ? box : boxColour(v)})),
               const Label('Colour'),
               Colors2(value: box, none: true, onChanged: (v) => _all({'box': v})),
               Setting('Rounded corners', n('radius', .2), 0, 1, (v) => _all({'radius': v}), percent: true),
               Text('Reverse cuts the letters out of the box, so that your video shows through them.', style: TextStyle(fontSize: 12, color: Look.black.dim)),
             ]),
-        },
+        })),
       ),
     ]);
   }
@@ -517,8 +525,8 @@ class _CaptionPanelState extends State<CaptionPanel> with TickerProviderStateMix
                   ])
             : GridView.builder(
                 key: PageStorageKey('captions $_kind'),
-                padding: const EdgeInsets.fromLTRB(12, 2, 12, 12),
-                gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: 3, childAspectRatio: 1.32, mainAxisSpacing: 6, crossAxisSpacing: 8),
+                padding: const EdgeInsets.fromLTRB(14, 4, 14, 14),
+                gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: 3, childAspectRatio: CardGrid.usual, mainAxisSpacing: 7, crossAxisSpacing: 8),
                 itemCount: shown.length,
                 itemBuilder: (_, i) => _look(shown[i].$1, shown[i].$2),
               ),
@@ -526,35 +534,12 @@ class _CaptionPanelState extends State<CaptionPanel> with TickerProviderStateMix
     ]);
   }
 
-  Widget _look(int i, CaptionLook l) => Semantics(
+  Widget _look(int i, CaptionLook l) => StyleCard(
         key: ValueKey('caption ${l.name}'),
-        button: true,
-        label: l.name,
-        excludeSemantics: true,
+        name: l.name,
+        selected: false,
         onTap: () => _wear(l.whole, many: l.many),
-        child: GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onTap: () => _wear(l.whole, many: l.many),
-          child: Column(children: [
-            Expanded(
-              child: ClipRRect(
-                borderRadius: BorderRadius.circular(9),
-                child: ColoredBox(
-                  color: const Color(0xFF5A6480),
-                  child: SizedBox.expand(
-                    child: _drawn == null
-                        ? Center(
-                            child: Text(l.whole['caps'] == true ? 'WORDS' : 'Words',
-                                style: fontStyle(l.whole['font']! as String, bold: false).copyWith(color: colorOf(l.whole['color']! as String), fontSize: 17)))
-                        : MovingPicture('$_drawn/$i.jpg', _frames, _frame),
-                  ),
-                ),
-              ),
-            ),
-            const SizedBox(height: 3),
-            Text(l.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 11, color: Look.black.dim)),
-          ]),
-        ),
+        child: LetterCard(style: l.whole, says: l.many ? 'Words come one by one' : 'This is my story', photo: i, cache: c.app.cache, frame: _beat.frame),
       );
 
   Widget _position(p.Clip first) {

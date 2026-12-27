@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import '../core/editor_controller.dart';
 import '../core/look.dart';
 import '../core/project.dart' as p;
+import 'cards.dart';
 import 'gallery.dart';
 import 'look_sheet.dart';
 import 'parts.dart';
@@ -173,21 +174,30 @@ class _MotionSheetState extends State<MotionSheet> with ClipEditing {
               if (k.animated) TextButton(onPressed: () => _try(c.clearAnimation(k)), child: const Text('Remove all')),
             ]),
             const Label('Movement to the next point'),
-            Choices(
-                options: const {'linear': 'Even', 'easeIn': 'Ease in', 'easeOut': 'Ease out', 'easeInOut': 'Smooth', 'bounce': 'Bounce', 'hold': 'Jump'},
-                value: _ease,
-                onChanged: (v) => setState(() => _ease = v)),
+            BeatBox(
+              controller: c,
+              builder: (_, beat) => CardGrid([
+                for (final e in const {'linear': 'Even', 'easeIn': 'Ease in', 'easeOut': 'Ease out', 'easeInOut': 'Smooth', 'bounce': 'Bounce', 'hold': 'Jump'}.entries)
+                  StyleCard(key: ValueKey('card ${e.key}'), name: e.value, selected: e.key == _ease, onTap: () => setState(() => _ease = e.key), child: EaseCard(e.key, beat.frame)),
+              ]),
+            ),
+            const SizedBox(height: 8),
             Setting('Size', k.valueAt('scale', at).clamp(.05, 4), .05, 4, (v) => set({'scale': v}), percent: true),
             Setting('Turn', k.valueAt('rotation', at).clamp(-180, 180), -180, 180, (v) => set({'rotation': v}), unit: '°'),
             Setting('Left - right', k.valueAt('x', at).clamp(-1, 1), -1, 1, (v) => set({'x': v}), percent: true),
             Setting('Up - down', k.valueAt('y', at).clamp(-1, 1), -1, 1, (v) => set({'y': v}), percent: true),
             const Label('Slow camera move'),
-            Wrap(spacing: 8, children: [
-              ActionChip(label: const Text('Zoom in'), onPressed: () => _try(c.drift(k))),
-              ActionChip(label: const Text('Zoom out'), onPressed: () => _try(c.drift(k, fromScale: 1.2, toScale: 1))),
-              ActionChip(label: const Text('Drift left'), onPressed: () => _try(c.drift(k, fromScale: 1.2, toScale: 1.2, fromX: .08, toX: -.08))),
-              ActionChip(label: const Text('Drift right'), onPressed: () => _try(c.drift(k, fromScale: 1.2, toScale: 1.2, fromX: -.08, toX: .08))),
-            ]),
+            BeatBox(
+              controller: c,
+              builder: (_, beat) => CardGrid(columns: 4, [
+                for (final (i, (name, a, b, x, y)) in const [('Zoom in', 1.0, 1.2, .0, .0), ('Zoom out', 1.2, 1.0, .0, .0), ('Drift left', 1.2, 1.2, .08, -.08), ('Drift right', 1.2, 1.2, -.08, .08)].indexed)
+                  StyleCard(
+                      name: name,
+                      selected: false,
+                      onTap: () => _try(c.drift(k, fromScale: a, toScale: b, fromX: x, toX: y)),
+                      child: DriftCard(i + 4, beat.frame, fromScale: a, toScale: b, fromX: x, toX: y)),
+              ]),
+            ),
           ]),
         );
       });
@@ -229,19 +239,22 @@ class _FrameSheetState extends State<FrameSheet> with ClipEditing {
           if (error != null) toast(context, error, above: 340);
         }, percent: true),
         const Label('Mix with the picture below'),
-        Choices(
-            options: const {'normal': 'Normal', 'overlay': 'Overlay', 'screen': 'Screen', 'multiply': 'Multiply', 'lighten': 'Lighten', 'darken': 'Darken', 'softLight': 'Soft light'},
-            value: k.json['blendMode'] as String,
-            onChanged: (v) => run('setClipProperties', {'blendMode': v})),
+        CardGrid([
+          for (final e in const {'normal': 'Normal', 'overlay': 'Overlay', 'screen': 'Screen', 'multiply': 'Multiply', 'lighten': 'Lighten', 'darken': 'Darken', 'softLight': 'Soft light'}.entries)
+            StyleCard(key: ValueKey('card ${e.key}'), name: e.value, selected: e.key == k.json['blendMode'], onTap: () => run('setClipProperties', {'blendMode': e.key}), child: BlendCard(e.key)),
+        ]),
+        const SizedBox(height: 8),
         Setting('Fade in', (k.json['fadeInUs'] as int) / 1e6, 0, 5, (v) => run('setClipProperties', {'fadeInSec': v}), unit: ' s'),
         Setting('Fade out', (k.json['fadeOutUs'] as int) / 1e6, 0, 5, (v) => run('setClipProperties', {'fadeOutSec': v}), unit: ' s'),
         if (!k.onMain && !k.isText) ...[
           const Label('Small window'),
-          Wrap(spacing: 8, children: [
-            for (final e in _places.entries)
-              ActionChip(
-                  label: Text(e.key),
-                  onPressed: () {
+          CardGrid([
+            for (final (i, e) in _places.entries.indexed)
+              StyleCard(
+                  name: e.key,
+                  selected: false,
+                  child: WindowCard(i, e.value.$1, e.value.$2, e.key == 'Centre' ? .7 : .4),
+                  onTap: () {
                     final error = c.edit('batch', {
                       'commands': [
                         {
@@ -350,10 +363,10 @@ class RatioSheet extends StatelessWidget {
     return SheetFrame(
       title: 'Aspect ratio',
       child: ListView(padding: const EdgeInsets.fromLTRB(16, 0, 16, 16), children: [
-        Choices(
-            options: const {'9:16': '9:16', '16:9': '16:9', '1:1': '1:1', '4:5': '4:5', '2.35:1': '2.35:1'},
-            value: controller.project.ratio,
-            onChanged: (v) => set({'ratio': v})),
+        CardGrid(columns: 5, shape: 1, [
+          for (final (i, r) in const ['9:16', '16:9', '1:1', '4:5', '2.35:1'].indexed)
+            StyleCard(name: r, selected: r == controller.project.ratio, onTap: () => set({'ratio': r}), child: ShapeCard(i, p.ratioOf(r))),
+        ]),
         const Label('Background'),
         Wrap(spacing: 8, children: [
           ChoiceChip(label: const Text('Blurred video'), selected: bg['type'] == 'blur', onSelected: (_) => set({'background': {'type': 'blur'}})),
@@ -369,12 +382,15 @@ class RatioSheet extends StatelessWidget {
             value: bg['type'] == 'solid' ? bg['color'] as String? ?? '' : '',
             onChanged: (v) => set({'background': {'type': 'solid', 'color': v}})),
         const Label('Two colours'),
-        Wrap(spacing: 8, children: [
+        CardGrid(columns: 5, shape: 1, [
           for (final e in _gradients.entries)
-            ChoiceChip(
-                label: Text(e.key),
+            StyleCard(
+                name: e.key,
                 selected: bg['type'] == 'gradient' && bg['from'] == e.value.$1,
-                onSelected: (_) => set({'background': {'type': 'gradient', 'from': e.value.$1, 'to': e.value.$2}})),
+                onTap: () => set({'background': {'type': 'gradient', 'from': e.value.$1, 'to': e.value.$2}}),
+                child: DecoratedBox(
+                    decoration: BoxDecoration(
+                        gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [colorOf(e.value.$1), colorOf(e.value.$2)])))),
         ]),
       ]),
     );

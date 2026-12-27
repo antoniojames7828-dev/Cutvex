@@ -1,0 +1,73 @@
+Photos behind the previews in the app. Every one may be used, changed and sold inside an app: all are released under
+Creative Commons Zero (CC0 1.0, https://creativecommons.org/publicdomain/zero/1.0/), which asks for nothing in return.
+Checked on 27 December 2026 in the list of github.com/gudoshnikovn/libphash-site-corpus, which names author, licence and page
+of each file; the licence can be read again on that page. None of them shows a person who can be recognised.
+
+== alpine_peaks
+snow_path.jpg
+  Title:   Main Range Track, Kosciuszko National Park 12.jpg
+  Author:  Dhx1
+  Licence: CC0 1.0
+  Source:  https://commons.wikimedia.org/wiki/File:Main_Range_Track,_Kosciuszko_National_Park_12.jpg
+  SHA-256: 86cf7e1cd10b50a4e587a1c0ab9c1ba5840b5885e674b23826ee9075a4bf0b33
+
+tian_shan.jpg
+  Title:   Tian Shan in Kyrgyzstan 02.jpg
+  Author:  Bgag
+  Licence: CC0 1.0
+  Source:  https://commons.wikimedia.org/wiki/File:Tian_Shan_in_Kyrgyzstan_02.jpg
+  SHA-256: 5772ec41e68545c1f7686463cd47a636d35aa308e3293eb3e0f208daa48fa7be
+
+winter_river.jpg
+  Title:   Mt Hiei Winter.JPG
+  Author:  Hahifuheho
+  Licence: CC0 1.0
+  Source:  https://commons.wikimedia.org/wiki/File:Mt_Hiei_Winter.JPG
+  SHA-256: 4019b8cb9241c9a76e88e2f12eea5b4b473733bfe3da5095a4decc302127c1fc
+
+peaks_in_clouds.jpg
+  Title:   Scuol-Motta Naluns, 15-09-2023. (actm.) 01.jpg
+  Author:  Agnes Monkelbaan
+  Licence: CC0 1.0
+  Source:  https://commons.wikimedia.org/wiki/File:Scuol-Motta_Naluns,_15-09-2023._(actm.)_01.jpg
+  SHA-256: 701b157e03abb35553f3d068540808149ba0ef3fab63d5f5c624ce1f1a8ae84e
+
+== coastal_towers
+dark_lighthouse.jpg
+  Title:   Rivinletto Light Haukipudas Oulu 20140406.JPG
+  Author:  Estormiz
+  Licence: CC0 1.0
+  Source:  https://commons.wikimedia.org/wiki/File:Rivinletto_Light_Haukipudas_Oulu_20140406.JPG
+  SHA-256: e467e3ac3df60971e37d49c2f4fc79d9dc6e98994c583910b03ab7c8fcc13889
+
+white_lighthouse.jpg
+  Title:   HolburnHead.jpg
+  Author:  Gestumblindi
+  Licence: CC0 1.0
+  Source:  https://commons.wikimedia.org/wiki/File:HolburnHead.jpg
+  SHA-256: c078071886d73eec6e3fbf35bbeb7efe6138cd041b8c40110fbc02186a3ca77d
+
+kullen_lighthouse.jpg
+  Title:   Kullens fyr 2.jpg
+  Author:  This image was produced by me, David Castor (user:dcastor). The pictures I submit to the Wikipedia Project are released to the public domain. This gives you the right to use them in any way you like, without any kind of notification. This said, I would still appreciate to be mentioned as the originator whenever you think it complies well with your use of the picture. A message to me about how it has been used would also be welcome. You are obviously not required to respond to these wishes of mine, just in a friendly manner encouraged to. (All my photos are placed in Category:Images by David Castor or a subcategory thereof.)
+  Licence: CC0 1.0
+  Source:  https://commons.wikimedia.org/wiki/File:Kullens_fyr_2.jpg
+  SHA-256: ed983d93ecbf49f4734a8b926eae3e948e65902580f3c7ec983198737497e4e5
+
+red_rocks.jpg
+  Title:   Stångehuvud red granite cliffs 12.jpg
+  Author:  W.carter
+  Licence: CC0 1.0
+  Source:  https://commons.wikimedia.org/wiki/File:St%C3%A5ngehuvud_red_granite_cliffs_12.jpg
+  SHA-256: 9efa3cac9b26d9a99e2db7aa829fa20ac994a13b6d0c80e88757508171524b24
+
+== dusk_skylines
+evening_lake.jpg
+  Title:   Khao Sok National Park View.JPG
+  Author:  Velatrix
+  Licence: CC0 1.0
+  Source:  https://commons.wikimedia.org/wiki/File:Khao_Sok_National_Park_View.JPG
+  SHA-256: 70d115150742e0af7d651dea90ee146b7b87a7fc70d6b76613eb0845e263fcda
+
+== studio_portraits
+Empty: no portrait with clear consent of the person was found.

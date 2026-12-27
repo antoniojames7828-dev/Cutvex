@@ -8,6 +8,7 @@ import 'package:flutter/services.dart';
 import '../core/editor_controller.dart';
 import '../core/look.dart';
 import '../core/media.dart';
+import 'cards.dart';
 import 'parts.dart';
 
 /// Chooses a moment, adds a title, and saves the picture as cover and in the gallery.
@@ -147,13 +148,22 @@ class _CoverScreenState extends State<CoverScreen> {
                     maxLength: 80,
                     decoration: const InputDecoration(border: OutlineInputBorder(), labelText: 'Title on the cover'),
                     onChanged: (_) => _draw()),
-                Choices(
-                    options: {for (final k in _looks.keys) k: k},
-                    value: _look,
-                    onChanged: (v) {
-                      setState(() => _look = v);
-                      _draw();
-                    }),
+                BeatBox(
+                  controller: _c,
+                  builder: (_, beat) => CardGrid([
+                    for (final (i, e) in _looks.entries.indexed)
+                      StyleCard(
+                          key: ValueKey('card ${e.key}'),
+                          name: e.key,
+                          selected: e.key == _look,
+                          onTap: () {
+                            setState(() => _look = e.key);
+                            _draw();
+                          },
+                          child: LetterCard(style: {'bold': true, 'color': '#FFFFFF', ...e.value, 'wordMode': 'off', 'size': .2}, says: 'Title', photo: i, cache: _c.app.cache, frame: beat.frame)),
+                  ]),
+                ),
+                const SizedBox(height: 8),
                 Setting('Height of the title', _y, -.42, .42, (v) {
                   setState(() => _y = v);
                   _draw();

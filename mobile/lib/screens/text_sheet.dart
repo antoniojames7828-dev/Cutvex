@@ -1,6 +1,6 @@
 import 'dart:io';
-
 import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -11,7 +11,9 @@ import '../core/look.dart';
 import '../core/media.dart';
 import '../core/project.dart' as p;
 import '../core/subtitles.dart';
+import 'cards.dart';
 import 'parts.dart';
+import 'style_panels.dart' show Beat;
 
 const captionStyle = {'caption': true, 'size': .062, 'bold': true, 'stroke': .07, 'strokeColor': '#000000'};
 
@@ -110,10 +112,7 @@ class AddTextSheet extends StatelessWidget {
             ),
           ]),
           const Label('Templates'),
-          Wrap(spacing: 8, runSpacing: 8, children: [
-            for (final (name, text, style, y, x) in _templates)
-              ActionChip(label: Text(name), onPressed: () => _add(context, text, style, y, x)),
-          ]),
+          BeatBox(controller: controller, builder: (context, beat) => _ready(controller, beat, null, (t) => _add(context, t.$2, t.$3, t.$4, t.$5))),
           const Label('Subtitle files'),
           Wrap(spacing: 8, runSpacing: 8, children: [
             ActionChip(label: const Text('Import .srt or .vtt'), onPressed: () => _import(context)),
@@ -153,6 +152,7 @@ class _TextPanelState extends State<TextPanel> {
   late final _text = TextEditingController(text: _clip?.text);
   final _focus = FocusNode();
   int _tab = 0;
+  late final _beat = Beat(widget.controller);
 
   p.Clip? get _clip => widget.controller.clip(widget.clipId);
 
@@ -174,6 +174,7 @@ class _TextPanelState extends State<TextPanel> {
 
   @override
   void dispose() {
+    _beat.dispose();
     _text.dispose();
     _focus.dispose();
     super.dispose();
@@ -215,15 +216,15 @@ class _TextPanelState extends State<TextPanel> {
   Widget build(BuildContext context) {
     final c = _clip;
     if (c == null) return const SizedBox(height: 40);
-    final s = c.style;
+    final s = c.style, cache = widget.controller.app.cache;
     double n(String k, double d) => (s[k] as num?)?.toDouble() ?? d;
     final animate = ListView(padding: const EdgeInsets.fromLTRB(16, 4, 16, 16), children: [
       const Label('In'),
-      Choices(options: {..._edges}..removeWhere((k, _) => k == 'type' && !c.isText), value: s['in'] as String? ?? 'none', onChanged: (v) => _move('in', v)),
+      MoveChoices(when: 'in', letters: c.isText, cache: cache, beat: _beat, options: {..._edges}..removeWhere((k, _) => k == 'type' && !c.isText), value: s['in'] as String? ?? 'none', onChanged: (v) => _move('in', v)),
       const Label('Out'),
-      Choices(options: {..._edges}..removeWhere((k, _) => k == 'type' && !c.isText), value: s['out'] as String? ?? 'none', onChanged: (v) => _move('out', v)),
+      MoveChoices(when: 'out', letters: c.isText, first: 4, cache: cache, beat: _beat, options: {..._edges}..removeWhere((k, _) => k == 'type' && !c.isText), value: s['out'] as String? ?? 'none', onChanged: (v) => _move('out', v)),
       const Label('All the time'),
-      Choices(options: _loops, value: s['loop'] as String? ?? 'none', onChanged: (v) => _move('loop', v)),
+      MoveChoices(when: 'loop', letters: c.isText, first: 7, cache: cache, beat: _beat, options: _loops, value: s['loop'] as String? ?? 'none', onChanged: (v) => _move('loop', v)),
       Setting('In and out length', n('animSec', .5), .1, 3, (v) => _style({'animSec': v}), unit: ' s'),
       if (c.isDoodle) Setting('Draw itself for', n('drawSec', 0), 0, 5, (v) => _style({'drawSec': v}), unit: ' s'),
     ]);
@@ -274,9 +275,9 @@ class _TextPanelState extends State<TextPanel> {
       ),
       Expanded(
         child: switch (_tab) {
-          1 => FontList(
+          1 => FontCards(
               value: s['font'] as String? ?? '',
-              added: widget.controller.app.fonts,
+              groups: {'Fonts': allFonts(widget.controller.app.fonts)},
               onChanged: (v) => _style(useFont(v)),
               onAdd: _addFont),
           2 => ListView(padding: const EdgeInsets.fromLTRB(16, 4, 16, 16), children: [
@@ -301,25 +302,25 @@ class _TextPanelState extends State<TextPanel> {
               Setting('Shadow', n('shadow', 0), 0, .5, (v) => _style({'shadow': v}), percent: true),
               Colors2(value: s['shadowColor'] as String? ?? '#000000', onChanged: (v) => _style({'shadowColor': v})),
               const Label('Text effect'),
-              Choices(options: kTextFx, value: s['fx'] as String? ?? 'none', onChanged: (v) => _style({'fx': v})),
+              LetterChoices(options: kTextFx, value: s['fx'] as String? ?? 'none', cache: cache, beat: _beat, look: fxLook, onChanged: (v) => _style({'fx': v})),
               if (const {'neon', 'glow', 'halo'}.contains(s['fx'])) Colors2(value: s['glowColor'] as String? ?? '', onChanged: (v) => _style({'glowColor': v})),
               const Label('Words come in'),
-              Choices(options: kWordIn, value: s['wordIn'] as String? ?? 'none', onChanged: (v) => _style({'wordIn': v})),
+              LetterChoices(
+                  options: kWordIn, value: s['wordIn'] as String? ?? 'none', says: 'Word by word', first: 3, cache: cache, beat: _beat,
+                  look: (k) => {'wordIn': k, 'wordMode': 'stack', 'wide': .9, 'wordColor': '#FFFFFF'}, onChanged: (v) => _style({'wordIn': v})),
               const Label('Background'),
-              Choices(
+              LetterChoices(
                   options: {...kBoxModes}..remove('none'),
-                  value: s['boxMode'] as String? ?? 'block',
-                  onChanged: (v) => _style({'boxMode': v, if ((s['box'] as String? ?? '').isEmpty) 'box': '#CC101418'})),
+                  value: (s['box'] as String? ?? '').isEmpty ? '' : s['boxMode'] as String? ?? 'block',
+                  says: 'Your words', first: 5, cache: cache, beat: _beat, look: boxLook,
+                  onChanged: (v) => _style({'boxMode': v, if ((s['box'] as String? ?? '').isEmpty) 'box': boxColour(v)})),
               Colors2(value: s['box'] as String? ?? '', none: true, onChanged: (v) => _style({'box': v})),
               Setting('Rounded corners', n('radius', .2), 0, 1, (v) => _style({'radius': v}), percent: true),
             ]),
           3 => animate,
           _ => ListView(padding: const EdgeInsets.fromLTRB(16, 4, 16, 16), children: [
               const Label('Ready-made looks'),
-              Wrap(spacing: 8, runSpacing: 4, children: [
-                for (final (name, _, look, _, _) in _templates)
-                  ActionChip(label: Text(name), onPressed: () => _style({..._blank, ...look})),
-              ]),
+              _ready(widget.controller, _beat, s, (t) => _style({..._blank, ...t.$3})),
             ]),
         },
       ),
@@ -327,66 +328,22 @@ class _TextPanelState extends State<TextPanel> {
   }
 }
 
+/// The finished looks as moving cards.
+Widget _ready(EditorController c, Beat beat, Map<String, dynamic>? now, ValueChanged<(String, String, Map<String, Object?>, double, double)> onTap) => CardGrid([
+      for (final (i, t) in _templates.indexed)
+        StyleCard(
+          key: ValueKey('card ${t.$1}'),
+          name: t.$1,
+          selected: now != null && t.$3.entries.every((e) => now[e.key] == e.value),
+          onTap: () => onTap(t),
+          child: LetterCard(
+              style: {..._blank, 'wordMode': 'off', ...t.$3, 'size': math.min(.2, (t.$3['size']! as double) * 1.8)}, says: t.$2, photo: i + 1, cache: c.app.cache, frame: beat.frame),
+        ),
+    ]);
+
 /// Every setting of a look at its starting value, so that nothing of the look before stays behind.
 const _blank = <String, Object?>{
   'font': '', 'bold': true, 'italic': false, 'color': '#FFFFFF', 'color2': '', 'stroke': 0.0, 'strokeColor': '#000000', 'shadow': 0.0,
   'shadowColor': '#000000', 'box': '', 'radius': .2, 'spacing': 0.0, 'align': 'center', 'in': 'none', 'out': 'none', 'loop': 'none',
   'fx': 'none', 'glowColor': '', 'boxMode': 'block', 'wordIn': 'none',
 };
-
-/// Every font, written in itself.
-class FontList extends StatelessWidget {
-  final String value;
-  final Map<String, String> added;
-  final ValueChanged<String> onChanged;
-  final VoidCallback? onAdd;
-  final ScrollPhysics? physics;
-
-  /// Shows only these.
-  final Map<String, String>? only;
-  const FontList({super.key, this.only, required this.value, required this.added, required this.onChanged, this.onAdd, this.physics});
-
-  @override
-  Widget build(BuildContext context) {
-    final fonts = only ?? allFonts(added);
-    return GridView.count(
-      crossAxisCount: 3,
-      childAspectRatio: 2.4,
-      mainAxisSpacing: 8,
-      crossAxisSpacing: 8,
-      shrinkWrap: physics != null,
-      physics: physics,
-      padding: const EdgeInsets.fromLTRB(14, 8, 14, 14),
-      children: [
-        for (final e in fonts.entries)
-          Semantics(
-            button: true,
-            selected: e.key == value,
-            child: InkWell(
-              borderRadius: BorderRadius.circular(10),
-              onTap: () => onChanged(e.key),
-              child: Container(
-                alignment: Alignment.center,
-                padding: const EdgeInsets.symmetric(horizontal: 6),
-                decoration: BoxDecoration(
-                    color: Look.black.line,
-                    borderRadius: BorderRadius.circular(10),
-                    border: Border.all(color: e.key == value ? Colors.white : Colors.transparent, width: 2)),
-                child: FittedBox(fit: BoxFit.scaleDown, child: Text(e.value, maxLines: 1, style: fontStyle(e.key, bold: false).copyWith(fontSize: 16))),
-              ),
-            ),
-          ),
-        if (onAdd != null)
-          InkWell(
-            borderRadius: BorderRadius.circular(10),
-            onTap: onAdd,
-            child: Container(
-              alignment: Alignment.center,
-              decoration: BoxDecoration(borderRadius: BorderRadius.circular(10), border: Border.all(color: Look.black.dim)),
-              child: const Row(mainAxisAlignment: MainAxisAlignment.center, children: [Icon(Icons.add_rounded, size: 18), Text(' Your font')]),
-            ),
-          ),
-      ],
-    );
-  }
-}

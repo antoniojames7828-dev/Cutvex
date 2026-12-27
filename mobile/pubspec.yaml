@@ -26,6 +26,7 @@ flutter:
     - assets/fonts/LICENSES.txt
     - assets/brand/
     - assets/samples/
+    - assets/photos/
     - assets/styles/effects/
     - assets/styles/transitions/
     - assets/styles/filters/

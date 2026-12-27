@@ -169,24 +169,24 @@ object Lettering {
         val n = word.findAll(says).count()
         for ((i, s) in styles.withIndex()) {
             val f = java.io.File(paths[i]); if (f.exists()) continue
-            val out = Bitmap.createBitmap(w * frames, h, Bitmap.Config.RGB_565); val c = Canvas(out)
+            val out = Bitmap.createBitmap(w * frames, h, Bitmap.Config.ARGB_8888); val c = Canvas(out)   // see-through: the app shows a photo behind it
             val gap = 1500000L / n
             s.put("wordsUs", org.json.JSONArray().apply { for (k in 0 until n) put(k * gap) })
-            val canvasW = (w / .92f).toInt(); val big = maxOf(w, h) * 2
+            val board = s.optString("boxMode") == "board"; val canvasW = if (board) w else (w / .92f).toInt(); val big = if (board) h else maxOf(w, h) * 2
+            val lasts = s.optLong("lastsUs", 60000000L)   // short for a text that shows how it leaves
             for (k in 0 until frames) {
                 val us = 60000L + 1700000L * k / frames
                 c.save(); c.clipRect(k * w, 0, (k + 1) * w, h)
-                c.drawRect(k * w * 1f, 0f, (k + 1f) * w, h * 1f, Paint().apply { shader = LinearGradient(k * w * 1f, 0f, k * w + w * 1f, h * 1f, 0xFF52607C.toInt(), 0xFF8A6F86.toInt(), Shader.TileMode.CLAMP) })
                 var now = 0; for (q in 0 until n) if (q * gap <= us) now = q
-                val pose = Drawn.pose(s, us, 60000000)
-                val t = Drawn.text(says, s, canvasW, big, says.length, now, us)
-                val z = minOf(1f, w * .94f / t.width, h * .96f / t.height) * pose.scale
+                val pose = Drawn.pose(s, us, lasts)
+                val t = Drawn.text(says, s, canvasW, big, ceil(says.length * pose.letters).toInt(), now, us)
+                val z = (if (board) 1f else minOf(1f, w * .94f / t.width, h * .96f / t.height)) * pose.scale
                 val m = android.graphics.Matrix().apply { setTranslate(-t.width / 2f, -t.height / 2f); postScale(z, z); postRotate(pose.turn); postTranslate(k * w + w / 2f + pose.x * w, h / 2f + pose.y * h) }
                 c.drawBitmap(t, m, Paint(Paint.FILTER_BITMAP_FLAG).apply { alpha = (255 * pose.opacity.coerceIn(0f, 1f)).toInt() })
                 t.recycle(); c.restore()
             }
             f.parentFile?.mkdirs(); val tmp = java.io.File(f.path + ".part")
-            tmp.outputStream().use { out.compress(Bitmap.CompressFormat.JPEG, 82, it) }; tmp.renameTo(f); out.recycle()
+            tmp.outputStream().use { @Suppress("DEPRECATION") out.compress(Bitmap.CompressFormat.WEBP, 88, it) }; tmp.renameTo(f); out.recycle()
         }
     }
 }
