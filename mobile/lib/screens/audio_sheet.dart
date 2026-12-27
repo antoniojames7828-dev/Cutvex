@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../core/editor_controller.dart';
+import '../core/items.dart';
 import '../core/look.dart';
 import '../core/media.dart';
 import '../core/project.dart' as p;
