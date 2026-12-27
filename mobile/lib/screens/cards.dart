@@ -419,7 +419,7 @@ class _Blend extends CustomPainter {
   final BlendMode mode;
   final ImageConfiguration where;
   final ValueNotifier<ImageInfo?> _seen;
-  _Blend(this.image, this.mode, this.where) : this._(image, mode, where, ValueNotifier(null));
+  _Blend(ImageProvider image, BlendMode mode, ImageConfiguration where) : this._(image, mode, where, ValueNotifier(null));
   _Blend._(this.image, this.mode, this.where, this._seen) : super(repaint: _seen) {
     late final ImageStreamListener l;
     final stream = image.resolve(where);
