@@ -339,7 +339,11 @@ class _TimelineViewState extends State<TimelineView> with SingleTickerProviderSt
               child: const IgnorePointer(child: ColoredBox(color: Colors.white)),
             ),
           if (_held == null && _trimId == null && _down < _clipH)
-            Positioned(right: 8, top: _clipTop + (_clipH - 32) / 2 - _down, child: _add()),
+            Positioned(right: 8, top: _clipTop + (_clipH - 32) / 2 - _down, child: Watch<bool>(
+                // It makes way for the handle of a chosen clip.
+                on: _c.playhead,
+                read: () => _c.selected?.onMain == true && (centre + _x(_c.selected!.endUs - _c.playhead.value) - (width - 26)).abs() < 44,
+                build: (_, near) => near ? const SizedBox.shrink() : _add())),
           if (menu) Positioned(left: 6, right: 6, bottom: 4, height: _menuH, child: Center(child: _menu())),
           if (maxDown > 0 && _held == null)
             Positioned(

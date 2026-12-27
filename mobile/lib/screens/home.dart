@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 
 import '../core/app_state.dart';
 import '../core/look.dart';
+import '../core/templates.dart' show kTemplates;
 import '../core/media.dart';
 import '../core/project.dart' as p;
 import '../core/template_kit.dart';
@@ -138,7 +139,7 @@ class _HomeScreenState extends State<HomeScreen> {
         ]),
         const SizedBox(height: 12),
         Row(children: [
-          Expanded(child: _wide('Templates', '20 designs to fill', Icons.dashboard_customize_rounded, k, _template)),
+          Expanded(child: _wide('Templates', '${kTemplates.length} designs to fill', Icons.dashboard_customize_rounded, k, _template)),
           const SizedBox(width: 12),
           Expanded(child: _wide('AI video', 'From an idea', Icons.movie_filter_rounded, k, () => _open(_s.newDraftId(), create: true))),
         ]),
