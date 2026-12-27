@@ -36,7 +36,7 @@ over = [new(startUs=(10 + i * 40) * S, sourceOutUs=6 * S, props={**clip["props"]
 j["tracks"] += [{"kind": k, "muted": False, "hidden": False, "clips": c} for k, c in (("overlay", over), ("text", titles), ("text", captions), ("audio", [sound("music.m4a", 180)]), ("audio", [sound("voice.m4a", 170)]))]
 j["nextId"] = n + 10; j["playheadUs"] = 0
 open("draft.json", "w").write(json.dumps(j)); adb("push", "draft.json", f"{home}/draft.json")
-adb("shell", f"rm -f {home}/draft.json.bak; chown -R $(stat -c %u:%g {base}) {home}; restorecon -R {home}")
+adb("shell", f"rm -f {home}/draft.json.bak; chown -R $(stat -c %u:%g {base}) {home}; restorecon -R {home}; chcon -R $(stat -c %C {base}) {home}")
 adb("shell", f"am start -W -n {APP}/.MainActivity"); time.sleep(8)
 opened = [b for t, b in wait(r"03:0\d|3:0\d", 60)]; press(opened[0])
 wait("^Clip 1", 60); time.sleep(15); shot("long-project")
@@ -89,7 +89,7 @@ tap("^Play$"); time.sleep(8); tap("^Pause$|^Play$"); time.sleep(2)
 tap("^Undo$", 5) if [1 for t, _ in nodes() if t == "Undo"] else None; time.sleep(2)
 
 # The panel for transitions: the piece around the seam repeats while the cards move and the list is scrolled.
-none(); tap("^Close project$"); time.sleep(4); tap(r"03:0\d|3:0\d"); wait("^Clip 1", 60); time.sleep(8); aim()
+none(); tap("^Close project$"); time.sleep(4); tap(r"03:0\d|3:0\d"); wait("^Clip ", 60); time.sleep(8); aim()
 for _ in range(5): swipe(.3, .85, 300)
 for _ in range(9):
     if [1 for t, _ in nodes() if t.startswith("Seam 1")]: break

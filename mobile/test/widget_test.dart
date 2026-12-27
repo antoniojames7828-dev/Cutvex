@@ -345,11 +345,15 @@ void main() {
   testWidgets('text, stickers, drawing and sound', (t) async {
     await start(t);
     await tool(t, 'Text');
+    await t.ensureVisible(find.text('Lower third'));
+    await settle(t);
     await t.tap(find.text('Lower third'));
     await settle(t);
     await t.enterText(find.byType(TextField), 'Ada\nEngineer');
     await settle(t);
     await t.tap(find.text('Animation'));
+    await settle(t);
+    await t.ensureVisible(find.text('Pop').first);
     await settle(t);
     await t.tap(find.text('Pop').first);
     await settle(t);
