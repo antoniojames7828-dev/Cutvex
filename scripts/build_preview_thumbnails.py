@@ -29,11 +29,19 @@ def tone(im, folder):
 
 
 def person(im):
-    """Where the person is. Uses a mask lying beside the photo (name.who.png), or finds the person with MediaPipe."""
-    try: import mediapipe as mp
-    except ImportError: raise SystemExit("Portraits need a mask: pip install mediapipe, or put name.who.png beside the photo")
-    with mp.solutions.selfie_segmentation.SelfieSegmentation(model_selection=0) as s: m = s.process(im[..., ::-1]).segmentation_mask
-    return (np.clip((cv2.GaussianBlur(m, (0, 0), 1.5) - .35) / .4, 0, 1) * 255).astype("u1")
+    """Where the person is, found by a small model (tools/models); the edge then follows the colours of the photo."""
+    try: from ai_edge_litert.interpreter import Interpreter
+    except ImportError: raise SystemExit("Portraits need a mask: pip install ai-edge-litert, or put name.who.png beside the photo")
+    net = Interpreter(str(ROOT / "tools/models/selfie_segmentation.tflite")); net.allocate_tensors(); a, b = net.get_input_details()[0]["index"], net.get_output_details()[0]["index"]
+    net.set_tensor(a, (cv2.resize(im, (256, 256), interpolation=cv2.INTER_AREA)[..., ::-1] / 255).astype("f4")[None]); net.invoke(); m = net.get_tensor(b)[0][..., -1]
+    H, W = im.shape[:2]; k = 640 / max(H, W); w, h = int(W * k), int(H * k); m = cv2.resize(m, (w, h)); small = cv2.resize(im, (w, h), interpolation=cv2.INTER_AREA)
+    sure = cv2.erode((m > .6).astype("u1"), np.ones((13, 13))); maybe = cv2.dilate((m > .4).astype("u1"), np.ones((13, 13)))
+    g = np.where(sure > 0, cv2.GC_FGD, np.where(maybe > 0, np.where(m > .5, cv2.GC_PR_FGD, cv2.GC_PR_BGD), cv2.GC_BGD)).astype("u1")
+    if sure.any() and not maybe.all(): cv2.grabCut(small, g, None, np.zeros((1, 65)), np.zeros((1, 65)), 3, cv2.GC_INIT_WITH_MASK)
+    out = ((g == cv2.GC_FGD) | (g == cv2.GC_PR_FGD)).astype("f4")
+    n, parts, stats, _ = cv2.connectedComponentsWithStats((out > 0).astype("u1"))
+    if n > 1: out *= parts == 1 + stats[1:, cv2.CC_STAT_AREA].argmax()   # loose bits are not the person
+    return cv2.resize((cv2.GaussianBlur(out, (0, 0), 1.4) * 255).astype("u1"), (W, H))
 
 
 def save(im, f, limit=None):

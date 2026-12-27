@@ -1,0 +1,1 @@
+selfie_segmentation.tflite: MediaPipe, Google, Apache License 2.0, from the npm package @mediapipe/selfie_segmentation 0.1.1675465747. Used by scripts/build_preview_thumbnails.py only; it is not in the app.
