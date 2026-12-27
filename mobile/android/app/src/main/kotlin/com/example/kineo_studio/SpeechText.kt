@@ -10,19 +10,52 @@ import java.io.File
 class SpeechText(private val context: Context, private val onPart: (Double) -> Unit) {
     @Volatile var stopped = false
 
-    private external fun listen(assets: android.content.res.AssetManager, name: String, pcm: FloatArray, language: String, cuts: DoubleArray, threads: Int): ByteArray
+    private external fun listen(assets: android.content.res.AssetManager, name: String, pcm: FloatArray, language: String, cuts: DoubleArray, spoken: DoubleArray, threads: Int): ByteArray
+    private external fun voices(assets: android.content.res.AssetManager, pcm: FloatArray, threads: Int): DoubleArray
     @Suppress("unused") fun isStopped() = stopped
-    @Suppress("unused") fun onProgress(part: Double) = onPart(.1 + .9 * part)
+    /** The part of the whole work that goes on now. */
+    private var from = 0.0; private var share = 0.0
+    private var told = -1.0
+    @Suppress("unused") fun onProgress(part: Double) = say(from + share * part)
+    private fun say(v: Double) { if (v - told >= .005) { told = v; onPart(v) } }
 
-    /** Words with their times on the timeline, in seconds: {"language", "error", "words": [[text, start, end]]}. */
-    fun run(json: String, language: String): String {
+    /**
+     * Words with their times on the timeline, in seconds: {"language", "error", "from", "words": [[text, start, end]]}.
+     * [choices] are copies of the project in which other clips can be heard, by name. The one in which somebody speaks is used;
+     * when people speak in two of them at different times, both.
+     */
+    fun run(choices: List<Pair<String, String>>, language: String): String {
         if (!loaded) return """{"error":"this phone's processor is too old for automatic captions","words":[]}"""
-        val pcm = sound(json) ?: return """{"error":"","words":[]}"""
-        val began = System.nanoTime()
-        val cores = Runtime.getRuntime().availableProcessors()
-        val out = String(listen(context.assets, "speech/model.bin", pcm, language, seams(json), minOf(4, cores)), Charsets.UTF_8)
-        Log.i("Cutvex", "speech: ${pcm.size / 16000} s of sound took ${(System.nanoTime() - began) / 1000000} ms, fast processor $fast")
-        return out
+        // Below the picture and the finger in importance, but not among the tasks that Android lets wait.
+        android.os.Process.setThreadPriority(9)
+        val threads = maxOf(2, minOf(4, Runtime.getRuntime().availableProcessors() / 2)); val began = System.nanoTime()
+        class Heard(val name: String, val json: String, val pcm: FloatArray, val spoken: DoubleArray) {
+            val seconds = (spoken.indices step 2).sumOf { spoken[it + 1] - spoken[it] }
+            fun shared(o: Heard): Double { var s = 0.0; for (a in spoken.indices step 2) for (b in o.spoken.indices step 2) s += maxOf(0.0, minOf(spoken[a + 1], o.spoken[b + 1]) - maxOf(spoken[a], o.spoken[b])); return s }
+        }
+        val all = ArrayList<Heard>(); val first = .16 / maxOf(1, choices.size)
+        for ((n, c) in choices.withIndex()) {
+            from = n * first; share = first * .7
+            val pcm = sound(c.second) ?: return """{"error":"","words":[]}"""
+            from += share; share = first * .3
+            all.add(Heard(c.first, c.second, pcm, voices(context.assets, pcm, threads)))
+            if (stopped) return """{"error":"","words":[]}"""
+            Log.i("Cutvex", "speech in ${c.first}: ${"%.1f".format(all.last().seconds)} s of ${pcm.size / 16000} s, known after ${(System.nanoTime() - began) / 1000000} ms")
+        }
+        val some = all.filter { it.seconds >= .4 }.sortedByDescending { it.seconds }
+        if (some.isEmpty()) return """{"error":"","language":"","from":"","words":[]}"""
+        var use = some[0]
+        if (some.size > 1 && some[1].seconds > 1 && some[0].shared(some[1]) < .25 * some[1].seconds) {
+            val a = some[0]; val b = some[1]
+            val mixed = FloatArray(maxOf(a.pcm.size, b.pcm.size)) { i -> (a.pcm.getOrElse(i) { 0f } + b.pcm.getOrElse(i) { 0f }).coerceIn(-1f, 1f) }
+            // One list in order, without overlaps.
+            val spans = ((a.spoken.toList().chunked(2)) + b.spoken.toList().chunked(2)).sortedBy { it[0] }.fold(ArrayList<DoubleArray>()) { l, s -> if (l.isNotEmpty() && s[0] <= l.last()[1]) l.last()[1] = maxOf(l.last()[1], s[1]) else l.add(doubleArrayOf(s[0], s[1])); l }
+            use = Heard("${a.name} and ${b.name}", a.json, mixed, spans.flatMap { it.toList() }.toDoubleArray())
+        }
+        from = .16; share = .84; say(from)
+        val out = String(listen(context.assets, "speech/model.bin", use.pcm, language, seams(use.json), use.spoken, threads), Charsets.UTF_8)
+        Log.i("Cutvex", "speech: ${use.pcm.size / 16000} s of sound took ${(System.nanoTime() - began) / 1000000} ms, fast processor $fast")
+        return JSONObject(out).put("from", use.name).toString()
     }
 
     /** Where a clip from another file follows on the main track, in seconds. */
@@ -61,7 +94,7 @@ class SpeechText(private val context: Context, private val onPart: (Double) -> U
                     next += step
                 }
                 at += BLOCK
-                onPart(.1 * at / total)
+                onProgress(at.toDouble() / total)
             }
             return out
         } finally { mixer.release(); timeline.release() }

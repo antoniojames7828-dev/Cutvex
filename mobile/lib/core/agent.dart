@@ -56,6 +56,8 @@ List<Map<String, Object?>> appTools() => [
           {'filter': _s('Which one', _filters), 'clipId': _s('Id of a clip'), 'strength': _n('0 to 1', 0, 1)}, ['filter']),
       _tool('appSetEffect', 'Set the video effect of one clip, or of every picture when clipId is left out.',
           {'effect': _s('Which one', _effects), 'clipId': _s('Id of a clip'), 'strength': _n('0 to 1', 0, 1)}, ['effect']),
+      _tool('appAddEffect', 'Put an effect on the timeline as a block of its own, over everything at that time. Use it when the user wants effects at certain moments or on the timeline.',
+          {'effect': _s('Which one', _effects.skip(1).toList()), 'atSec': _n('Timeline seconds', 0, 86400), 'seconds': _n('How long', .3, 600), 'strength': _n('0 to 1', 0, 1)}, ['effect', 'atSec', 'seconds']),
       _tool('appCutSilence', 'Cut the quiet pauses out of one main clip, or of all of them.', {'clipId': _s('Id of a clip')}),
       _tool('appMatchColours', 'Bring light and colours of all main clips close to the first one.', const {}),
       _tool('appChooseTransitions', 'Put a fitting transition on every seam that has none.', const {}),
@@ -234,7 +236,7 @@ extension Agent on EditorController {
         playhead.value = at('atSec');
         return speak(p['text']! as String, p['language']! as String, n('speed', 1), 1, captions: p['captions'] != false);
       case 'appMakeCaptions':
-        final r = await hear('videos', p['language'] as String? ?? 'auto', (_) {});
+        final r = await hear(p['language'] as String? ?? 'auto', (_) {});
         if (r.error != null) return r.error;
         return addCaptions(r.words ?? const [], replace: true);
       case 'appAddText':
@@ -252,6 +254,11 @@ extension Agent on EditorController {
         final fx = p['effect'] == 'none' ? null : {'id': p['effect'], 'mix': n('strength', 1)};
         List<Map<String, Object?>> set(Clip c) => [{'command': 'setLook', 'params': {'clipId': c.id, 'look': {'effect': fx}}}];
         return one == null ? onEveryPicture(set) : edit('batch', {'commands': set(one)});
+      case 'appAddEffect':
+        playhead.value = at('atSec');
+        final group = Object(), error = addEffect(p['effect']! as String, n('seconds', 3), group);
+        final made = selectedId;
+        return error ?? (p['strength'] == null ? null : edit('setLook', {'clipId': made, 'look': {'effect': {'mix': n('strength', 1)}}}, group));
       case 'appCutSilence':
         var cut = 0;
         for (final k in [for (final c in project.clips) if (c.isVideo && c.hasAudio && (one == null || c.id == id)) c.id]) {
@@ -296,6 +303,7 @@ String describe(EditorController c, Step s) {
     return k.isSticker ? 'the sticker' : 'the layer at ${clock(k.startUs)}';
   }
 
+  String effect() => kEffects.where((e) => e.id == p['effect']).firstOrNull?.name ?? '${p['effect']}';
   String sec(String k) => '${_neat(p[k])} s';
   String at(String k) => clock((((p[k] as num?) ?? 0) * 1e6).round(), tenths: true);
   final parts = <String>[
@@ -343,8 +351,9 @@ String describe(EditorController c, Step s) {
     'appMakeCaptions' => 'Write captions for what is said',
     'appAddText' => 'Text at ${at('atSec')}: "${_short('${p['text']}')}"',
     'appAddSticker' => 'Sticker ${p['emoji']} at ${at('atSec')}',
-    'appSetFilter' => p['filter'] == 'none' ? 'No filter for ${which()}' : 'Filter "${_cap('${p['filter']}')}" for ${which()}',
-    'appSetEffect' => p['effect'] == 'none' ? 'No effect for ${which()}' : 'Effect "${_words('${p['effect']}')}" for ${which()}',
+    'appSetFilter' => p['filter'] == 'none' ? 'No filter for ${which()}' : 'Filter "${kFilters.where((f) => f.id == p['filter']).firstOrNull?.name ?? p['filter']}" on ${which()}',
+    'appSetEffect' => p['effect'] == 'none' ? 'No effect for ${which()}' : 'Effect "${effect()}" on ${which()}',
+    'appAddEffect' => 'Effect "${effect()}" from ${at('atSec')}, ${sec('seconds')}',
     'appCutSilence' => 'Cut the silence out of ${which()}',
     'appMatchColours' => 'Match the colours of all clips',
     'appChooseTransitions' => 'Choose transitions for all seams',
@@ -361,19 +370,89 @@ String _neat(Object? v) => v is num ? (v == v.roundToDouble() ? '${v.round()}' :
 String _words(String camel) => camel.replaceAllMapped(RegExp('[A-Z]'), (m) => ' ${m[0]!.toLowerCase()}');
 String _cap(String s) => s.isEmpty ? s : s[0].toUpperCase() + s.substring(1);
 
+/// What an answer says in plain words, and the steps in it that a model wrote down as code instead of calling its tools.
+/// Code is never shown.
+({String text, List<Step> steps}) plainly(String said) {
+  final steps = <Step>[];
+  void take(Object? v) {
+    if (v is List) {
+      v.forEach(take);
+    } else if (v is Map) {
+      final name = v['command'] ?? v['name'] ?? v['tool'] ?? v['function'];
+      var with_ = v['params'] ?? v['arguments'] ?? v['parameters'] ?? v['input'] ?? v['args'];
+      if (name is Map) return take(name);
+      if (with_ is String) {
+        try {
+          with_ = jsonDecode(with_);
+        } catch (_) {
+          with_ = null;
+        }
+      }
+      if (name is String) {
+        steps.add({'command': name.split('.').last, 'params': with_ is Map ? with_.cast<String, dynamic>() : <String, dynamic>{}});
+      } else {
+        v.values.where((x) => x is List || x is Map).forEach(take);
+      }
+    }
+  }
+
+  var text = said.replaceAll(RegExp(r'\[(Plan|Done|Undone)[:.][^\]]*\]'), '');
+  final out = StringBuffer();
+  for (var i = 0; i < text.length;) {
+    final open = text[i];
+    if (open != '[' && open != '{') {
+      out.write(open);
+      i++;
+      continue;
+    }
+    // To the bracket that closes this one; what stands between quotes does not count.
+    var depth = 0, end = -1, quoted = false;
+    for (var k = i; k < text.length; k++) {
+      final ch = text[k];
+      if (quoted) {
+        if (ch == r'\') {
+          k++;
+        } else if (ch == '"') {
+          quoted = false;
+        }
+      } else if (ch == '"') {
+        quoted = true;
+      } else if (ch == '[' || ch == '{') {
+        depth++;
+      } else if ((ch == ']' || ch == '}') && --depth == 0) {
+        end = k;
+        break;
+      }
+    }
+    // Code that was cut off in the middle goes as well.
+    final piece = text.substring(i, end < 0 ? text.length : end + 1), code = piece.contains('"') && piece.contains(RegExp('[{:]'));
+    if (code) {
+      try {
+        take(jsonDecode(piece));
+      } catch (_) {
+        // Not readable: only left out.
+      }
+    } else {
+      out.write(piece);
+    }
+    i += piece.length;
+  }
+  // Names of tools and what is left of a code block mean nothing to a reader.
+  text = out.toString().replaceAll(RegExp(r'```\w*'), '').replaceAll('`', '').replaceAll(RegExp(r'\*\*'), '')
+      .replaceAll(RegExp(r'^\s*(json|commands?|tool_calls?|plan)\s*:?\s*$', multiLine: true, caseSensitive: false), '')
+      .replaceAll(RegExp(r'\n{3,}'), '\n\n').trim();
+  return (text: text, steps: steps);
+}
+
 /// One line of the conversation.
 class ChatLine {
   final bool mine;
   final String text;
 
-  /// The plan of this answer, and what became of it: open, applied, cancelled or failed.
-  final List<Step> steps;
+  /// What this answer changed, in words, and what became of it: done, undone or failed.
   final List<String> words;
   String state;
-
-  /// Which AI model answered.
-  final String by;
-  ChatLine(this.mine, this.text, {this.steps = const [], this.words = const [], this.state = '', this.by = ''});
+  ChatLine(this.mine, this.text, {this.words = const [], this.state = ''});
 
   /// How the AI hears about it later.
   Map<String, String> get turn => {
@@ -381,7 +460,7 @@ class ChatLine {
         'text': [
           if (text.isNotEmpty) text,
           if (words.isNotEmpty)
-            '[Plan: ${words.join('; ')}. ${switch (state) { 'applied' => 'The user applied it.', 'cancelled' => 'The user cancelled it.', 'failed' => 'It did not work and nothing was changed.', _ => 'Not applied yet.' }}]',
+            switch (state) { 'undone' => 'The user took this back: ', 'failed' => 'This was tried and did not work, nothing was changed: ', _ => 'This was changed: ' } + words.join('; '),
         ].join('\n'),
       };
 }
@@ -392,13 +471,20 @@ class AgentChat extends ChangeNotifier {
   final EditorController c;
   final lines = <ChatLine>[];
   String? busy;
+  String _mark = '';
 
-  ChatLine? get open => lines.where((l) => l.state == 'open').firstOrNull;
+  /// The last change can be taken back as long as nothing else was changed after it.
+  bool canUndo(ChatLine l) => l.state == 'done' && identical(l, lines.where((x) => x.state == 'done').lastOrNull) && c.canUndo && c.mark == _mark;
+
+  void undo(ChatLine l) {
+    if (busy != null || !canUndo(l)) return;
+    c.undo();
+    l.state = 'undone';
+    notifyListeners();
+  }
 
   Future<void> send(String wish) async {
     if (busy != null || wish.trim().isEmpty) return;
-    // A plan that was talked about further is not the one to apply any more.
-    open?.state = 'cancelled';
     lines.add(ChatLine(true, wish.trim()));
     busy = 'Thinking...';
     notifyListeners();
@@ -411,50 +497,68 @@ class AgentChat extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// A crowded AI often answers a moment later, so it is asked once more without a word.
+  Future<({List<Step> steps, String text})> _ask(List<Map<String, String>> talk, List<dynamic> tools) async {
+    final model = c.app.model('text').id;
+    late final ({List<Map<String, dynamic>> commands, String message, String by}) r;
+    try {
+      r = await c.app.studio.agent(talk, summaryOf(c), tools, model);
+    } on ServerException catch (e) {
+      if (!RegExp('No AI model answered|unreadable answer|tool that does not exist').hasMatch(e.message)) rethrow;
+      await Future<void>.delayed(StudioServer.pause ~/ 2);
+      try {
+        r = await c.app.studio.agent(talk, summaryOf(c), tools, model);
+      } on ServerException catch (e) {
+        if (!e.message.contains('No AI model answered')) rethrow;
+        throw const ServerException('The free AI models are too busy at the moment. Please try again in a minute. Nothing was changed.');
+      }
+    }
+    final said = plainly(r.message);
+    return (steps: tidy(r.commands.isEmpty ? said.steps : r.commands, tools), text: said.text);
+  }
+
   Future<ChatLine> _answer() async {
-    final tools = agentTools(), model = c.app.model('text').id;
+    final tools = agentTools();
     final talk = [for (final l in lines.skip(math.max(0, lines.length - 14))) l.turn];
     while (talk.isNotEmpty && talk.first['role'] != 'user') {
       talk.removeAt(0);
     }
-    var r = await c.app.studio.agent(talk, summaryOf(c), tools, model);
-    var steps = tidy(r.commands, tools);
-    if (steps.isEmpty) return ChatLine(false, r.message.isEmpty ? 'I have no change to suggest for that.' : r.message, by: r.by);
+    var r = await _ask(talk, tools);
+    var steps = r.steps;
+    if (steps.isEmpty) return ChatLine(false, r.text.isEmpty ? 'I found nothing to change for that. Try it in other words.' : r.text);
     var wrong = check(c, steps);
     if (wrong != null) {
-      // One more chance, with the reason.
-      busy = 'Correcting the plan...';
-      notifyListeners();
-      r = await c.app.studio.agent([
+      // One more chance, with the reason. The plan is told in words: a model that sees code answers with code.
+      r = await _ask([
         ...talk,
-        {'role': 'assistant', 'text': '${r.message}\n${jsonEncode(steps)}'},
-        {'role': 'user', 'text': 'Automatic check: this plan does not work, $wrong. Give the whole corrected plan, or say that it cannot be done.'},
-      ], summaryOf(c), tools, model);
-      steps = tidy(r.commands, tools);
-      if (steps.isEmpty) return ChatLine(false, r.message.isEmpty ? 'That is not possible.' : r.message, by: r.by);
+        {'role': 'assistant', 'text': '${r.text}\n${[for (final s in steps) describe(c, s)].join('; ')}'.trim()},
+        {'role': 'user', 'text': 'Automatic check: this plan does not work, $wrong. Call the tools again for the whole corrected plan, or say that it cannot be done.'},
+      ], tools);
+      steps = r.steps;
+      if (steps.isEmpty) return ChatLine(false, r.text.isEmpty ? 'That is not possible. Nothing was changed.' : r.text);
       wrong = check(c, steps);
-      if (wrong != null) return ChatLine(false, 'I could not make a plan that works, so nothing was changed. The problem was $wrong.', by: r.by);
+      if (wrong != null) return ChatLine(false, 'I could not make that change, so nothing was changed.', state: 'failed');
     }
-    return ChatLine(false, r.message, steps: steps, words: [for (final s in steps) describe(c, s)], state: 'open', by: r.by);
+    return _apply(steps, r.text);
   }
 
-  Future<void> apply(ChatLine line) async {
-    if (busy != null || line.state != 'open') return;
-    busy = 'Working...';
-    notifyListeners();
-    final error = await c.applyPlan(line.steps, (i) {
-      busy = 'Step ${i + 1} of ${line.steps.length}: ${line.words[i]}';
+  Future<ChatLine> _apply(List<Step> steps, String text) async {
+    final words = [for (final s in steps) describe(c, s)], before = c.mark;
+    final export = jsonEncode(c.exportChoice);
+    final error = await c.applyPlan(steps, (i) {
+      busy = words[i];
       notifyListeners();
     });
-    line.state = error == null ? 'applied' : 'failed';
-    if (error != null) lines.add(ChatLine(false, 'That did not work, so nothing was changed. $error'));
-    busy = null;
-    notifyListeners();
-  }
-
-  void cancel(ChatLine line) {
-    if (line.state != 'open') return;
-    line.state = 'cancelled';
-    notifyListeners();
+    if (error != null) return ChatLine(false, 'That did not work, so nothing was changed. $error', words: words, state: 'failed');
+    if (c.mark == before) {
+      return export == jsonEncode(c.exportChoice)
+          ? ChatLine(false, 'Nothing changed: your video is already like that.')
+          : ChatLine(false, text, words: words, state: 'set');
+    }
+    _mark = c.mark;
+    // To a place where the change can be seen.
+    final at = [for (final s in steps) c.clip((s['params'] as Map)['clipId'] as String?)].nonNulls.toList();
+    if (at.isNotEmpty && !at.any((k) => c.playhead.value >= k.startUs && c.playhead.value < k.endUs)) c.seek(at.first.startUs + math.min(500000, at.first.durationUs ~/ 2));
+    return ChatLine(false, text, words: words, state: 'done');
   }
 }

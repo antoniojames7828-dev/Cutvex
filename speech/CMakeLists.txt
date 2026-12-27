@@ -27,11 +27,19 @@ else()
   set(ARCH ${G}/ggml-cpu/arch/x86/quants.c ${G}/ggml-cpu/arch/x86/repack.cpp)
 endif()
 
+# The model asks after every small step whether it should go on. That makes "Cancel" immediate and gives real progress.
+file(READ ${G}/ggml-cpu/ggml-cpu.cpp TEXT)
+string(REPLACE "ctx->abort_callback      = NULL;" "ctx->abort_callback      = cutvex_step;" STEPS "${TEXT}")
+if(STEPS STREQUAL TEXT)
+  message(FATAL_ERROR "ggml-cpu.cpp has changed: the step callback must be set in another way")
+endif()
+file(WRITE ${CMAKE_CURRENT_BINARY_DIR}/ggml-cpu-steps.cpp "extern \"C\" bool cutvex_step(void*);\n${STEPS}")
+
 function(speech_library name)
   add_library(${name} SHARED ${CMAKE_CURRENT_SOURCE_DIR}/speech.cpp ${W}/src/whisper.cpp ${W}/src/aneforge/whisper-aneforge.cpp ${ARCH}
     ${G}/ggml.c ${G}/ggml.cpp ${G}/ggml-alloc.c ${G}/ggml-backend.cpp ${G}/ggml-backend-meta.cpp ${G}/ggml-backend-reg.cpp
     ${G}/ggml-backend-dl.cpp ${G}/ggml-opt.cpp ${G}/ggml-threading.cpp ${G}/ggml-quants.c ${G}/gguf.cpp
-    ${G}/ggml-cpu/ggml-cpu.c ${G}/ggml-cpu/ggml-cpu.cpp ${G}/ggml-cpu/repack.cpp ${G}/ggml-cpu/hbm.cpp ${G}/ggml-cpu/quants.c
+    ${G}/ggml-cpu/ggml-cpu.c ${CMAKE_CURRENT_BINARY_DIR}/ggml-cpu-steps.cpp ${G}/ggml-cpu/repack.cpp ${G}/ggml-cpu/hbm.cpp ${G}/ggml-cpu/quants.c
     ${G}/ggml-cpu/traits.cpp ${G}/ggml-cpu/amx/amx.cpp ${G}/ggml-cpu/amx/mmq.cpp ${G}/ggml-cpu/tiled/tiled.cpp
     ${G}/ggml-cpu/tiled/tiled-kernel.cpp ${G}/ggml-cpu/binary-ops.cpp ${G}/ggml-cpu/unary-ops.cpp ${G}/ggml-cpu/vec.cpp ${G}/ggml-cpu/ops.cpp)
   target_compile_features(${name} PRIVATE cxx_std_17 c_std_11)

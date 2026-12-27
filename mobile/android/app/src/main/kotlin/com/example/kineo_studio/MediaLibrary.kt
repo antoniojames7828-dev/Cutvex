@@ -197,7 +197,7 @@ class MediaLibrary(var activity: Activity, messenger: BinaryMessenger) {
         hearing = s
         listener.execute {
             try {
-                val words = s.run(call.argument<String>("json")!!, call.argument<String>("language")!!)
+                val words = s.run(call.argument<List<Map<String, String>>>("choices")!!.map { it["name"]!! to it["json"]!! }, call.argument<String>("language")!!)
                 main.post { if (s.stopped) result.success(null) else result.success(words) }
             } catch (e: Throwable) {
                 android.util.Log.e("Cutvex", "captions", e)

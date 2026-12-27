@@ -181,7 +181,7 @@ extension SmartTools on EditorController {
 
   /// Listens to the video and finds sentences that were started again, and "um".
   Future<({List<BadTake> takes, String? error})> badTakes(void Function(double) onProgress) async {
-    final r = await hear('videos', 'auto', onProgress);
+    final r = await hear('auto', onProgress);
     if (r.error != null || r.words == null) return (takes: const <BadTake>[], error: r.error ?? 'Stopped');
     return (takes: findBadTakes(r.words!), error: null);
   }
@@ -376,20 +376,35 @@ extension SmartTools on EditorController {
 
   /// Writes down the speech of the video on the phone itself. [from] is videos, voices or all.
   /// Returns the words found and the language, or an error message. Null words mean that it was stopped.
+  /// Without a choice of clips by the user the phone finds out by itself where somebody speaks: in the videos, in added
+  /// voices and sounds, or in both. Music and effects from Cutvex are never asked.
   Future<({List<({String text, double start, double end})>? words, String language, String? error})> hear(
-      String from, String language, void Function(double) onProgress) async {
-    // Only what should be heard is left on: a copy of the project, never the project itself.
-    final copy = jsonDecode(jsonEncode(project.json)) as Map<String, dynamic>;
-    for (final t in copy['tracks'] as List) {
-      if (from != 'all') (t as Map)['muted'] = false;
-      for (final c in (t as Map)['clips'] as List) {
-        final audio = (c as Map)['type'] == 'audio';
-        if (from == 'videos') c['muted'] = audio;
-        if (from == 'voices') c['muted'] = !audio;
+      String language, void Function(double) onProgress) async {
+    bool video(Clip c) => !c.isAudio && c.hasAudio && !c.frozen;
+    bool added(Clip c) => c.isAudio && !c.source.contains(RegExp(r'/(music|sfx)_[a-z_]+\.m4a'));
+    final all = project.all;
+    final choices = <String, bool Function(Clip)>{
+      if (all.any((c) => video(c) && !c.muted)) 'videos': (c) => video(c) && !c.muted,
+      if (all.any((c) => added(c) && !c.muted)) 'voices': (c) => added(c) && !c.muted,
+    };
+    // Everything is silent: then the videos are listened to although they are muted.
+    if (choices.isEmpty && all.any(video)) choices['videos'] = video;
+    if (choices.isEmpty) return (words: null, language: '', error: 'There is no video or voice with sound in this project.');
+    // Copies of the project with only these clips on, never the project itself.
+    String only(bool Function(Clip) wanted) {
+      final ids = {for (final c in all) if (wanted(c)) c.id};
+      final copy = jsonDecode(jsonEncode(project.json)) as Map<String, dynamic>;
+      for (final t in copy['tracks'] as List) {
+        (t as Map)['muted'] = false;
+        for (final c in t['clips'] as List) {
+          (c as Map)['muted'] = !ids.contains(c['id']);
+        }
       }
+      return jsonEncode(copy);
     }
+
     try {
-      final out = await Media.captions(jsonEncode(copy), language, onProgress);
+      final out = await Media.captions({for (final e in choices.entries) e.key: only(e.value)}, language, onProgress);
       if (out == null) return (words: null, language: '', error: null);
       final m = jsonDecode(out) as Map<String, dynamic>;
       final error = m['error'] as String? ?? '';
@@ -566,7 +581,7 @@ extension SmartTools on EditorController {
     if (await placeTransitions() == null) done.add('Added transitions');
     if (captions.isEmpty && project.all.any((c) => c.hasAudio && !c.muted)) {
       onStep?.call('Listening for speech');
-      final r = await hear('videos', 'auto', (v) => onStep?.call('Listening for speech, ${(v * 100).round()}%'));
+      final r = await hear('auto', (v) => onStep?.call('Listening for speech, ${(v * 100).round()}%'));
       if (r.words != null && r.words!.length > 3 && addCaptions(r.words!) == null) done.add('Added captions');
     }
     if (!project.all.any((c) => c.isAudio)) {

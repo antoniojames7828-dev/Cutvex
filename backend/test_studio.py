@@ -104,6 +104,19 @@ def test_switches_to_the_next_free_model_and_back(monkeypatch):
     r = post("script", {"topic": "sea"}); assert r.status_code == 429 and "Editing by hand always works" in r.json()["detail"]
 
 
+def test_a_busy_model_is_passed_over_quietly(monkeypatch):
+    monkeypatch.setattr(studio, "PAUSE", 0); asked = []
+    for k in ("GEMINI_API_KEY",): monkeypatch.setenv(k, k)
+    def handler(q):
+        asked.append(json.loads(q.content)["model"])
+        return httpx.Response(503, json={"error": {"message": "overloaded"}}) if len(asked) <= busy else answer("ok")
+    fake(monkeypatch, handler)
+    busy = 1; r = post("script", {"topic": "sea"}); assert r.json()["used"]["id"] == "gemini-lite" and asked == ["gemini-3.8-flash", "gemini-3.5-flash-lite"]
+    # Both busy at first: all are asked once more.
+    models.wake_all(); asked.clear(); busy = 2; r = post("script", {"topic": "sea"}); assert r.json()["used"]["id"] == "gemini" and len(asked) == 3
+    models.wake_all(); asked.clear(); busy = 9; r = post("script", {"topic": "sea"}); assert r.status_code == 502 and len(asked) == 4 and "503" not in r.text
+
+
 def test_a_short_limit_is_only_a_short_rest(monkeypatch):
     monkeypatch.setenv("GEMINI_API_KEY", "k")
     fake(monkeypatch, lambda q: httpx.Response(429, json={"error": {"message": "Too many requests per minute", "details": [{"retryDelay": "20s"}]}}))

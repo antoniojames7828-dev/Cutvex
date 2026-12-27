@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:kineo_studio/core/agent.dart';
 import 'package:kineo_studio/core/app_state.dart';
 import 'package:kineo_studio/core/features.dart';
 import 'package:kineo_studio/core/project.dart';
@@ -845,6 +846,14 @@ void main() {
     await close(t);
   });
 
+  Future<void> seekStyle(WidgetTester t, String word) async {
+    if (find.byType(TextField).evaluate().isEmpty) {
+      await t.tap(find.bySemanticsLabel(RegExp('^Search ')));
+      await settle(t);
+    }
+    await t.enterText(find.byType(TextField), word);
+  }
+
   testWidgets('effects and filters: search, strength, apply to all, none', (t) async {
     gallery = ['content://a.mp4', 'content://b.jpg', 'content://c.mp4'];
     await start(t);
@@ -852,21 +861,31 @@ Object? fx(Clip c) => (c.look['effect'] as Map?)?['id'];
     List<Clip> blocks() => [for (final c in saved().all) if (c.isAdjust) c];
     // Nothing is chosen: the effect becomes a block of its own, and a second one lies on top.
     await tool(t, 'Effects');
-    await t.enterText(find.byType(TextField), 'tape');
+    final cards = find.byWidgetPredicate((w) => w.key is ValueKey<String> && (w.key! as ValueKey<String>).value.startsWith('style '));
+    List<Rect> seen() => [for (final e in cards.evaluate()) t.getRect(find.byWidget(e.widget))];
+    final top = seen().map((r) => r.top).reduce((a, b) => a < b ? a : b);
+    expect(seen().where((r) => r.top == top), hasLength(4));
+    final few = seen().length;
+    await t.timedDrag(find.bySemanticsLabel('Panel size'), const Offset(0, -300), const Duration(milliseconds: 500));
+    await settle(t);
+    expect(seen().length, greaterThan(few));
+    await t.tap(find.bySemanticsLabel('Panel size'));
+    await settle(t);
+    await seekStyle(t, 'tape');
     await settle(t);
     await t.tap(find.byKey(const ValueKey('style vhs')));
     await settle(t);
     expect([for (final c in blocks()) (fx(c), c.durationUs)], [('vhs', 3000000)]);
     await t.tap(find.bySemanticsLabel('Clear search'));
     await settle(t);
-    await t.enterText(find.byType(TextField), 'snow globe');
+    await seekStyle(t, 'snow globe');
     await settle(t);
     await t.tap(find.byKey(const ValueKey('style snowGlobe')));
     await settle(t);
     expect([for (final c in blocks()) fx(c)], ['snowGlobe']);
     await t.tap(find.bySemanticsLabel('Add another effect'));
     await settle(t);
-    await t.enterText(find.byType(TextField), 'lens flare');
+    await seekStyle(t, 'lens flare');
     await settle(t);
     await t.tap(find.byKey(const ValueKey('style lensFlare')));
     await settle(t);
@@ -893,7 +912,7 @@ Object? fx(Clip c) => (c.look['effect'] as Map?)?['id'];
     // On a chosen clip it changes that clip, or every picture.
     await tool(t, 'Edit');
     await tool(t, 'Effects');
-    await t.enterText(find.byType(TextField), 'tape');
+    await seekStyle(t, 'tape');
     await settle(t);
     await t.tap(find.byKey(const ValueKey('style vhs')));
     await settle(t);
@@ -977,7 +996,7 @@ Object? fx(Clip c) => (c.look['effect'] as Map?)?['id'];
     await start(t);
     await t.tap(find.bySemanticsLabel('AI Agent'));
     await settle(t);
-    await t.tap(find.text('Server'));
+    await t.tap(find.bySemanticsLabel('AI settings'));
     await settle(t);
     expect(find.textContaining('What it costs'), findsOneWidget);
     await t.tap(find.text('Start'));
@@ -1019,7 +1038,7 @@ Object? fx(Clip c) => (c.look['effect'] as Map?)?['id'];
         : await answer(path, (jsonDecode(jsonEncode(json ?? const <String, dynamic>{})) as Map).cast<String, dynamic>());
   }
 
-  testWidgets('agent: plan, cancel, apply, one undo, and honest failures', (t) async {
+  testWidgets('AI: changes at once, tells what was done, one undo, never code, honest failures', (t) async {
     final heardByAi = <Map<String, dynamic>>[];
     final answers = <Map<String, dynamic>>[
       {
@@ -1034,6 +1053,8 @@ Object? fx(Clip c) => (c.look['effect'] as Map?)?['id'];
           {'command': 'appSetExport', 'params': {'resolution': '720p', 'fps': 60}},
         ]
       },
+      // A model that writes its commands down as text instead of calling the tools.
+      {'message': 'Sure!\n```json\n[{"command":"appSetEffect","params":{"effect":"glitch","strength":0.8}}]\n```', 'commands': <Map<String, dynamic>>[]},
       {'message': 'Which clip do you mean?', 'commands': <Map<String, dynamic>>[]},
       // Two plans that cannot work: the second one is the corrected first one.
       {'message': 'Sure.', 'commands': [{'command': 'splitClip', 'params': {'timeSec': 900}}]},
@@ -1057,41 +1078,44 @@ Object? fx(Clip c) => (c.look['effect'] as Map?)?['id'];
 
     final before = saved();
     await say('Put the last clip first, faster, with music');
-    expect(find.text('Plan, 7 steps'), findsOneWidget);
-    expect(find.text('1. Move clip 2 to place 1'), findsOneWidget);
-    expect(find.text('6. Add the song "Big energy"'), findsOneWidget);
-    expect(jsonEncode(saved().json['tracks']), jsonEncode(before.json['tracks'])); // nothing yet
-    await t.ensureVisible(find.text('Apply'));
     await settle(t);
-    await t.tap(find.text('Apply'));
-    await settle(t);
-    await settle(t);
-    expect(find.textContaining('Undo takes all of it back'), findsOneWidget);
+    expect(find.text('Changed'), findsOneWidget);
+    expect(find.text('Move clip 2 to place 1'), findsOneWidget);
+    expect(find.text('Add the song "Big energy"'), findsOneWidget);
     var p = saved();
     expect([for (final c in p.clips) c.id].take(2), ['c2', isNot('c1')]);
     expect(p.clips.last.speed, 2);
     expect(p.clips[1].prop('rotation'), 10); // "$2.clipId" was filled in
     expect(p.all.where((c) => c.isText).single.text, 'Hello');
     expect(p.all.where((c) => c.isAudio).single.source, contains('music_big_energy'));
-    await t.tap(find.byTooltip('Undo')); // one step for the whole plan
+    await t.ensureVisible(find.text('Undo this'));
     await settle(t);
+    await t.tap(find.text('Undo this')); // one step for all of it
+    await settle(t);
+    expect(find.text('Undone'), findsOneWidget);
+    expect(find.text('Undo this'), findsNothing);
     expect(jsonEncode(saved().json['tracks']), jsonEncode(before.json['tracks']));
+
+    await say('add effects to the timeline');
+    await settle(t);
+    expect(find.textContaining('command'), findsNothing);
+    expect(find.text('Sure!'), findsOneWidget);
+    expect(find.textContaining('Effect "Glitch" on all clips'), findsOneWidget);
+    expect(saved().clips.every((c) => (c.look['effect'] as Map)['id'] == 'glitch'), isTrue);
+    await t.tap(find.byTooltip('Undo'));
+    await settle(t);
+    expect(find.text('Undo this'), findsNothing); // already taken back
 
     await say('Make it nicer');
     expect(find.text('Which clip do you mean?'), findsOneWidget);
-    expect([for (final m in heardByAi.last['messages'] as List) (m as Map)['role']], ['user', 'assistant', 'user']);
-    expect(((heardByAi.last['messages'] as List)[1] as Map)['text'], contains('The user applied it'));
+    expect([for (final m in heardByAi.last['messages'] as List) (m as Map)['role']], ['user', 'assistant', 'user', 'assistant', 'user']);
+    expect(((heardByAi.last['messages'] as List)[1] as Map)['text'], contains('The user took this back'));
 
     await say('Split it at fifteen minutes');
     expect(((heardByAi.last['messages'] as List).last as Map)['text'], contains('Automatic check'));
-    expect(find.textContaining('nothing was changed. The problem was'), findsOneWidget);
-    expect(find.text('Apply'), findsNothing);
+    expect(find.text('I could not make that change, so nothing was changed.'), findsOneWidget);
 
     await say('Do three things');
-    await t.ensureVisible(find.text('Apply'));
-    await settle(t);
-    await t.tap(find.text('Apply'));
-    await settle(t);
     await settle(t);
     expect(find.textContaining('That did not work, so nothing was changed'), findsOneWidget);
     expect(jsonEncode(saved().json['tracks']), jsonEncode(before.json['tracks']));
@@ -1141,8 +1165,9 @@ Object? fx(Clip c) => (c.look['effect'] as Map?)?['id'];
     await t.tap(find.text('I agree'));
     await settle(t);
     expect(asked, ['agent']);
-    expect(find.textContaining('Answered by GPT-OSS 120B (Groq), because Gemini 3.8 Flash (Google): its free limit is used up'), findsOneWidget);
-    await t.tap(find.text('Server'));
+    expect(find.text('Which clip?'), findsOneWidget);
+    expect(find.textContaining('GPT-OSS'), findsNothing); // switching to another model is not worth a word
+    await t.tap(find.bySemanticsLabel('AI settings'));
     await settle(t);
     final page = find.descendant(of: find.byKey(const ValueKey('server')), matching: find.byType(Scrollable)).first;
     await t.scrollUntilVisible(find.text('Test connection'), 60, scrollable: page);
@@ -1169,12 +1194,27 @@ Object? fx(Clip c) => (c.look['effect'] as Map?)?['id'];
     await close(t);
   });
 
+  test('answers of the AI are shown without code', () {
+    for (final said in [
+      '[{"command":"appSetEffect","params":{"effect":"glitch"}}]',
+      'Here you go: {"commands": [{"name": "appSetEffect", "arguments": "{\\"effect\\": \\"glitch\\"}"}]}',
+      '```json\n{"tool_calls":[{"function":{"name":"appSetEffect","arguments":{"effect":"glitch"}}}]}\n```',
+    ]) {
+      final r = plainly(said);
+      expect(r.steps.single, {'command': 'appSetEffect', 'params': {'effect': 'glitch'}}, reason: said);
+      expect(r.text, isNot(contains('{')));
+      expect(r.text, isNot(contains('appSetEffect')));
+    }
+    expect(plainly('I will do it [{"command":"appSetEf').text, 'I will do it');
+    expect(plainly('Clip 2 [the last one] is now first.').text, 'Clip 2 [the last one] is now first.');
+  });
+
   testWidgets('Typing to the agent after typing the password of the server', (t) async {
     connected((path, body) async => {'message': 'Which clip?', 'commands': <Map<String, dynamic>>[]});
     await start(t);
     await t.tap(find.bySemanticsLabel('AI Agent'));
     await settle(t);
-    await t.tap(find.text('Server'));
+    await t.tap(find.bySemanticsLabel('AI settings'));
     await settle(t);
     final password = find.byWidgetPredicate((w) => w is TextField && w.obscureText);
     await t.ensureVisible(password);
@@ -1185,7 +1225,7 @@ Object? fx(Clip c) => (c.look['effect'] as Map?)?['id'];
     await settle(t);
     t.view.viewInsets = FakeViewPadding.zero;
     await settle(t);
-    await t.tap(find.text('Agent'));
+    await t.tap(find.bySemanticsLabel('Back to the AI'));
     await settle(t);
     final field = find.byType(TextField);
     expect(field, findsOneWidget);

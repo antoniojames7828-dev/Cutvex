@@ -217,7 +217,10 @@ class _EditorScreenState extends State<EditorScreen>
   Future<T?> _show<T>(String kind, Widget Function() build, {String? clip, double share = .44}) {
     _glide.stop();
     final before = _panel, p = _Panel<T>(kind, clip, share, build);
-    setState(() => _panel = p);
+    setState(() {
+      _panel = p;
+      _lift = 0;
+    });
     before?.done(null);
     return p.result.future;
   }
@@ -256,14 +259,14 @@ class _EditorScreenState extends State<EditorScreen>
     final c = _c!, k = c.selected;
     if (!effects) {
       _open('filters', (id) => FilterPanel(key: ValueKey('filters $id'), controller: c, clipId: id, onDone: _closePanel),
-          fits: (k) => !k.isAudio && !k.isText, why: 'Select a picture or video', share: .56);
+          fits: (k) => !k.isAudio && !k.isText, why: 'Select a picture or video', share: .6);
     } else if (k == null || k.isAudio || k.isText) {
       // Without a chosen picture an effect becomes a block of its own on the timeline.
       if (c.playing) c.pause();
       c.select(null);
-      _show<void>('effects', () => EffectPanel(controller: c, clipId: null, onDone: _closePanel), share: .54);
+      _show<void>('effects', () => EffectPanel(controller: c, clipId: null, onDone: _closePanel), share: .6);
     } else {
-      _open('effects', (id) => EffectPanel(key: ValueKey('effects $id'), controller: c, clipId: id, onDone: _closePanel), fits: (_) => true, share: .54);
+      _open('effects', (id) => EffectPanel(key: ValueKey('effects $id'), controller: c, clipId: id, onDone: _closePanel), fits: (_) => true, share: .6);
     }
   }
   Future<void> _captions({int start = 0, String? line}) async {
@@ -341,7 +344,7 @@ class _EditorScreenState extends State<EditorScreen>
     _glide.stop();
     _c!.select(null);
     _show<void>('transition',
-        () => TransitionPanel(key: ValueKey(before.id), controller: _c!, clipId: before.id, onDone: _closePanel), clip: before.id, share: .52);
+        () => TransitionPanel(key: ValueKey(before.id), controller: _c!, clipId: before.id, onDone: _closePanel), clip: before.id, share: .6);
   }
 
   Future<void> _export() async {
@@ -435,7 +438,10 @@ class _EditorScreenState extends State<EditorScreen>
                     borderRadius: const BorderRadius.vertical(top: Radius.circular(16)),
                     clipBehavior: Clip.antiAlias,
                     // Drawers show the clip as it is now, also after an undo.
-                    child: ListenableBuilder(listenable: c, builder: (_, __) => panel.build()),
+                    child: Column(children: [
+                      if (_grids.contains(panel.kind) && !typing) _grip(box),
+                      Expanded(child: ListenableBuilder(listenable: c, builder: (_, __) => panel.build())),
+                    ]),
                   ),
                 ),
               ),
@@ -568,12 +574,37 @@ class _EditorScreenState extends State<EditorScreen>
     _say('The sound is now a clip of its own, and the video is muted.');
   }
 
+  /// Panels with a grid of pictures can be pulled up by their edge: 0 is their usual height, 1 leaves only a small video.
+  static const _grids = {'effects', 'filters', 'transition'};
+  double _lift = 0;
+
+  Widget _grip(BoxConstraints box) => Semantics(
+        label: 'Panel size',
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: () => setState(() => _lift = _lift > .5 ? 0 : 1),
+          onVerticalDragUpdate: (d) => setState(() => _lift = (_lift - d.delta.dy / (box.maxHeight * .32)).clamp(0.0, 1.0)),
+          onVerticalDragEnd: (d) {
+            final v = d.primaryVelocity ?? 0;
+            setState(() => _lift = v < -300 ? 1 : v > 300 ? 0 : _lift < .12 ? 0 : _lift);
+          },
+          child: SizedBox(
+            height: 14,
+            width: double.infinity,
+            child: Center(child: Container(width: 40, height: 4, decoration: BoxDecoration(color: Look.black.dim, borderRadius: BorderRadius.circular(3)))),
+          ),
+        ),
+      );
+
   /// The video comes first: at least half of the height, or as much as its shape can use.
   double _panelHeight(_Panel<dynamic> panel, BoxConstraints box, bool typing) {
-    final h = box.maxHeight, needed = math.min(h * (typing ? .5 : .46), box.maxWidth / _c!.project.aspect + 8);
-    final room = h - needed - (typing ? 0 : _topH + _playH);
+    // Many small pictures need some more of it, and as much as the user pulls up.
+    final grid = _grids.contains(panel.kind);
+    final h = box.maxHeight, needed = math.min(h * (typing ? .5 : grid ? .4 : .46), box.maxWidth / _c!.project.aspect + 8);
+    var room = h - needed - (typing ? 0 : _topH + _playH);
+    if (grid && !typing) room += (h - _topH - _playH - 110 - room) * _lift;
     if (typing && panel.kind == 'write') return math.min(room, TextPanel.compact);
-    return (typing ? room : h * panel.share).clamp(math.min(110.0, room), math.max(110.0, room));
+    return (typing || grid && _lift > 0 ? room : h * panel.share).clamp(math.min(110.0, room), math.max(110.0, room));
   }
 
   Widget _top(EditorController c) => Padding(

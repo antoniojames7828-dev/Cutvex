@@ -81,11 +81,11 @@ class Media {
       .invokeMethod('lookPreviews', {'kind': kind, 'ids': ids, 'picture': picture, 'paths': paths, 'frames': frames, 'side': side});
 
   /// Speech in a project becomes words with times, on the phone itself. Null when it was stopped.
-  static Future<String?> captions(String json, String language, ValueChanged<double> onProgress) {
+  static Future<String?> captions(Map<String, String> choices, String language, ValueChanged<double> onProgress) {
     _channel.setMethodCallHandler((c) async {
       if (c.method == 'captionProgress') onProgress(c.arguments as double);
     });
-    return _channel.invokeMethod<String>('captions', {'json': json, 'language': language});
+    return _channel.invokeMethod<String>('captions', {'choices': [for (final e in choices.entries) {'name': e.key, 'json': e.value}], 'language': language});
   }
 
   /// Draws moving previews of caption styles with the code that draws the video.

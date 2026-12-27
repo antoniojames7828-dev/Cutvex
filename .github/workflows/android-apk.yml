@@ -53,6 +53,11 @@ jobs:
             ffmpeg -y -v error -i tools/$f.m4a -ar 16000 -ac 1 -c:a pcm_s16le /tmp/$f.wav
             /tmp/speech/speech_test /tmp/model.bin /tmp/$f.wav auto | tee /tmp/$f.txt
           done
+          export VAD=speech/vad.bin
+          for f in english italian; do /tmp/speech/speech_test /tmp/model.bin /tmp/$f.wav auto | tee /tmp/$f-vad.txt; done
+          grep -q country /tmp/english-vad.txt && grep -qi video /tmp/italian-vad.txt && ! grep -q "went back" /tmp/*-vad.txt
+          # Music alone: known at once that nobody speaks.
+          ffmpeg -y -v error -i mobile/assets/sounds/music_sunny_walk.m4a -ar 16000 -ac 1 -c:a pcm_s16le /tmp/music.wav && /tmp/speech/speech_test none /tmp/music.wav auto
           grep -q country /tmp/english.txt && grep -q '^en:' /tmp/english.txt && grep -q '^it:' /tmp/italian.txt && grep -qi video /tmp/italian.txt
       - name: Test the screens on the engine
         run: for n in 1 2 3; do CUTVEX_LIB=/tmp/engine/libcutvex.so flutter test || exit 1; done

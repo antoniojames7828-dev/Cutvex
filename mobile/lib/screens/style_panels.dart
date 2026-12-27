@@ -45,8 +45,6 @@ class StyleBrowser extends StatefulWidget {
   final List<StyleInfo> styles;
   final EditorController controller;
   final String? value;
-  final int columns;
-
   /// Transitions rest a moment on each picture; other styles run on without a pause.
   final bool rests;
   final String hint;
@@ -62,7 +60,6 @@ class StyleBrowser extends StatefulWidget {
       required this.styles,
       required this.controller,
       required this.value,
-      this.columns = 4,
       this.rests = false,
       required this.hint,
       required this.onChoose,
@@ -78,6 +75,7 @@ class _StyleBrowserState extends State<StyleBrowser> {
   late final _beat = Beat(widget.controller, rest: widget.rests ? 7 : 0);
   ValueNotifier<int> get _frame => _beat.frame;
   final _search = TextEditingController();
+  bool _searching = false;
 
   @override
   void dispose() {
@@ -112,53 +110,62 @@ class _StyleBrowserState extends State<StyleBrowser> {
       child: DefaultTabController(
         length: groups.length,
         child: Column(children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(12, 8, 2, 0),
+          // One row for the categories or the search field: the room belongs to the pictures.
+          SizedBox(
+            height: 44,
             child: Row(children: [
+              if (!_searching)
+                IconButton(onPressed: () => setState(() => _searching = true), icon: Icon(Icons.search_rounded, size: 21, semanticLabel: widget.hint))
+              else
+                const SizedBox(width: 12),
               Expanded(
-                child: SizedBox(
-                  height: 38,
-                  child: TextField(
-                    controller: _search,
-                    onChanged: (_) => setState(() {}),
-                    textInputAction: TextInputAction.search,
-                    style: const TextStyle(fontSize: 14),
-                    decoration: InputDecoration(
-                      isDense: true,
-                      filled: true,
-                      fillColor: Look.black.line,
-                      hintText: widget.hint,
-                      contentPadding: EdgeInsets.zero,
-                      prefixIcon: const Icon(Icons.search_rounded, size: 20),
-                      suffixIcon: _search.text.isEmpty
-                          ? null
-                          : IconButton(
-                              padding: EdgeInsets.zero,
-                              onPressed: () => setState(_search.clear),
-                              icon: const Icon(Icons.close_rounded, size: 18, semanticLabel: 'Clear search')),
-                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide.none),
-                    ),
-                  ),
-                ),
+                child: !_searching
+                    ? TabBar(
+                        isScrollable: true,
+                        tabAlignment: TabAlignment.start,
+                        dividerColor: Colors.transparent,
+                        labelPadding: const EdgeInsets.symmetric(horizontal: 11),
+                        tabs: [for (final g in groups.keys) Tab(text: g)],
+                      )
+                    : SizedBox(
+                        height: 38,
+                        child: TextField(
+                          controller: _search,
+                          autofocus: true,
+                          onChanged: (_) => setState(() {}),
+                          textInputAction: TextInputAction.search,
+                          style: const TextStyle(fontSize: 14),
+                          decoration: InputDecoration(
+                            isDense: true,
+                            filled: true,
+                            fillColor: Look.black.line,
+                            hintText: widget.hint,
+                            contentPadding: EdgeInsets.zero,
+                            prefixIcon: const Icon(Icons.search_rounded, size: 20),
+                            suffixIcon: IconButton(
+                                padding: EdgeInsets.zero,
+                                onPressed: () {
+                                  FocusManager.instance.primaryFocus?.unfocus();
+                                  setState(() {
+                                    _search.clear();
+                                    _searching = false;
+                                  });
+                                },
+                                icon: const Icon(Icons.close_rounded, size: 18, semanticLabel: 'Clear search')),
+                            border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide.none),
+                          ),
+                        ),
+                      ),
               ),
               IconButton(
+                  visualDensity: VisualDensity.compact,
                   onPressed: widget.value == null ? null : _save,
                   icon: Icon(kept ? Icons.bookmark_rounded : Icons.bookmark_border_rounded, color: kept ? kBlue : null, semanticLabel: kept ? 'Remove from Saved' : 'Save this one')),
               if (widget.extra != null) widget.extra!,
               if (widget.onDone != null) IconButton(onPressed: widget.onDone, icon: const Icon(Icons.check_rounded, semanticLabel: 'Done')),
             ]),
           ),
-          if (wish.isEmpty)
-            SizedBox(
-              height: 38,
-              child: TabBar(
-                isScrollable: true,
-                tabAlignment: TabAlignment.start,
-                dividerColor: Colors.transparent,
-                tabs: [for (final g in groups.keys) Tab(text: g)],
-              ),
-            ),
-          Padding(padding: const EdgeInsets.only(left: 6, right: 14), child: SizedBox(height: 42, child: widget.header)),
+          Padding(padding: const EdgeInsets.only(left: 6, right: 14), child: SizedBox(height: 38, child: widget.header)),
           Expanded(
             child: _beat.around(wish.isNotEmpty
                 ? found.isEmpty
@@ -176,13 +183,17 @@ class _StyleBrowserState extends State<StyleBrowser> {
     );
   }
 
-  Widget _grid(String key, List<StyleInfo> styles) => GridView.builder(
-        key: PageStorageKey('${widget.kind} $key'),
-        gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-            crossAxisCount: widget.columns, childAspectRatio: widget.columns == 3 ? .84 : .8, mainAxisSpacing: 8, crossAxisSpacing: 10),
-        padding: const EdgeInsets.fromLTRB(14, 4, 14, 14),
-        itemCount: styles.length + 1,
-        itemBuilder: (_, i) => i == 0 ? _tile(null) : _tile(styles[i - 1]),
+  /// Four in a row, and low enough for three rows. Only what is on the screen is there, so nothing else moves.
+  Widget _grid(String key, List<StyleInfo> styles) => LayoutBuilder(
+        builder: (_, box) => GridView.builder(
+          key: PageStorageKey('${widget.kind} $key'),
+          cacheExtent: 40,
+          gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+              crossAxisCount: 4, mainAxisExtent: ((box.maxWidth - 28 - 24) / 4 * .76).clamp(56, 120) + (widget.kind == 'filters' ? 23 : 19), mainAxisSpacing: 6, crossAxisSpacing: 8),
+          padding: const EdgeInsets.fromLTRB(14, 2, 14, 12),
+          itemCount: styles.length + 1,
+          itemBuilder: (_, i) => i == 0 ? _tile(null) : _tile(styles[i - 1]),
+        ),
       );
 
   late final _order = {for (final s in widget.styles) s.group: 0}.keys.toList();
@@ -221,17 +232,17 @@ class _StyleBrowserState extends State<StyleBrowser> {
               ),
             ),
           ),
-          const SizedBox(height: 4),
+          const SizedBox(height: 3),
           if (filter && s != null)
             Container(
               width: double.infinity,
               padding: const EdgeInsets.symmetric(horizontal: 3, vertical: 2),
               alignment: Alignment.center,
               decoration: BoxDecoration(color: _labels[_order.indexOf(s.group) % _labels.length], borderRadius: BorderRadius.circular(5)),
-              child: Text(name, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: Colors.white)),
+              child: Text(name, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 10.5, height: 1.2, fontWeight: FontWeight.w600, color: Colors.white)),
             )
           else
-            Text(name, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 11.5, color: on ? Colors.white : Look.black.dim)),
+            Text(name, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 11, height: 1.2, color: on ? Colors.white : Look.black.dim)),
         ]),
       ),
     );
@@ -665,7 +676,6 @@ class _EffectPanelState extends State<EffectPanel> {
       kind: 'effects',
       styles: kEffects,
       controller: _c,
-      columns: 3,
       value: now,
       hint: 'Search ${kEffects.length} effects',
       onChoose: _choose,

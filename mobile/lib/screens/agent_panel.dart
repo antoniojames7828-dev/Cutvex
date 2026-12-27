@@ -27,41 +27,41 @@ class AgentPanel extends StatefulWidget {
   State<AgentPanel> createState() => _AgentPanelState();
 }
 
-class _AgentPanelState extends State<AgentPanel> with SingleTickerProviderStateMixin {
-  late final _tabs = TabController(length: 3, vsync: this, initialIndex: widget.start);
-  int _page = 0;
+class _AgentPanelState extends State<AgentPanel> {
+  late int _page = widget.start;
   EditorController get c => widget.controller;
 
   @override
   void initState() {
     super.initState();
-    // A field of the page that was left must not go on taking the letters.
-    _tabs.addListener(() {
-      if (_tabs.indexIsChanging || _tabs.index != _page) FocusManager.instance.primaryFocus?.unfocus();
-      _page = _tabs.index;
-    });
-    _page = _tabs.index;
     if (c.app.studio.isSet && c.app.models == null) c.app.loadModels();
   }
 
-  @override
-  void dispose() {
-    _tabs.dispose();
-    super.dispose();
+  void _to(int page) {
+    // A field of the page that was left must not go on taking the letters.
+    FocusManager.instance.primaryFocus?.unfocus();
+    setState(() => _page = page);
   }
-
-  void _server() => _tabs.animateTo(2);
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
         listenable: Listenable.merge([c.app, widget.chat, widget.creation]),
         builder: (context, _) => SheetFrame(
-          tabs: TabBar(controller: _tabs, tabs: const [Tab(text: 'Agent'), Tab(text: 'Create'), Tab(text: 'Server')]),
-          child: TabBarView(controller: _tabs, children: [
-            _Chat(c, widget.chat, _server),
-            _Create(c, widget.creation, _server),
-            _Server(c),
+          tabs: Row(children: [
+            if (_page == 0)
+              const SizedBox(width: 18)
+            else
+              IconButton(onPressed: () => _to(0), icon: const Icon(Icons.arrow_back_rounded, semanticLabel: 'Back to the AI')),
+            Expanded(
+                child: Text(const ['AI', 'Create with AI', 'AI settings'][_page],
+                    maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700))),
+            if (_page == 0) IconButton(onPressed: () => _to(2), icon: Icon(Icons.settings_outlined, size: 21, color: Look.black.dim, semanticLabel: 'AI settings')),
           ]),
+          child: switch (_page) {
+            0 => _Chat(c, widget.chat, () => _to(2), () => _to(1)),
+            1 => _Create(c, widget.creation, () => _to(2)),
+            _ => _Server(c),
+          },
         ),
       );
 }
@@ -182,7 +182,7 @@ class _ModelSwitchState extends State<ModelSwitch> {
             ),
           ),
         ),
-      if (_free && widget.kind == 'text') Text('The chosen one is asked first. When its free limit is used up, the next one answers.', style: TextStyle(fontSize: 12, color: Look.black.dim)),
+      if (_free && widget.kind == 'text') Text('The chosen one is asked first. When it is busy or its free limit is used up, the next one answers.', style: TextStyle(fontSize: 12, color: Look.black.dim)),
     ]);
   }
 }
@@ -192,8 +192,8 @@ class _ModelSwitchState extends State<ModelSwitch> {
 class _Chat extends StatefulWidget {
   final EditorController c;
   final AgentChat chat;
-  final VoidCallback onServer;
-  const _Chat(this.c, this.chat, this.onServer);
+  final VoidCallback onServer, onCreate;
+  const _Chat(this.c, this.chat, this.onServer, this.onCreate);
   @override
   State<_Chat> createState() => _ChatState();
 }
@@ -238,85 +238,93 @@ class _ChatState extends State<_Chat> {
     });
   }
 
+  Widget _bubble(String text, {bool mine = false}) => Container(
+        margin: const EdgeInsets.only(top: 8),
+        constraints: const BoxConstraints(maxWidth: 300),
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+        decoration: BoxDecoration(color: mine ? const Color(0xFF27407A) : Look.black.line, borderRadius: BorderRadius.circular(16)),
+        child: Text(text, style: const TextStyle(height: 1.3)),
+      );
+
   Widget _line(ChatLine l) => Column(crossAxisAlignment: l.mine ? CrossAxisAlignment.end : CrossAxisAlignment.start, children: [
-        if (l.text.isNotEmpty)
+        if (l.text.isNotEmpty) _bubble(l.text, mine: l.mine),
+        if (l.words.isNotEmpty && l.state != 'failed')
           Container(
-            margin: const EdgeInsets.only(top: 6),
-            constraints: const BoxConstraints(maxWidth: 300),
-            padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 9),
-            decoration: BoxDecoration(color: l.mine ? const Color(0xFF27407A) : Look.black.line, borderRadius: BorderRadius.circular(15)),
-            child: Text(l.text, style: const TextStyle(height: 1.3)),
-          ),
-        if (l.by.isNotEmpty)
-          Padding(padding: const EdgeInsets.only(top: 3, left: 6), child: Text(l.by, style: TextStyle(fontSize: 11, color: Look.black.dim))),
-        if (l.steps.isNotEmpty)
-          Container(
-            margin: const EdgeInsets.only(top: 6),
-            padding: const EdgeInsets.fromLTRB(13, 10, 13, 10),
-            decoration: BoxDecoration(border: Border.all(color: l.state == 'open' ? kBlue : Look.black.line, width: 1.5), borderRadius: BorderRadius.circular(15)),
+            margin: const EdgeInsets.only(top: 8),
+            padding: const EdgeInsets.fromLTRB(14, 10, 14, 10),
+            decoration: BoxDecoration(border: Border.all(color: Look.black.line, width: 1.5), borderRadius: BorderRadius.circular(16)),
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text('Plan, ${l.steps.length} ${l.steps.length == 1 ? 'step' : 'steps'}', style: const TextStyle(fontWeight: FontWeight.w700)),
-              const SizedBox(height: 4),
-              for (final (i, w) in l.words.take(9).indexed)
-                Padding(padding: const EdgeInsets.only(top: 3), child: Text('${i + 1}. $w', style: const TextStyle(fontSize: 13, height: 1.25))),
+              Row(mainAxisSize: MainAxisSize.min, children: [
+                Icon(l.state == 'undone' ? Icons.undo_rounded : Icons.check_circle_rounded, size: 18, color: l.state == 'undone' ? Look.black.dim : const Color(0xFF7BE0C3)),
+                const SizedBox(width: 7),
+                Text(l.state == 'undone' ? 'Undone' : 'Changed', style: const TextStyle(fontWeight: FontWeight.w700)),
+              ]),
+              for (final w in l.words.take(9))
+                Padding(padding: const EdgeInsets.only(top: 4), child: Text(w, style: TextStyle(fontSize: 13.5, height: 1.25, color: l.state == 'undone' ? Look.black.dim : null))),
               if (l.words.length > 9) Text('and ${l.words.length - 9} more', style: TextStyle(fontSize: 13, color: Look.black.dim)),
-              const SizedBox(height: 8),
-              if (l.state == 'open')
-                Row(children: [
-                  Expanded(child: OutlinedButton(onPressed: chat.busy != null ? null : () => chat.cancel(l), child: const Text('Cancel'))),
-                  const SizedBox(width: 10),
-                  Expanded(child: FilledButton(onPressed: chat.busy != null ? null : () => chat.apply(l), child: const Text('Apply'))),
-                ])
-              else
-                Text(switch (l.state) { 'applied' => 'Applied. Undo takes all of it back.', 'failed' => 'Nothing was changed.', _ => 'Cancelled.' },
-                    style: TextStyle(fontSize: 13, color: l.state == 'applied' ? const Color(0xFF7BE0C3) : Look.black.dim)),
+              if (chat.busy == null && chat.canUndo(l))
+                Padding(
+                  padding: const EdgeInsets.only(top: 8),
+                  child: OutlinedButton.icon(onPressed: () => chat.undo(l), icon: const Icon(Icons.undo_rounded, size: 18), label: const Text('Undo this')),
+                ),
             ]),
           ),
       ]);
 
+  /// A large button with an example.
+  Widget _example(IconData icon, String text, VoidCallback? tap) => Padding(
+        padding: const EdgeInsets.only(top: 8),
+        child: Material(
+          color: Look.black.line,
+          borderRadius: BorderRadius.circular(14),
+          child: InkWell(
+            borderRadius: BorderRadius.circular(14),
+            onTap: tap,
+            child: Container(
+              constraints: const BoxConstraints(minHeight: 50),
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+              child: Row(children: [
+                Icon(icon, size: 21, color: tap == null ? Look.black.dim : kBlue),
+                const SizedBox(width: 12),
+                Expanded(child: Text(text, style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w600, color: tap == null ? Look.black.dim : Colors.white))),
+              ]),
+            ),
+          ),
+        ),
+      );
+
   @override
   Widget build(BuildContext context) {
     final set = c.app.studio.isSet, model = c.app.model('text'), ready = set && c.app.models != null && model.ready;
-    if (_seen != chat.lines.length + (chat.busy == null ? 0 : 1)) {
-      _seen = chat.lines.length + (chat.busy == null ? 0 : 1);
+    final has = c.project.clips.isNotEmpty, count = chat.lines.length + (chat.busy == null ? 0 : 1);
+    if (_seen != count) {
+      _seen = count;
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (_scroll.hasClients) _scroll.animateTo(_scroll.position.maxScrollExtent, duration: const Duration(milliseconds: 200), curve: Curves.easeOut);
       });
     }
     return Column(children: [
       Expanded(
-        child: ListView(controller: _scroll, padding: const EdgeInsets.fromLTRB(14, 8, 14, 8), children: [
-          if (!set) ConnectFirst('Then tell me what to change, in your own words. Editing by hand and everything below work without it.', widget.onServer),
+        child: ListView(controller: _scroll, padding: const EdgeInsets.fromLTRB(14, 2, 14, 10), children: [
+          if (!set) ConnectFirst('Then tell me what to change, in your own words.', widget.onServer),
           if (set && !ready)
-            ConnectFirst(c.app.modelsError ?? (c.app.models == null ? 'Asking your server...' : 'Your server still needs ${model.missing.join(' and ')} for ${model.name}.'), widget.onServer),
-          if (chat.lines.isEmpty) ...[
-            OutlinedButton.icon(
-              onPressed: _polishing != null || c.project.clips.isEmpty ? null : _polish,
-              icon: _polishing != null
-                  ? const SizedBox.square(dimension: 16, child: CircularProgressIndicator(strokeWidth: 2))
-                  : const Icon(Icons.auto_fix_high_rounded, size: 18),
-              label: Text(_polishing ?? 'Polish the whole video'),
-            ),
-            Text('Works on your phone without a server: cuts silence, matches colours, adds transitions, captions and music.',
-                style: TextStyle(fontSize: 12, color: Look.black.dim)),
-            if (_polished != null) Padding(padding: const EdgeInsets.only(top: 8), child: Text(_polished!.join('\n'))),
-            if (ready) ...[
-              const Label('Or tell me, for example'),
-              Wrap(spacing: 8, runSpacing: 6, children: [
-                for (final e in const ['Put the last clip first', 'Make it faster and add music', 'Add a title and captions', 'Use a travel template'])
-                  ActionChip(label: Text(e), onPressed: () => _send(e)),
-              ]),
-              const SizedBox(height: 10),
-              InkWell(
-                onTap: widget.onServer,
-                child: Text('${model.free ? 'Free' : 'Paid'} model: ${model.name}. Change it under Server.', style: TextStyle(fontSize: 12, color: Look.black.dim)),
-              ),
+            c.app.models == null && c.app.modelsError == null
+                ? Padding(padding: const EdgeInsets.only(top: 8), child: Text('Waking up the AI...', style: TextStyle(color: Look.black.dim)))
+                : ConnectFirst(c.app.modelsError ?? 'Your server still needs ${model.missing.join(' and ')} for ${model.name}.', widget.onServer),
+          if (chat.lines.isEmpty && chat.busy == null) ...[
+            if (ready && has) ...[
+              _example(Icons.auto_awesome_rounded, 'Add effects that fit my video', () => _send('Add effects that fit my video')),
+              _example(Icons.bolt_rounded, 'Make it faster and add music', () => _send('Make it faster and add music')),
+              _example(Icons.title_rounded, 'Add a title and captions', () => _send('Add a title and captions')),
             ],
+            _example(Icons.auto_fix_high_rounded, _polishing ?? 'Polish the whole video, without internet', _polishing != null || !has ? null : _polish),
+            _example(Icons.movie_creation_outlined, 'Make a new video or picture', widget.onCreate),
+            if (_polished != null) _bubble(_polished!.join('\n')),
           ],
           for (final l in chat.lines) _line(l),
           if (chat.busy != null)
             Padding(
-              padding: const EdgeInsets.symmetric(vertical: 10),
+              padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 4),
               child: Row(children: [
                 const SizedBox.square(dimension: 16, child: CircularProgressIndicator(strokeWidth: 2)),
                 const SizedBox(width: 10),
@@ -343,11 +351,13 @@ class _ChatState extends State<_Chat> {
                   inputFormatters: [LengthLimitingTextInputFormatter(2000)],
                   decoration: InputDecoration(
                       isDense: true, hintText: 'What should I change?', filled: true, fillColor: Look.black.line,
-                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(20), borderSide: BorderSide.none)),
+                      contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
+                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(22), borderSide: BorderSide.none)),
                 ),
               ),
             ),
-            IconButton(onPressed: chat.busy == null ? _send : null, icon: const Icon(Icons.arrow_upward_rounded, semanticLabel: 'Send')),
+            const SizedBox(width: 4),
+            IconButton.filled(onPressed: chat.busy == null ? _send : null, icon: const Icon(Icons.arrow_upward_rounded, semanticLabel: 'Send')),
           ]),
         ),
     ]);
@@ -680,7 +690,7 @@ class _ServerState extends State<_Server> {
     try {
       _checks = await c.app.studio.test();
       final n = _checks!.where((k) => k.works).length;
-      _said = n == 0 ? 'Your server answers, but no AI model works yet.' : '$n ${n == 1 ? 'model works' : 'models work'}. Go to the Agent tab and try it.';
+      _said = n == 0 ? 'Your server answers, but no AI model works yet.' : '$n ${n == 1 ? 'model works' : 'models work'}. Go back and try it.';
       await c.app.loadModels();
     } on ServerException catch (e) {
       _said = e.message;

@@ -179,7 +179,8 @@ class EditorController extends ChangeNotifier {
   String? edit(String command, [Map<String, Object?> params = const {}, Object? join]) => Speed.edit(command, () => _edit(command, params, join));
 
   String? _edit(String command, Map<String, Object?> params, Object? join) {
-    final group = join ?? holding;
+    // While a plan works, all of it is one step.
+    final group = working ? holding ?? join : join ?? holding;
     try {
       result = engine.run(command, params);
       if (group != null && group == _joined) engine.run('joinEdits');
@@ -230,6 +231,9 @@ class EditorController extends ChangeNotifier {
     notifyListeners();
     return error;
   }
+
+  /// Tells whether anything was changed since.
+  String get mark => _content();
 
   /// Everything but the place of the playhead, which is no edit.
   String _content() => ({...engine.run('getProject')}..remove('playheadUs')).toString();

@@ -64,7 +64,7 @@ if not [t for t, _ in nodes() if t.startswith("Layer 1")]: failures.append("the 
 
 # 3 --- captions, made on the phone, in two languages one after the other
 ruler(); adb("logcat", "-c"); tool("Captions"); time.sleep(1); shot("captions-form"); began = time.time(); tap("^Create captions$"); time.sleep(4); shot("captions-listening")
-wait(r"^\d\d:\d\d\.\d|No speech", 900); print("gap captions took", round(time.time() - began), "s", log("speech:")); time.sleep(6); shot("captions-lines")
+wait(r"^\d\d:\d\d\.\d|Nobody seems", 900); print("gap captions took", round(time.time() - began), "s", log("speech:")); time.sleep(6); shot("captions-lines")
 said = " ".join(t for t, _ in nodes())
 print("gap captions:", [t for t, _ in nodes() if t][:24])
 if "country" not in said.lower() and "fellow" not in said.lower(): failures.append("the English words were not recognised")

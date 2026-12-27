@@ -90,7 +90,7 @@ if PART == "agent":
             now = [t for t, _ in nodes() if t.startswith("FIELD")][k][6:].strip(); adb("shell", "input keyevent 111", check=False); time.sleep(1.5)
             if now == text or now == "\u2022" * len(text): return
             print("typed wrong:", repr(now))
-    fill(0, "http://10.0.2.2:8000"); fill(1, "testpassword1"); press(reach("^Connect$")); time.sleep(4); press(reach("^Test connection$")); done = wait("models? works?|cannot|does not", 60); shot("models"); print("gap connection:", [t for t, _ in nodes() if "works" in t or "optional" in t]); tap("^Agent\\n"); time.sleep(1.5); shot("agent-ready")
+    fill(0, "http://10.0.2.2:8000"); fill(1, "testpassword1"); press(reach("^Connect$")); time.sleep(4); press(reach("^Test connection$")); done = wait("models? works?|cannot|does not", 60); shot("models"); print("gap connection:", [t for t, _ in nodes() if "works" in t or "optional" in t]); tap("^Back to the AI$"); time.sleep(1.5); shot("agent-ready")
     def ask(text):
         for _ in range(4):
             boxes = [q for t, q in nodes() if t.startswith("FIELD")]; print("gap fields before:", boxes); press(max(boxes, key=lambda q: q[3])); time.sleep(4)      # the panel moves up with the keyboard
@@ -99,8 +99,12 @@ if PART == "agent":
             if any(t.startswith("FIELD") and text in t for t, _ in nodes()): break
             print("typing went wrong:", [t for t, _ in nodes()][:12])
         shot("agent-typing"); tap("^Send$")
-    before = clips(); ask("Put the last clip first"); tap("^I agree$"); wait("Answered by Gemini", 90); wait("^Apply$", 60); time.sleep(1); shot("agent-plan"); tap("^Apply$"); wait("Applied\\. Undo", 90); time.sleep(1); shot("agent-applied")
-    ask("Do something impossible"); wait("nothing was changed", 60); shot("agent-honest"); tap("^Done$"); time.sleep(3); view("agent-result"); now = clips(); print("gap agent: before", before, "after", now, [t for t, _ in nodes() if t.startswith("Seam")])
+    before = clips(); ask("Put the last clip first"); tap("^I agree$"); wait("^Undo this$", 120); time.sleep(1); shot("agent-done"); bad = [t for t, _ in nodes() if "command" in t or "{" in t]; failures.extend(["code is shown"] if bad else [])
+    ask("Do something impossible"); wait("nothing was changed", 60); shot("agent-honest"); time.sleep(1)
+    before_fx = view("agent-before-effect"); ask("add effects to the timeline"); wait("^Effect ", 90); time.sleep(4); after_fx = view("agent-effect"); print("gap the effect changes the picture by", round(far(before_fx, after_fx), 1))
+    if [t for t, _ in nodes() if "command" in t or "{" in t]: failures.append("code is shown")
+    if far(before_fx, after_fx) < 1: failures.append("the effect of the AI does not show")
+    tap("^Undo this$"); time.sleep(3); tap("^Done$"); time.sleep(3); view("agent-result"); now = clips(); print("gap agent: before", before, "after", now, [t for t, _ in nodes() if t.startswith("Seam")])
     tap("^Undo$"); time.sleep(3); back = clips(); print("gap agent undone:", back)
     if [t for t in back if t.startswith("Layer")] or not [t for t in now if t.startswith("Layer")] or wait(r"^\d\d:\d\d / ")[0][0][-5:] != "00:12": failures.append("one undo does not take the plan of the agent back")
     tap("^Close project$"); wait("Recent projects"); time.sleep(1)

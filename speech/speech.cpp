@@ -4,9 +4,14 @@
 #include <cmath>
 #include <cstdint>
 
+namespace { thread_local bool (*onStep)(void*) = nullptr; thread_local void* stepper = nullptr; }
+/// Called by the calculator for every small step; true stops it.
+extern "C" bool cutvex_step(void*) { return onStep && onStep(stepper); }
+
 namespace cutvex {
 namespace {
 constexpr int kRate = 16000;
+constexpr double kHear = 190;   // steps in which the model takes in one piece
 
 double loudness(const float* p, size_t n) {
   double s = 0;
@@ -64,7 +69,44 @@ size_t letters(const std::string& s) {
 }
 } // namespace
 
-Heard listen(ModelSource model, const float* pcm, size_t samples, const std::string& language, int threads, Watcher watch, const std::vector<double>& cuts, bool tiny) {
+std::vector<std::pair<double, double>> voices(ModelSource detector, const float* pcm, size_t samples, int threads, Watcher watch) {
+  std::vector<std::pair<double, double>> out;
+  whisper_log_set([](ggml_log_level, const char*, void*) {}, nullptr);
+  whisper_model_loader loader{&detector,
+    [](void* c, void* o, size_t n) { auto m = static_cast<ModelSource*>(c); return m->read(m->context, o, n); },
+    [](void* c) { auto m = static_cast<ModelSource*>(c); return m->eof(m->context); }, [](void*) {}};
+  auto cp = whisper_vad_default_context_params();
+  cp.n_threads = threads; cp.use_gpu = false;
+  auto ctx = whisper_vad_init_with_params(&loader, cp);
+  if (!ctx) { out.push_back({0, double(samples) / kRate}); return out; }   // without the detector everything is listened to
+  constexpr size_t window = 512, step = window * 320;                      // some ten seconds at once
+  std::vector<float> chance;
+  whisper_vad_reset_state(ctx);
+  for (size_t at = 0; at < samples && !watch.stopped(watch.context); at += step) {
+    const size_t n = std::min(step, samples - at);
+    if (!whisper_vad_detect_speech_no_reset(ctx, pcm + at, int(n))) break;
+    const float* p = whisper_vad_probs(ctx);
+    chance.insert(chance.end(), p, p + whisper_vad_n_probs(ctx));
+    watch.progress(watch.context, double(at + n) / double(samples));
+  }
+  whisper_vad_free(ctx);
+  // Speech begins when it is likely and ends after a third of a second in which it is not.
+  long from = -1, last = -1;
+  auto close = [&] {
+    const double a = double(from) * window / kRate, b = double(last + 1) * window / kRate;
+    if (b - a >= .2) out.push_back({a, b});
+    from = -1;
+  };
+  for (long i = 0; i < long(chance.size()); ++i) {
+    if (chance[size_t(i)] >= (from < 0 ? .5f : .35f)) { if (from < 0) from = i; last = i; }
+    else if (from >= 0 && i - last > 10) close();
+  }
+  if (from >= 0) close();
+  return out;
+}
+
+Heard listen(ModelSource model, const float* pcm, size_t samples, const std::string& language, int threads, Watcher watch, const std::vector<double>& cuts, bool tiny,
+             const std::vector<std::pair<double, double>>* spoken) {
   Heard out;
   whisper_log_set([](ggml_log_level, const char*, void*) {}, nullptr);
   whisper_model_loader loader{&model,
@@ -79,10 +121,34 @@ Heard listen(ModelSource model, const float* pcm, size_t samples, const std::str
   if (!ctx) { out.error = "the speech model could not be opened"; return out; }
   const std::string lang = language;
 
-  struct Now { Watcher w; double from, share; } now{watch, 0, 0};
-  const auto parts = pieces(pcm, samples, cuts);
+  // Progress goes by the pieces with speech, and within one by the steps of the model: first it hears the whole piece, then it writes word by word.
+  struct Now { Watcher w; double from, share; int steps, words; bool twice; } now{watch, 0, 0, 0, 0, false};
+  auto parts = pieces(pcm, samples, cuts);
+  std::vector<size_t> seam;
+  for (double t : cuts) seam.push_back(size_t(std::max(0.0, t) * kRate));
+  if (spoken) {
+    std::vector<std::pair<size_t, size_t>> kept;
+    for (auto [a, b] : parts) {
+      size_t first = b, end = a;
+      double sum = 0;
+      for (auto [s, e] : *spoken) {
+        const size_t x = std::max(a, size_t(s * kRate)), y = std::min(b, size_t(e * kRate));
+        if (x >= y) continue;
+        first = std::min(first, x); end = std::max(end, y); sum += double(y - x) / kRate;
+      }
+      if (sum < .15) continue;
+      // A breath of air on both sides; the shorter the piece, the quicker it is read.
+      kept.push_back({std::max(a, first > size_t(kRate) * 4 / 10 ? first - size_t(kRate) * 4 / 10 : 0), std::min(b, end + size_t(kRate) * 4 / 10)});
+    }
+    parts = kept;
+  }
+  double all = 0, before = 0;
+  for (auto [a, b] : parts) all += double(b - a) + 4 * kRate;
+  std::string tongue; size_t since = 0;   // the language of the piece before: finding it out takes as long as reading
   for (auto [a, b] : parts) {
-    now.from = double(a) / double(samples); now.share = double(b - a) / double(samples);
+    now.from = before / all; now.share = (double(b - a) + 4 * kRate) / all; now.steps = 0; before += double(b - a) + 4 * kRate;
+    for (size_t s : seam) if (s > since && s <= a + kRate) tongue.clear();
+    since = a + kRate;
     if (watch.stopped(watch.context)) break;
     double peak = 0;
     for (size_t i = a; i < b; i += kRate / 10) peak = std::max(peak, loudness(pcm + i, std::min<size_t>(kRate / 10, b - i)));
@@ -91,25 +157,32 @@ Heard listen(ModelSource model, const float* pcm, size_t samples, const std::str
     auto p = whisper_full_default_params(WHISPER_SAMPLING_GREEDY);
     p.n_threads = threads; p.no_context = true; p.suppress_blank = true; p.suppress_nst = true;
     p.print_progress = p.print_realtime = p.print_timestamps = p.print_special = false;
-    p.token_timestamps = true; p.greedy.best_of = 2; p.language = lang.c_str();
+    p.token_timestamps = true; p.greedy.best_of = 2; p.language = tongue.empty() ? lang.c_str() : tongue.c_str();
+    now.twice = tongue.empty() && lang == "auto";
     // A short piece needs only a part of the 30 seconds the model can look at.
     const double sec = double(b - a) / kRate;
     p.audio_ctx = std::min(whisper_n_audio_ctx(ctx), std::max(512, (int(sec * 50) / 64 + 3) * 64));
-    p.progress_callback = [](whisper_context*, whisper_state*, int percent, void* u) {
-      auto n = static_cast<Now*>(u); n->w.progress(n->w.context, n->from + n->share * std::min(100, percent) / 100.0);
+    onStep = [](void* u) {
+      auto n = static_cast<Now*>(u);
+      if (++n->steps % 16 == 0) {
+        const double hear = n->twice ? 640.0 : kHear, s = n->steps;
+        const double part = s < hear ? .75 * s / hear : .75 + .24 * (1 - std::exp(-(s - hear) / 6000));
+        n->w.progress(n->w.context, n->from + n->share * part);
+      }
+      return n->w.stopped(n->w.context);
     };
-    p.progress_callback_user_data = &now;
-    p.abort_callback = [](void* u) { auto n = static_cast<Now*>(u); return n->w.stopped(n->w.context); };
-    p.abort_callback_user_data = &now;
+    stepper = &now;
     // The model wants at least one second.
     std::vector<float> piece(pcm + a, pcm + b);
     if (piece.size() < size_t(kRate) * 5 / 4) piece.resize(size_t(kRate) * 5 / 4);
-    if (whisper_full(ctx, p, piece.data(), int(piece.size())) != 0) {
+    const int failed = whisper_full(ctx, p, piece.data(), int(piece.size()));
+    onStep = nullptr;
+    if (failed) {
       if (!watch.stopped(watch.context)) out.error = "the speech could not be read";
       break;
     }
     const int id = whisper_full_lang_id(ctx);
-    const std::string heard = lang != "auto" ? lang : id >= 0 ? whisper_lang_str(id) : "";
+    const std::string heard = !tongue.empty() ? tongue : lang != "auto" ? lang : id >= 0 ? whisper_lang_str(id) : "";
 
     // Music and noise make the model guess a rare language. What it then writes is invented.
     static const std::string known = " en it es fr de pt nl pl ro tr ru uk ar hi id vi cs sv el hu da no fi bg hr sk ca ";
@@ -173,6 +246,7 @@ Heard listen(ModelSource model, const float* pcm, size_t samples, const std::str
       same = i >= 1 && words[i].text == words[i - 1].text ? same + 1 : 0;
       if (same >= 4) { words.clear(); break; }
     }
+    if (words.size() > 2 && lang == "auto") tongue = heard;
     if (!words.empty() && out.language.empty()) out.language = heard;
     out.words.insert(out.words.end(), words.begin(), words.end());
     watch.progress(watch.context, now.from + now.share);

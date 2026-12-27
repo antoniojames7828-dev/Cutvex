@@ -195,6 +195,7 @@ def tool(name):
 def pick(word, name=None):
     """Finds a filter, effect or transition with the search field and chooses it."""
     if [n for n in nodes() if n[0] == "Clear search"]: tap("^Clear search$"); time.sleep(1)
+    if not [1 for t, _ in nodes() if t.startswith("FIELD")]: tap("^Search "); time.sleep(1.5)
     tap("^FIELD"); time.sleep(1.5)
     adb("shell", f"input text {word}"); time.sleep(2.5)
     hit = [b for t, b in wait(f"^{name or word.capitalize()}$") if b[3] - b[1] > 60]

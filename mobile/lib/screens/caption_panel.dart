@@ -40,10 +40,11 @@ class CaptionPanel extends StatefulWidget {
 
 class _CaptionPanelState extends State<CaptionPanel> with TickerProviderStateMixin {
   EditorController get c => widget.controller;
-  String _language = 'auto', _from = 'videos';
+  String _language = 'auto';
   int _letters = 24;
   bool _making = false, _again = false;
   double _done = 0;
+  int _run = 0;
   String? _note;
   late final _tabs = TabController(length: 4, vsync: this, initialIndex: widget.start);
   final _style = Object();
@@ -90,18 +91,18 @@ class _CaptionPanelState extends State<CaptionPanel> with TickerProviderStateMix
       _done = 0;
       _note = null;
     });
-    final old = c.captions.firstOrNull;
-    final r = await c.hear(_from, _language, (v) {
-      if (mounted && v - _done > .01) setState(() => _done = v);
+    final old = c.captions.firstOrNull, run = ++_run;
+    final r = await c.hear(_language, (v) {
+      if (mounted && run == _run && v - _done > .009) setState(() => _done = v);
     });
-    if (!mounted) return;
+    if (!mounted || run != _run) return; // cancelled
     setState(() => _making = false);
     if (r.words == null || r.error != null) {
       setState(() => _note = r.error);
       return;
     }
     if (r.words!.isEmpty) {
-      setState(() => _note = 'No speech was found. Choose the language yourself, or listen to another sound.');
+      setState(() => _note = 'Nobody seems to speak in your videos or added sounds. If somebody does, choose the language yourself and try again.');
       return;
     }
     // New captions keep the look and place of the ones they replace.
@@ -186,14 +187,19 @@ class _CaptionPanelState extends State<CaptionPanel> with TickerProviderStateMix
               SizedBox.square(
                 dimension: 92,
                 child: Stack(fit: StackFit.expand, children: [
-                  CircularProgressIndicator(value: _done < .02 ? null : _done, strokeWidth: 8, strokeCap: StrokeCap.round, backgroundColor: Look.black.line),
+                  CircularProgressIndicator(value: _done, strokeWidth: 8, strokeCap: StrokeCap.round, backgroundColor: Look.black.line),
                   Center(child: Text('${(_done * 100).round()}%', style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w700))),
                 ]),
               ),
               const SizedBox(height: 12),
-              Text('Your phone is writing down the words. Keep Cutvex open.', textAlign: TextAlign.center, style: TextStyle(color: Look.black.dim)),
+              Text(_done < .16 ? 'Looking for speech...' : 'Speech found. Writing down the words. Keep Cutvex open.', textAlign: TextAlign.center, style: TextStyle(color: Look.black.dim)),
               const SizedBox(height: 10),
-              OutlinedButton(onPressed: () => unawaited(Media.stopCaptions()), child: const Text('Cancel')),
+              OutlinedButton(onPressed: () {
+                    unawaited(Media.stopCaptions());
+                    _run++;
+                    setState(() => _making = false);
+                  },
+                  child: const Text('Cancel')),
             ]),
           ),
         ),
@@ -215,11 +221,6 @@ class _CaptionPanelState extends State<CaptionPanel> with TickerProviderStateMix
                   onChanged: (v) => setState(() => _language = v!)),
             ),
           ]),
-          const Label('Listen to'),
-          Choices(
-              options: const {'videos': 'Videos', 'voices': 'Added sounds and voices', 'all': 'Everything you hear'},
-              value: _from,
-              onChanged: (v) => setState(() => _from = v)),
           const Label('Words in one line'),
           Choices(
               options: const {'14': 'Few', '24': 'Normal', '38': 'Many'}, value: '$_letters', onChanged: (v) => setState(() => _letters = int.parse(v))),
@@ -227,7 +228,7 @@ class _CaptionPanelState extends State<CaptionPanel> with TickerProviderStateMix
           Text(
               again
                   ? 'This replaces the captions you have, with your corrections. Undo brings them back.'
-                  : 'Works on your phone, without internet, account or cost. A long video takes a while.',
+                  : 'Cutvex finds the speech by itself, in your videos and in added voices. It works on your phone, without internet or cost.',
               style: TextStyle(color: Look.black.dim, fontSize: 12.5)),
           ])),
           // Always in reach, whatever the height.

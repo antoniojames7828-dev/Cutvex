@@ -43,6 +43,10 @@ def resting(m: dict) -> dict | None:
     return None if until <= time.time() else {"until": datetime.fromtimestamp(until, timezone.utc).isoformat(timespec="minutes"), "why": why}
 
 
+def wake(m: dict) -> None:
+    _rest.pop(m["id"], None)
+
+
 def wake_all() -> None:
     _rest.clear()
 
