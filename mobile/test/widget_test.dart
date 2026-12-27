@@ -313,14 +313,14 @@ void main() {
 
     await tool(t, 'Delete');
     expect(saved().layers, hasLength(2));
-    await t.tapAt(const Offset(30, 570)); // the ruler: nothing selected
+    await t.tap(find.bySemanticsLabel('Back to all tools')); // the ruler: nothing selected
     await settle(t);
     await tool(t, 'Duplicate');
     expect(saved().clips, hasLength(3));
     await tool(t, 'Freeze');
     expect(saved().clips.where((c) => c.frozen), hasLength(1));
 
-    await t.tapAt(const Offset(30, 570));
+    await t.tap(find.bySemanticsLabel('Back to all tools'));
     await settle(t);
     // Hold the last clip and drop it at the front.
     final before = saved().clips.map((c) => c.id).toList();

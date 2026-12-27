@@ -927,7 +927,7 @@ class _EditorScreenState extends State<EditorScreen>
     if (id != null && Feature.of(id).isLocked) onTap = () => _say('${Feature.of(id).name} is locked');
     final color = onTap == null ? Look.black.dim : Colors.white;
     return Padding(
-      padding: tile ? const EdgeInsets.symmetric(horizontal: 2, vertical: 6) : EdgeInsets.zero,
+      padding: tile ? const EdgeInsets.symmetric(horizontal: 2, vertical: 4) : EdgeInsets.zero,
       child: Material(
         color: tile ? Look.black.line : Colors.transparent,
         borderRadius: BorderRadius.circular(12),
