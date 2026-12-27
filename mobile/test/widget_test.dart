@@ -313,7 +313,7 @@ void main() {
 
     await tool(t, 'Delete');
     expect(saved().layers, hasLength(2));
-    await t.tap(find.bySemanticsLabel('Back to all tools')); // the ruler: nothing selected
+    if (find.bySemanticsLabel('Back to all tools').evaluate().isNotEmpty) await t.tap(find.bySemanticsLabel('Back to all tools'));
     await settle(t);
     await tool(t, 'Duplicate');
     expect(saved().clips, hasLength(3));

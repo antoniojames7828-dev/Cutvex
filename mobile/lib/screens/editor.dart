@@ -714,8 +714,8 @@ class _EditorScreenState extends State<EditorScreen>
           shape: const CircleBorder(),
           clipBehavior: Clip.antiAlias,
           child: Ink(
-            width: 46,
-            height: 46,
+            width: 48,
+            height: 48,
             decoration: const BoxDecoration(gradient: kBrand),
             child: InkWell(
               onTap: () => _agent(),
