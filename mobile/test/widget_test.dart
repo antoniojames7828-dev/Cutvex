@@ -397,6 +397,30 @@ void main() {
     await settle(t);
     c = saved().all.singleWhere((x) => x.isAudio);
     expect((c.markers.length, c.sound['duck'], c.sound['voice']), (5, true, 'robot'));
+
+    // The music is longer than the pictures: the whole of it by default, or an end with the last picture.
+    int length() => (jsonDecode(exports.last['json'] as String) as Map)['durationUs'] as int;
+    await t.tap(find.bySemanticsLabel('Done'));
+    await settle(t);
+    await t.tap(find.text('Export'));
+    await settle(t);
+    await t.tap(find.textContaining('about'));
+    await settle(t);
+    expect(length(), 9000000);
+    await t.tap(find.text('Cancel export'));
+    await settle(t);
+    await t.ensureVisible(find.text('End with the last picture'));
+    await t.tap(find.text('End with the last picture'));
+    await settle(t);
+    await t.ensureVisible(find.textContaining('about'));
+    await t.tap(find.textContaining('about'));
+    await settle(t);
+    expect(length(), saved().all.where((x) => !x.isAudio).map((x) => x.endUs).reduce((a, b) => a > b ? a : b));
+    expect(length(), lessThan(9000000));
+    await t.tap(find.text('Cancel export'));
+    await settle(t);
+    await t.tap(find.byTooltip('Back to editor'));
+    await settle(t);
     await close(t);
   });
 

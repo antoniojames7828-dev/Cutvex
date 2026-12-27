@@ -132,7 +132,7 @@ ffmpeg("-i", f"{OUT}/export.gif", "-vf", "fps=1,tile=10x1", "-frames:v", "1", f"
 film, gif = small(f"{OUT}/export.mp4"), small(f"{OUT}/export.gif")
 wrong = []
 for i, g in enumerate(gif):
-    k = round(i * len(film) / len(gif))
+    k = i * 3   # 10 pictures a second from a film with 30; the music goes on longer than the pictures
     d = min(far(g, f) for f in film[max(0, k - 3):k + 4])
     if d > 14: wrong.append((i, round(d)))
 print("gap GIF frames that differ from the video:", wrong, "of", len(gif))

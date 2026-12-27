@@ -52,6 +52,19 @@ class _ExportScreenState extends State<ExportScreen> {
     _sub = _events.receiveBroadcastStream().listen(_onEvent, onError: (_) {});
   }
 
+  bool _endWithPictures = false;
+
+  /// Where the last picture ends. Music or a voice may be longer.
+  int get _picturesUs => _c.project.layers.where((l) => l.kind != 'audio').expand((l) => l.clips).fold(0, (a, k) => math.max(a, k.endUs));
+  bool get _longerSound => _picturesUs > 0 && _c.project.durationUs - _picturesUs > 300000;
+
+  /// How much of the project the file holds. A GIF is silent, so only the pictures count, up to 30 seconds.
+  int get _lastUs => switch (_format) {
+        'gif' => math.min(30000000, _picturesUs > 0 ? _picturesUs : _c.project.durationUs),
+        'mp4' when _endWithPictures && _longerSound => _picturesUs,
+        _ => _c.project.durationUs,
+      };
+
   Uint8List? _frame;
 
   /// The start of the finished video with everything on it. Until it is drawn, the live picture of the editor is shown.
@@ -89,17 +102,13 @@ class _ExportScreenState extends State<ExportScreen> {
 
   int get _bytes => switch (_format) {
         'mp3' => (_c.project.durationUs / 1e6 * 192000 / 8).round(),
-        'gif' => (_c.project.durationUs / 1e6 * 10 * _gifSize.w * _gifSize.h * .45).round(),
-        _ => _plan['estimatedBytes'] as int,
+        'gif' => (_lastUs / 1e6 * 10 * _gifSize.w * _gifSize.h * .45).round(),
+        _ => ((_plan['estimatedBytes'] as int) * (_lastUs / math.max(1, _c.project.durationUs))).round(),
       };
 
   Future<void> _start() async {
     final plan = _plan;
     _c.exportChoice = {'resolution': _resolution, 'fps': _fps, 'codec': _hevc ? 'hevc' : 'h264', 'format': _format};
-    if (_format == 'gif' && _c.project.durationUs > 30000000) {
-      toast(context, 'A GIF can be at most 30 seconds long. Shorten the video first.', above: 92);
-      return;
-    }
     setState(() {
       _stage = _Stage.working;
       _progress = 0;
@@ -109,7 +118,7 @@ class _ExportScreenState extends State<ExportScreen> {
     try {
       // Written to a temporary file first; only a finished file reaches the gallery.
       await _channel.invokeMethod('start', {
-        'json': jsonEncode(_c.project.json), 'format': _format, 'codec': _hevc ? 'hevc' : 'h264',
+        'json': jsonEncode({..._c.project.json, 'durationUs': _lastUs}), 'format': _format, 'codec': _hevc ? 'hevc' : 'h264',
         'width': gif ? _gifSize.w : plan['width'], 'height': gif ? _gifSize.h : plan['height'], 'fps': gif ? 10 : _fps,
         'bitrate': _format == 'mp3' ? 192000 : ((plan['videoKbps'] as num) * 1000).round(),
         'path': '${_c.app.cache.path}/export/Cutvex_${DateTime.now().millisecondsSinceEpoch}.$_format',
@@ -300,9 +309,15 @@ class _ExportScreenState extends State<ExportScreen> {
               padding: const EdgeInsets.symmetric(vertical: 14),
               child: Text(
                   _format == 'gif'
-                      ? 'A silent, repeating picture, ${_gifSize.w} × ${_gifSize.h}, up to 30 seconds.'
+                      ? 'A silent, repeating picture, ${_gifSize.w} × ${_gifSize.h}, the first ${(_lastUs / 1e6).toStringAsFixed(0)} seconds.'
                       : 'Only the sound, 192 kbit/s.',
                   style: TextStyle(color: Look.black.dim)),
+            ),
+          if (_format == 'mp4' && _longerSound)
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero, dense: true, value: _endWithPictures, onChanged: (v) => setState(() => _endWithPictures = v),
+              title: const Text('End with the last picture', style: TextStyle(fontSize: 14)),
+              subtitle: Text('The sound is ${((_c.project.durationUs - _picturesUs) / 1e6).round()} s longer. When off, the screen stays black there.', style: TextStyle(fontSize: 12, color: Look.black.dim)),
             ),
           const SizedBox(height: 14),
           _main('Export  ·  about ${p.fileSize(_bytes)}', _start),
