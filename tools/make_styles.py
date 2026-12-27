@@ -2,6 +2,7 @@
 and writes the lists for the app (styles.g.dart) and the engine (styles.g.hpp). Run after changing a style. [ids ...] draws only those."""
 import sys
 from fx import *
+from preview_photos import under, pairs
 FRAMES, SIDE = 12, 136; OUT = ROOT / "mobile/assets/styles"; only = set(sys.argv[1:])
 POPULAR = dict(effects="glow zoomPunch lensFlare fireworks neonOutline filmBurn heavenlyLight goldDust shake vhs snow auraFlame polaroid confettiDrop bloom rgbDrift floatingHearts infiniteZoom starryNight curtainOpen spotlight clones rainOnGlass outlineGlow".split(),
     transitions="dissolve zoom whipPan flash spin glitch slide blur pageFold inkBleed heartZoom filmRoll cubeTurn photoCard burn waveWash".split(),
@@ -13,9 +14,10 @@ lists = {k: entries(k + ".txt") for k in ("effects", "transitions", "filters")}
 def keep(kind, id, frames):
     if only and id not in only: return
     (OUT / kind).mkdir(parents=True, exist_ok=True); Image.fromarray(np.hstack(frames).astype("u1")).save(OUT / kind / f"{id}.webp", quality=62, method=6)
+UNDER = {k: under(k, lists[k]) for k in ("effects", "filters")}; PAIR = pairs()
 def drift(e, prog):
     """For effects that do not move by themselves the picture under them moves."""
-    bg = e["opt"].get("bg", "portrait"); out = []
+    bg = UNDER["effects"].get(e["id"]) or e["opt"].get("bg", "portrait"); out = []
     for i in range(FRAMES):
         a = 2 * np.pi * i / FRAMES; big, who = load(bg, SIDE + 24, SIDE + 24); x, y = int(12 + 11 * np.sin(a)), int(12 + 7 * np.cos(a)); im, w = big[y:y + SIDE, x:x + SIDE], who[y:y + SIDE, x:x + SIDE]
         t = dict(image=tex(im), soft=tex(small(im)), who=tex(w), words=tex(lettering(e["opt"].get("words", " "), float(e["opt"].get("cell", 4)))))
@@ -24,10 +26,10 @@ def drift(e, prog):
 for e in lists["effects"]:
     if only and e["id"] not in only: continue
     p = Prog(effect_code(e)); L = float(e["opt"].get("len", 2.4))
-    keep("effects", e["id"], drift(e, p) if "still" in e["opt"] else effect_frames(e, SIDE, SIDE, [L * (i + .5) / FRAMES for i in range(FRAMES)], L, prog=p)[1]); p.free()
+    keep("effects", e["id"], drift(e, p) if "still" in e["opt"] else effect_frames(e, SIDE, SIDE, [L * (i + .5) / FRAMES for i in range(FRAMES)], L, bg=UNDER["effects"].get(e["id"]), prog=p)[1]); p.free()
 for i, e in enumerate(lists["transitions"]):
-    if not only or e["id"] in only: keep("transitions", e["id"], transition_frames(e, SIDE, SIDE, [k / (FRAMES - 1) for k in range(FRAMES)], i)[2])
-for e in lists["filters"]: keep("filters", e["id"], [filtered(e, 200, 200)[1]])
+    if not only or e["id"] in only: keep("transitions", e["id"], transition_frames(e, SIDE, SIDE, [k / (FRAMES - 1) for k in range(FRAMES)], pair=PAIR[i % len(PAIR)])[2])
+for e in lists["filters"]: keep("filters", e["id"], [filtered(e, 240, 240, UNDER["filters"][e["id"]])[1]])
 
 q = lambda s: s.replace("\\", "\\\\").replace("'", "\\'")
 def row(kind, e):

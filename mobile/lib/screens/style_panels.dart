@@ -213,7 +213,7 @@ class _StyleBrowserState extends State<StyleBrowser> {
                     ? Icon(Icons.block_rounded, color: Look.black.dim, size: 28)
                     : Stack(fit: StackFit.expand, children: [
                         filter
-                            ? Image.asset('assets/styles/filters/${s.id}.webp', fit: BoxFit.cover, cacheWidth: 200, errorBuilder: (_, __, ___) => const SizedBox.shrink())
+                            ? Image.asset('assets/styles/filters/${s.id}.webp', fit: BoxFit.cover, cacheWidth: 240, errorBuilder: (_, __, ___) => const SizedBox.shrink())
                             : MovingPicture('assets/styles/${widget.kind}/${s.id}.webp', frames, _frame),
                         if (_saved.contains(s.id)) const Positioned(right: 5, top: 5, child: Icon(Icons.bookmark_rounded, size: 15, shadows: [Shadow(blurRadius: 3)])),
                         if (s.body) const Positioned(left: 5, top: 5, child: Icon(Icons.accessibility_new_rounded, size: 14, shadows: [Shadow(blurRadius: 3)])),

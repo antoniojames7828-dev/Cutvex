@@ -27,8 +27,10 @@ def target(W, H):
 def tex(a):
     a = np.ascontiguousarray(a[::-1]); t = context().texture((a.shape[1], a.shape[0]), 1 if a.ndim == 2 else a.shape[2], a.tobytes(), alignment=1); t.repeat_x = t.repeat_y = False; return t
 def load(name, W, H):
-    im = cv2.imread(str(SCENES / f"{name}.jpg"))[..., ::-1]; m = SCENES / f"{name}.who.png"; who = cv2.imread(str(m), 0) if m.exists() else np.zeros(im.shape[:2], "u1")
-    k = max(W / 480, H / 480); w, h = round(480 * k), round(480 * k); x, y = (w - W) // 2, (h - H) // 2
+    """A drawn test picture, or a photo when the name is one from assets/preview_photos."""
+    f = PHOTOS / f"{name}.webp"; f = f if f.exists() else SCENES / f"{name}.jpg"
+    im = cv2.imread(str(f))[..., ::-1]; m = f.with_suffix(".who.png"); who = cv2.imread(str(m), 0) if m.exists() else np.zeros(im.shape[:2], "u1")
+    n = im.shape[0]; k = max(W / n, H / n); w, h = round(n * k), round(n * k); x, y = (w - W) // 2, (h - H) // 2
     f = lambda q: cv2.resize(q, (w, h), interpolation=cv2.INTER_AREA if k < 1 else cv2.INTER_LINEAR)[y:y + H, x:x + W]
     return f(im), f(who)
 def small(im): h, w = im.shape[:2]; k = 8 if min(h, w) > 200 else 4; s = cv2.resize(im, (max(2, w // k), max(2, h // k)), interpolation=cv2.INTER_AREA); return cv2.GaussianBlur(s, (0, 0), min(s.shape[:2]) * .045)

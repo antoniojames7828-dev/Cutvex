@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
@@ -11,6 +12,7 @@ import '../core/editor_controller.dart';
 import '../core/engine.dart';
 import '../core/look.dart';
 import '../core/media.dart';
+import '../core/photos.g.dart';
 import '../core/project.dart' show ratioOf;
 import '../core/template_kit.dart';
 import '../core/templates.dart';
@@ -23,21 +25,11 @@ class TemplatePreviews {
   static const frames = 16;
   Future<void> _last = Future.value();
 
-  /// Pictures that suit a template best, by their name in assets/samples.
-  static const _best = <String, List<Object>>{
-    'bibleverse': ['church', 'mountains', 'sea'], 'morningprayer': ['mountains', 'flowers', 'church'], 'thankyougod': ['couple', 'road', 'sea', 'church'],
-    'newyear': ['party', 'dancer', 'couple', 'concert', 'city'], 'memories': ['couple', 'beach', 'balloonsky', 'party', 'portrait', 'road'],
-    'calendar': ['snowcabin', 'mountains', 'balloonsky', 'party', 'couple'], 'christmas': ['snowcabin', 'couple', 'party', 'portrait'],
-    'filmstrip': ['couple', 'beach', 'road', 'balloonsky', 'sea'], 'giantword': ['flowers', 'dancer', 'beach', 'city'], 'logointro': ['portrait', 'cafe', 'food', 'city'],
-    'baby': ['balloonsky', 'flowers', 'portrait', 'couple'], 'love': ['couple', 'sea', 'flowers', 'beach'], 'graduation': ['portrait', 'party', 'couple', 'balloonsky'],
-    'sale': ['food', 'portrait', 'flowers', 'cafe'], 'invitation': ['party', 'dancer', 'concert'], 'cafe': ['cafe', 'food', 'cafe', 'flowers'],
-    'matchday': ['boxer', 'concert', 'dancer', 'boxer', 'party'], 'pets': [6, 'flowers', 3, 'beach'], 'throwback': ['beach', 'couple', 'road', 'party', 'sea'],
-    'nightout': ['night_portrait', 'concert', 'dancer', 'party', 'city', 'dancer'], 'podcast': ['portrait', 'night_portrait'],
-    'topfive': ['beach', 'mountains', 'balloonsky', 'city', 'sea'], 'chatstory': ['cafe', 'portrait', 'city'], 'formum': ['portrait', 'flowers', 'couple', 'food'], 'carshow': ['road', 'city', 'night', 'road', 'mountains'],
-    'birthday': [1, 5, 6, 3, 1], 'wedding': [5, 1, 2, 6, 5], 'food': [3, 7, 3, 1, 3], 'realestate': [7, 8, 7, 4, 7], 'fashion': [5, 1, 5, 4, 1],
-    'business': [1, 4, 5, 7, 4], 'gym': [1, 0, 5, 4, 1], 'dance': [5, 4, 1, 4, 5, 1], 'gaming': [4, 1, 6, 5, 4], 'product': [6, 3, 6, 2], 'beforeafter': [8, 0],
-    'quote': [0, 2], 'vlog': [2, 6, 4, 1], 'news': [4, 1, 0, 5], 'lyrics': [4, 5, 0, 2], 'motivation': [0, 1, 4, 5], 'gospel': [0, 8, 6, 0],
-  };
+  /// The photos of a template: neighbours in the list begin with different ones.
+  static List<String> _photos(VideoTemplate t) {
+    final first = kTemplates.indexWhere((x) => x.id == t.id) * 2;
+    return [for (var i = 0; i < math.max(2, t.best); i++) kCovers[(first + i) % kCovers.length]];
+  }
 
   static (int, int) size(VideoTemplate t) {
     final a = ratioOf(t.ratio);
@@ -46,7 +38,7 @@ class TemplatePreviews {
 
   /// The strip of small pictures, made once and kept.
   Future<File?> strip(VideoTemplate t, {required bool Function() wanted}) async {
-    final file = File('${app.cache.path}/templates5/${t.id}.jpg');
+    final file = File('${app.cache.path}/templates6/${t.id}.jpg');
     if (file.existsSync()) return file;
     final before = _last, done = Completer<void>();
     _last = done.future;
@@ -56,7 +48,7 @@ class TemplatePreviews {
       if (!wanted()) return null; // scrolled away meanwhile
       file.parent.createSync(recursive: true);
       final media = [
-        for (final n in _best[t.id] ?? [for (var i = 0; i < t.best; i++) (i * 2) % 9 as Object]) Footage('image', await app.assetFile('samples/$n.jpg'), n is int ? 600 : 480, n is int ? 800 : 480)
+        for (final n in _photos(t)) Footage('image', await app.assetFile('samples/$n.webp'), 540, 960)
       ];
       final draft = File('${app.cache.path}/template_draft.json');
       for (final f in [draft, File('${draft.path}.bak')]) {

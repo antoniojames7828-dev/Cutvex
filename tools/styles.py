@@ -1,6 +1,6 @@
 """Reads the lists of effects, transitions and filters and builds the shader of each entry exactly as Styles.kt does."""
 import os, pathlib, re, shutil, subprocess
-ROOT = pathlib.Path(__file__).resolve().parent.parent; ASSETS = ROOT / "mobile/android/app/src/main/assets/shaders"; SCENES = ROOT / "tools/scenes"
+ROOT = pathlib.Path(__file__).resolve().parent.parent; ASSETS = ROOT / "mobile/android/app/src/main/assets/shaders"; SCENES = ROOT / "tools/scenes"; PHOTOS = ROOT / "assets/preview_photos"
 
 def entries(name):
     out = []

@@ -9,7 +9,7 @@ import pathlib, subprocess, sys
 import cv2, numpy as np
 from PIL import Image
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-RAW, MADE, TILES = ROOT / "assets/raw_preview_photos", ROOT / "assets/preview_photos", ROOT / "mobile/assets/photos"
+RAW, SQUARES, COVERS, TILES = ROOT / "assets/raw_preview_photos", ROOT / "assets/preview_photos", ROOT / "mobile/assets/samples", ROOT / "mobile/assets/photos"
 FOLDERS = ("alpine_peaks", "coastal_towers", "dusk_skylines", "studio_portraits")
 BRIGHT = dict(alpine_peaks=150, coastal_towers=135, dusk_skylines=72, studio_portraits=128)   # how light a folder is meant to be
 
@@ -57,15 +57,18 @@ def main():
             if folder == "studio_portraits":
                 own = f.with_name(f.stem + ".who.png"); mask = cv2.imread(str(own), 0) if own.exists() else person(im)
                 if mask.shape != (H, W): mask = cv2.resize(mask, (W, H))
-            for kind, w, h, to in (("squares", 640, 640, MADE), ("covers", 540, 960, MADE), (None, 240, 240, TILES)):
-                out = (to / kind if kind else to) / f"{name}.webp"; save(tone(crop(im, w, h), folder), out, None if kind else 25000); made.add(out)
-                if mask is not None and kind == "squares":
+            for to, w, h, limit in ((SQUARES, 640, 640, None), (COVERS, 540, 960, None), (TILES, 240, 240, 25000)):
+                out = to / f"{name}.webp"; save(tone(crop(im, w, h), folder), out, limit); made.add(out)
+                if mask is not None and to == SQUARES:
                     m = out.with_suffix(".who.png"); cv2.imwrite(str(m), crop(mask, w, h)); made.add(m)
-    for d in (MADE, TILES):
+    for d in (SQUARES, COVERS, TILES):
         for f in d.rglob("*"):
-            if f.is_file() and f not in made: f.unlink(); print("removed", f.relative_to(ROOT))
+            if f.is_file() and f not in made and f.suffix in (".webp", ".png", ".jpg"): f.unlink(); print("removed", f.relative_to(ROOT))
     names = sorted(f.stem for f in made if f.parent == TILES)
-    dart = "// Written by scripts/build_preview_thumbnails.py: the photos behind small cards.\nconst kPhotos = [\n" + "".join(f"  'assets/photos/{n}.webp',\n" for n in names) + "];\n"
+    # For the templates light and dark, land and sea take turns.
+    rows = [[n for n in names if n.startswith(f)] for f in ("alpine_peaks", "studio_portraits", "coastal_towers", "dusk_skylines")]; covers = []
+    while any(rows): covers += [r.pop(0) for r in rows if r]
+    dart = "// Written by scripts/build_preview_thumbnails.py: the photos behind small cards.\nconst kPhotos = [\n" + "".join(f"  'assets/photos/{n}.webp',\n" for n in covers) + "];\n\n/// Tall ones for the previews of the templates, in assets/samples.\nconst kCovers = [\n" + "".join(f"  '{n}',\n" for n in covers) + "];\n"
     (ROOT / "mobile/lib/core/photos.g.dart").write_text(dart); print("photos:", count)
     if "--photos" not in sys.argv: subprocess.run([sys.executable, str(ROOT / "tools/make_styles.py")], check=True)
 
