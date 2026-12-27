@@ -377,3 +377,15 @@ After each section update PROGRESS.md, run the GitHub Actions tests including th
 
 ### 10.10. Order of 26 December, 22:15 (after a screen recording)
 All in one run, without waiting: 1 timeline freezing first; 2 bigger timeline with a divider to drag; 3 voice and music keep their full length; 4 Delete and Delete all everywhere; 5 extract audio from a clip and from any video or sound file in the gallery; 6 volume keys (diamond) on voice, music and video sound, shown on the clip and draggable; 7 effects 250 or more; 8 caption styles and animations; 9 transitions 80 or more; 10 filters 80 or more; 11 templates 40 or more. Every one really different, with its own preview. No copies with a new name and no placeholders. Test each part and save it to GitHub.
+
+### 10.11. Order of 27 December: smooth timeline, new editor screen, cards for looks, real photos
+- **First:** nothing may stop the timeline, also with the Transitions panel open; `tools/speed_test.py` runs the version before and the new one on the same machine.
+- **Second:** video about 49% of the height, timeline 25% (the bar still makes it bigger), thin control row, Copy, Paste and Select clips only for a tapped or held clip, toolbar Edit, Split, Audio, Text, Effects, Overlay; for a clip Split, Volume, Animations, Effects, Delete; small messages that never cover the video; volume to 1000% with a limiter, same loudness for all clips; transitions to 4 seconds.
+- **Part A:** every choice of a look is a card with a photo and its name, moving where it moves in the video (`screens/cards.dart`; letters are drawn by the phone with the code of the video, once, when the card is seen first).
+- **Part B:** `python3 scripts/build_preview_thumbnails.py` makes all previews from `assets/raw_preview_photos/` (4 folders, licences in `LICENSES.txt`). `tools/preview_photos.py` says which photo lies under which preview. Only photos of the user or with a licence for an app that may be sold; no recognisable people without clear consent.
+
+**What there was before (audit, commit a884c5c):** 263 effects (15 of them need a person), 92 transitions, 91 filters, 45 templates. Effects and transitions: moving WebP strips of 12 pictures, 136 px; filters: still WebP, 200 px; templates: drawn by the phone when first seen. Drawn sources: `tools/scenes/*.jpg`, 20 pictures of 480x480 (1:1) with 5 masks `.who.png`, used by the previews and by the checks of effects, transitions and filters; `mobile/assets/samples/`, 19 of 480x480 (1:1) and 9 of 600x800 (3:4), used by the templates only.
+
+**Now:** 248 effects, 92 transitions, 91 filters and 45 templates have photos. The 15 effects for a person keep their drawing until portraits arrive; `tools/scenes` stays for them and for the checks. The 28 drawn samples of the templates are gone.
+
+**Photos still needed from the user:** city skylines at dusk (now one evening lake stands in), portraits of people who agreed.
