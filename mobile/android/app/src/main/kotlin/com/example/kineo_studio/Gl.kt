@@ -71,7 +71,7 @@ class Egl {
 }
 
 /** A picture in graphics memory. Row 0 is the bottom, as OpenGL wants it. */
-class Tex(val width: Int, val height: Int, data: ByteBuffer? = null) {
+class Tex(val width: Int, val height: Int, data: ByteBuffer? = null, small: Boolean = false) {
     val id: Int
     private var fbo = 0
 
@@ -80,7 +80,9 @@ class Tex(val width: Int, val height: Int, data: ByteBuffer? = null) {
         glGenTextures(1, t, 0)
         id = t[0]
         glBindTexture(GL_TEXTURE_2D, id)
-        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, width, height, 0, GL_RGBA, GL_UNSIGNED_BYTE, data)
+        // A small one takes half the memory, without see-through parts.
+        if (small) glTexImage2D(GL_TEXTURE_2D, 0, GL_RGB565, width, height, 0, GL_RGB, GL_UNSIGNED_SHORT_5_6_5, null)
+        else glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, width, height, 0, GL_RGBA, GL_UNSIGNED_BYTE, data)
         for ((k, v) in listOf(GL_TEXTURE_MIN_FILTER to GL_LINEAR, GL_TEXTURE_MAG_FILTER to GL_LINEAR,
             GL_TEXTURE_WRAP_S to GL_CLAMP_TO_EDGE, GL_TEXTURE_WRAP_T to GL_CLAMP_TO_EDGE)) glTexParameteri(GL_TEXTURE_2D, k, v)
     }

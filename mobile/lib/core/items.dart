@@ -111,8 +111,51 @@ extension Items on EditorController {
           if (fromUs != toUs) {'command': 'removeKeyframe', 'params': {'clipId': c.id, 'clipTimeSec': fromUs / 1e6, 'volume': true}},
           {
             'command': 'setKeyframe',
-            'params': {'clipId': c.id, 'property': 'volume', 'value': math.max(0, math.min(2, value)), 'clipTimeSec': toUs / 1e6}
+            'params': {'clipId': c.id, 'property': 'volume', 'value': math.max(0, math.min(10, value)), 'clipTimeSec': toUs / 1e6}
           },
         ]
       });
+}
+
+/// The place of a volume on its slider or line, 0 to 1. Up to 100% takes the lower half; from there to 1000% every step
+/// sounds equally large.
+double volumeToPlace(double v) => v <= 1 ? math.max(0, v) / 2 : math.min(1, .5 + math.log(v) / math.ln10 / 2);
+double placeToVolume(double at) {
+  final v = at <= .5 ? math.max<double>(0, at) * 2 : math.pow(10, (math.min(1, at) - .5) * 2).toDouble();
+  return v <= 1 ? (v * 50).round() / 50 : v < 2 ? (v * 20).round() / 20 : (v * 10).round() / 10;
+}
+
+extension Loudness on EditorController {
+  /// Brings all clips that speak or sound for themselves to the same loudness; music under them stays as it is.
+  /// [measure] tells how loud a part of a file is, in decibels. Returns an error, or null and the number of clips in [changed].
+  Future<String?> balance(Future<double> Function(Clip) measure, {void Function(int changed)? done}) async {
+    final all = [for (final c in project.all) if (c.hasAudio && !c.muted && const {Kind.clip, Kind.overlay, Kind.voice, Kind.extracted}.contains(kindOf(c))) c];
+    if (all.isEmpty) return 'There is no clip with sound';
+    const goal = -16.0; // decibels, as loud as most videos on social networks
+    final commands = <Map<String, Object?>>[];
+    var changed = 0;
+    for (final c in all) {
+      final loud = await measure(c);
+      if (loud < -60 || clip(c.id) == null) continue; // silence stays silence
+      final to = math.pow(10, (goal - loud) / 20).clamp(.1, 10.0).toDouble(), keys = c.keyframes('volume');
+      changed++;
+      if (keys.isEmpty) {
+        commands.add({'command': 'setClipProperties', 'params': {'clipId': c.id, 'volume': (to * 100).round() / 100}});
+      } else {
+        // The line keeps its shape; its highest point gets the right loudness.
+        final top = keys.map((k) => ((k as Map)['v'] as num).toDouble()).reduce(math.max);
+        if (top < .01) continue;
+        for (final k in keys.cast<Map<dynamic, dynamic>>()) {
+          commands.add({
+            'command': 'setKeyframe',
+            'params': {'clipId': c.id, 'property': 'volume', 'value': ((k['v'] as num) * to / top).clamp(0, 10), 'clipTimeSec': (k['tUs'] as int) / 1e6}
+          });
+        }
+      }
+    }
+    if (commands.isEmpty) return 'These clips are silent';
+    final error = edit('batch', {'commands': commands});
+    if (error == null) done?.call(changed);
+    return error;
+  }
 }

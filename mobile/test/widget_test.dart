@@ -380,7 +380,7 @@ void main() {
     await settle(t);
     c = saved().all.singleWhere((x) => x.isAudio);
     expect(c.endUs, 9000000); // its whole length, also past the end of the video
-    await tool(t, 'Sound');
+    await tool(t, 'Volume');
     await t.scrollUntilVisible(find.text('Quieter while others speak'), 60, scrollable: find.ancestor(of: find.text('Mute'), matching: find.byType(Scrollable)).first);
     await t.ensureVisible(find.text('Quieter while others speak'));
     await settle(t);
@@ -703,7 +703,7 @@ void main() {
       expect(r.right, lessThanOrEqualTo(64));
       expect(r.bottom, lessThanOrEqualTo(t.getRect(find.byKey(const ValueKey('toolbar'))).top));
     }
-    expect(clips.every((r) => r.top >= t.getRect(menu).bottom), isTrue);
+    expect(clips.every((r) => r.bottom <= t.getRect(menu).top), isTrue);
     await t.tap(item('Copy'));
     await settle(t);
     final before = saved();
@@ -714,8 +714,9 @@ void main() {
     expect(p.durationUs, before.durationUs + before.clips.first.durationUs);
     expect(p.clips.length, before.clips.length + 2);
     expect(find.text('Pasted'), findsOneWidget);
-    // The button for more clips has its own row and covers no clip.
-    expect(t.getRect(find.bySemanticsLabel('Add clip')).bottom, lessThanOrEqualTo(t.getRect(find.bySemanticsLabel(RegExp('^Clip 1'))).top));
+    // The button for more clips stands at the right end of the video row.
+    final add = t.getRect(find.bySemanticsLabel('Add clip')), row = t.getRect(find.bySemanticsLabel(RegExp('^Clip 1')));
+    expect((add.top >= row.top, add.bottom <= row.bottom), (true, true));
     await t.tap(find.byTooltip('Undo')); // one step
     await settle(t);
     expect(saved().clips.length, before.clips.length);
@@ -726,7 +727,7 @@ void main() {
     await tool(t, 'Audio');
     await t.tap(find.text('Sunny walk'));
     await settle(t);
-    await t.tap(item('Select more'));
+    await t.tap(item('Select clips'));
     await settle(t);
     await t.tap(find.bySemanticsLabel(RegExp('^Layer 1 clip 1')));
     await settle(t);

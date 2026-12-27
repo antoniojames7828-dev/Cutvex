@@ -73,28 +73,15 @@ class StyleBrowser extends StatefulWidget {
   State<StyleBrowser> createState() => _StyleBrowserState();
 }
 
-class _StyleBrowserState extends State<StyleBrowser> with SingleTickerProviderStateMixin {
+class _StyleBrowserState extends State<StyleBrowser> {
   static const frames = 12;
-  late final AnimationController _clock;
-  final _frame = ValueNotifier<int>(0);
+  late final _beat = Beat(widget.controller, rest: widget.rests ? 7 : 0);
+  ValueNotifier<int> get _frame => _beat.frame;
   final _search = TextEditingController();
 
   @override
-  void initState() {
-    super.initState();
-    // Eight pictures a second: only then something is drawn again.
-    _clock = AnimationController(vsync: this, duration: Duration(milliseconds: widget.rests ? 2300 : 1500))
-      ..addListener(() {
-        final n = widget.rests ? (_clock.value * (frames + 7)).floor() - 3 : (_clock.value * frames).floor();
-        _frame.value = n.clamp(0, frames - 1);
-      })
-      ..repeat();
-  }
-
-  @override
   void dispose() {
-    _clock.dispose();
-    _frame.dispose();
+    _beat.dispose();
     _search.dispose();
     super.dispose();
   }
@@ -173,7 +160,7 @@ class _StyleBrowserState extends State<StyleBrowser> with SingleTickerProviderSt
             ),
           Padding(padding: const EdgeInsets.only(left: 6, right: 14), child: SizedBox(height: 42, child: widget.header)),
           Expanded(
-            child: wish.isNotEmpty
+            child: _beat.around(wish.isNotEmpty
                 ? found.isEmpty
                     ? const Center(child: Text('Nothing has that name'))
                     : _grid('search', found)
@@ -182,7 +169,7 @@ class _StyleBrowserState extends State<StyleBrowser> with SingleTickerProviderSt
                       g.key == 'Saved' && g.value.isEmpty
                           ? const Center(child: Padding(padding: EdgeInsets.all(24), child: Text('Choose a style, then tap the bookmark to keep it here.', textAlign: TextAlign.center)))
                           : _grid(g.key, g.value)
-                  ]),
+                  ])),
           ),
         ]),
       ),
@@ -248,6 +235,44 @@ class _StyleBrowserState extends State<StyleBrowser> with SingleTickerProviderSt
         ]),
       ),
     );
+  }
+}
+
+/// The clock of the moving previews in a panel: eight steps a second, fewer while the phone is busy with the video,
+/// and none while the list moves under a finger.
+class Beat {
+  final EditorController controller;
+  final int frames;
+
+  /// Steps for which it stands still, half of them on the first picture and half on the last.
+  final int rest;
+  final frame = ValueNotifier<int>(0);
+  Timer? _timer;
+  int _at = 0, _skip = 0;
+  bool _moving = false;
+
+  Beat(this.controller, {this.frames = 12, this.rest = 0}) {
+    _timer = Timer.periodic(const Duration(milliseconds: 125), (_) => _step());
+  }
+
+  void _step() {
+    if (_moving || controller.heavy && ++_skip % 3 != 0) return;
+    _at = (_at + 1) % (frames + rest);
+    frame.value = (_at - rest ~/ 2).clamp(0, frames - 1);
+  }
+
+  /// Watches the lists in [child].
+  Widget around(Widget child) => NotificationListener<ScrollNotification>(
+      onNotification: (n) {
+        if (n is ScrollStartNotification) _moving = true;
+        if (n is ScrollEndNotification) _moving = false;
+        return false;
+      },
+      child: child);
+
+  void dispose() {
+    _timer?.cancel();
+    frame.dispose();
   }
 }
 
@@ -479,7 +504,7 @@ class _TransitionPanelState extends State<TransitionPanel> {
         text: _showPower ? '${(_power * 100).round()}%' : '${_seconds.toStringAsFixed(1)} s',
         value: _showPower ? _power : _seconds,
         min: _showPower ? 0 : .1,
-        max: _showPower ? 1 : 3,
+        max: _showPower ? 1 : 4,
         onMove: (v) => setState(() {
           if (_showPower) {
             _power = v;

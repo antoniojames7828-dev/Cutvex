@@ -43,6 +43,9 @@ class EditorController extends ChangeNotifier {
   bool playing = false, importing = false;
   String? playerError;
 
+  /// The phone needs all its strength for the video now: moving previews in the panels go slower.
+  bool heavy = false;
+
   /// Effects this phone cannot draw. The video is shown without them.
   List<String> missing = const [];
 
@@ -945,8 +948,10 @@ class EditorController extends ChangeNotifier {
   }
 
   /// Repeats one clip, so that what is changed on it can be watched.
-  void loopClip(Clip c) {
-    _loop = (start: c.startUs, end: math.max(c.startUs + 400000, math.min(c.endUs, project.durationUs)));
+  void loopClip(Clip c) => loopPart(c.startUs, c.endUs);
+
+  void loopPart(int from, int to) {
+    _loop = (start: from, end: math.max(from + 400000, math.min(to, project.durationUs)));
     playhead.value = _loop!.start;
     if (!_showing) unawaited(_player.invokeMethod('loop', {'startUs': _loop!.start, 'endUs': _loop!.end}));
   }
@@ -982,6 +987,7 @@ class EditorController extends ChangeNotifier {
     final news = lost.length != missing.length;
     missing = lost;
     playing = e['playing'] as bool;
+    heavy = e['heavy'] == true;
     if (playing != wasPlaying) Speed.doing(playing ? 'play' : 'still');
     if (e['error'] != null) playerError = 'A clip cannot be read: ${e['error']}';
     if (playing) {

@@ -111,10 +111,9 @@ class PreviewPlayer(activity: Activity, messenger: BinaryMessenger, private val 
             private fun tick() {
                 val s = speaker ?: return
                 val t = timeline ?: return
-                val range = loop
-                var now = s.positionUs()
-                if (range != null && now >= range.second) { restart(range.first); now = range.first }
-                else if (now >= t.durationUs) {
+                val now = s.positionUs()
+                if (s.rounds() > 0) compositor?.again = true
+                if (loop == null && now >= t.durationUs) {
                     position = t.durationUs
                     stopSound()
                     send(ended = true)
@@ -168,7 +167,9 @@ class PreviewPlayer(activity: Activity, messenger: BinaryMessenger, private val 
         }
 
         private var want = 720     // as many pixels as the picture has on the screen, so that it is sharp there
-        private var limit = 1080   // what this phone can draw in time while playing
+        // What this phone can draw in time while playing. It starts one step above what it managed last time.
+        private val memory = context.getSharedPreferences("preview", Context.MODE_PRIVATE)
+        private var limit = when (memory.getInt("limit", 1080)) { 360 -> 540; 540 -> 720; else -> 1080 }
         private val short get() = minOf(want, limit)
         private var slow = 0
 
@@ -191,7 +192,7 @@ class PreviewPlayer(activity: Activity, messenger: BinaryMessenger, private val 
 
         fun seek(us: Long, hurry: Boolean, done: () -> Unit) {
             onDrawing {
-                stopSound(); position = us
+                stopSound(); position = us; compositor?.repeat(null)
                 compositor?.hurry = hurry; compositor?.live = hurry
                 try { draw() } finally { compositor?.hurry = false; compositor?.live = false }
                 if (!hurry) send()
@@ -212,16 +213,17 @@ class PreviewPlayer(activity: Activity, messenger: BinaryMessenger, private val 
             onDrawing { moved.set(false); compositor?.nudge = newest?.let { JSONObject(it) }; if (speaker == null) draw() }
         }
 
-        fun play(us: Long, range: Pair<Long, Long>?) = onDrawing { loop = range; drawn = -1; restart(us); screen.removeFrameCallback(step); screen.postFrameCallback(step) }
+        fun play(us: Long, range: Pair<Long, Long>?) = onDrawing { loop = range?.takeIf { it.second - it.first > 60000 }; drawn = -1; restart(us); screen.removeFrameCallback(step); screen.postFrameCallback(step) }
 
         private fun restart(us: Long) {
             stopSound()
             position = us
-            speaker = timeline?.let { Speaker(mixer, it, us) }
+            speaker = timeline?.let { Speaker(mixer, it, us, loop) }
+            compositor?.repeat(loop)
             compositor?.live = true
         }
 
-        fun pause() = onDrawing { val was = speaker != null; loop = null; stopSound(); if (was) send() }
+        fun pause() = onDrawing { val was = speaker != null; loop = null; stopSound(); compositor?.repeat(null); if (was) send() }
 
         private fun stopSound() {
             if (shownFrames > 0) {
@@ -235,6 +237,8 @@ class PreviewPlayer(activity: Activity, messenger: BinaryMessenger, private val 
             speaker = null
             compositor?.live = false
         }
+
+        private var effort = 0f   // how long a picture takes, in ms, on average
 
         private fun draw() {
             val t = timeline ?: return
@@ -252,11 +256,13 @@ class PreviewPlayer(activity: Activity, messenger: BinaryMessenger, private val 
                 e.present()
             }
             val ms = (System.nanoTime() - began) / 1000000
+            effort += (ms - effort) / 8f
             if (ms > 500) Log.i("Cutvex", "slow frame $ms ms at $position us, ${width}x$height")
             // A phone that cannot keep up gets a smaller preview. Exports are always full size.
             slow = if (speaker != null && ms > 34) slow + (if (ms > 120) 4 else 1) else maxOf(0, slow - 1)
-            if (slow > 12 && short > 360) {
+            if (slow > 9 && short > 360) {
                 slow = 0; limit = if (short > 720) 720 else if (short > 540) 540 else 360
+                memory.edit().putInt("limit", limit).apply()
                 Log.i("Cutvex", "preview now $short")
                 resize(t)
             }
@@ -266,7 +272,7 @@ class PreviewPlayer(activity: Activity, messenger: BinaryMessenger, private val 
             told = System.nanoTime()
             // The place that can be heard now, not the one that was drawn: drawing takes a different time for every frame.
             val s = speaker; val now = if (s != null && loop == null) minOf(maxOf(s.positionUs(), position), timeline?.durationUs ?: position) else position
-            val m = mapOf("posUs" to now, "playing" to (speaker != null), "ended" to ended, "error" to error,
+            val m = mapOf("posUs" to now, "playing" to (speaker != null), "ended" to ended, "error" to error, "heavy" to (speaker != null && effort > 22f),
                 "missing" to Program.missing.toList())
             main.post { if (!closed) sink?.success(m) }
         }
@@ -288,7 +294,7 @@ class PreviewPlayer(activity: Activity, messenger: BinaryMessenger, private val 
     }
 
     /** Plays the mix from a position. The number of samples heard so far is the master clock. */
-    private class Speaker(private val mixer: Mixer, private val timeline: NativeTimeline, private val startUs: Long) {
+    private class Speaker(private val mixer: Mixer, private val timeline: NativeTimeline, private val startUs: Long, private val loop: Pair<Long, Long>?) {
         @Volatile private var running = true
         private val began = System.nanoTime()
         private val track = AudioTrack.Builder()
@@ -316,23 +322,43 @@ class PreviewPlayer(activity: Activity, messenger: BinaryMessenger, private val 
                         if (done < block.size) Thread.sleep(4)
                     }
                     frame += block.size / 2
+                    // A piece that repeats goes on without a new start, so that neither sound nor picture stops at its end.
+                    if (loop != null && frame * 1000000 / RATE >= loop.second) frame = loop.first * RATE / 1000000
                 }
             } catch (e: Exception) { Log.e("Cutvex", "sound", e) } finally { track.release() }
         }, "cutvex-speaker")
 
         init { track.play(); worker.start() }
 
+        /** One round in whole mixing steps, as the worker plays it. */
+        private fun round(from: Long): Long {
+            val step = 1024L; val first = from * RATE / 1000000; var n = 0L
+            while ((first + n) * 1000000 / RATE < loop!!.second) n += step
+            return n * 1000000 / RATE
+        }
+        private val firstRound = if (loop == null) 0L else round(startUs)
+        private val otherRounds = if (loop == null) 0L else maxOf(20000L, round(loop.first))
+
+        /** How often the piece was heard whole. */
+        fun rounds(): Int { val t = heardUs(); return if (loop == null || t < firstRound) 0 else 1 + ((t - firstRound) / otherRounds).toInt() }
+
         fun positionUs(): Long {
+            val t = heardUs()
+            if (loop == null || t < firstRound) return minOf(startUs + t, loop?.second?.minus(1) ?: Long.MAX_VALUE)
+            return minOf(loop.first + (t - firstRound) % otherRounds, loop.second - 1)
+        }
+
+        private fun heardUs(): Long {
             val heard = try { track.playbackHeadPosition.toLong() and 0xffffffffL } catch (_: Exception) { 0L }
             val clock = (System.nanoTime() - began) / 1000
             // The sound card reports its place in jumps. An even clock follows it gently, so that no frame comes early or late.
-            if (heard == 0L) return startUs + if (clock > 700000) clock else 0
+            if (heard == 0L) return if (clock > 700000) maxOf(last, clock) else 0
             val real = heard * 1000000 / RATE
             if (even == Long.MIN_VALUE) even = real - clock
             val off = real - (clock + even)
             even += if (kotlin.math.abs(off) > 90000) off else off / 16
             last = maxOf(last, clock + even)
-            return startUs + last
+            return last
         }
         private var even = Long.MIN_VALUE; private var last = 0L
 

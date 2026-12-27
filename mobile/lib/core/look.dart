@@ -28,15 +28,18 @@ class CutvexLogo extends StatelessWidget {
 
 /// [above] keeps the message clear of buttons at the bottom of the screen.
 void toast(BuildContext context, String text, {double above = 12}) {
-  // With the keyboard open there is less room.
-  final m = MediaQuery.of(context), room = m.size.height - m.viewInsets.bottom - 190;
-  above = above.clamp(12.0, room < 12 ? 12.0 : room);
+  // Always small and low on the screen: a message never lies over the video.
+  above = above.clamp(12.0, 66.0);
   ScaffoldMessenger.of(context)
     ..hideCurrentSnackBar()
     ..showSnackBar(SnackBar(
-      content: Text(text),
+      content: Text(text, textAlign: TextAlign.center, style: const TextStyle(fontSize: 12.5, height: 1.25, color: Colors.white)),
       behavior: SnackBarBehavior.floating,
-      margin: EdgeInsets.fromLTRB(16, 0, 16, above),
+      backgroundColor: const Color(0xF22C303C),
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+      duration: Duration(milliseconds: 1800 + text.length * 35),
+      margin: EdgeInsets.fromLTRB(28, 0, 28, above),
     ));
 }
 

@@ -85,6 +85,9 @@ static void transitions() {
   CHECK(near(g0 * g0 + g1 * g1, 1));
   auto all = ok(e, "setTransitionAll", {{"type", "blur"}, {"durationSec", 3}});
   CHECK(all["applied"] == 2 && clip(e, b).transition.durationUs == 500000 && clip(e, a).transition.durationUs == 2000000);
+  { CutvexEngine v; auto x = video(v, 10); video(v, 10); ok(v, "setClipProperties", {{"clipId", x}, {"volume", 10}}); CHECK(!err(v, "setClipProperties", {{"clipId", x}, {"volume", 11}}).empty());
+    CHECK(ok(v, "setTransition", {{"clipId", x}, {"type", "blur"}, {"durationSec", 4}})["appliedDurationUs"] == 4000000); CHECK(!err(v, "setTransition", {{"clipId", x}, {"type", "blur"}, {"durationSec", 4.5}}).empty());
+    auto l = ok(v, "getSeamPreview", {{"clipId", x}}); CHECK(l["loopEndUs"].get<int64_t>() - l["loopStartUs"].get<int64_t>() == 4800000); }  // all of a long transition can be seen
   auto s = ok(e, "splitClip", {{"clipId", b}, {"timeSec", 4}});
   CHECK(!clip(e, a).transition.type.empty() && clip(e, b).transition.type.empty() && !clip(e, s["rightId"]).transition.type.empty());
   ok(e, "deleteClip", {{"clipId", b}});
@@ -243,7 +246,7 @@ static void random(unsigned seeds) {
         case 6: c = "moveClip"; p = {{"clipId", id}}; if (g() % 2) p["index"] = g() % 6; else { p["startSec"] = R(0, T); p["trackIndex"] = g() % 5; } break;
         case 7: c = "setSpeed"; p = {{"clipId", id}, {"speed", std::exp(R(-2.3, 4.6))}}; break;
         case 8: c = "setReversed"; p = {{"clipId", id}, {"reversed", g() % 2 == 0}}; break;
-        case 9: c = "setTransition"; p = {{"clipId", id}, {"type", tr[g() % 2]}, {"durationSec", R(.1, 3)}}; break;
+        case 9: c = "setTransition"; p = {{"clipId", id}, {"type", tr[g() % 2]}, {"durationSec", R(.1, 4)}}; break;
         case 10: { c = "cutRanges"; double x = R(0, 5), y = R(0, 5); p = {{"clipId", id}, {"ranges", {{{"startSec", x}, {"endSec", x + R(.01, 2)}}, {{"startSec", y}, {"endSec", y + 1}}}}}; break; }
         case 11: c = "freezeFrame"; p = {{"timeSec", R(0, T)}, {"durationSec", R(.1, 3)}}; break;
         case 12: c = "duplicateClip"; p = {{"clipId", id}}; break;

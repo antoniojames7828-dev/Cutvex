@@ -215,6 +215,21 @@ class _SoundSheetState extends State<SoundSheet> {
     if (error != null) toast(context, error, above: 340);
   }
 
+  bool _balancing = false;
+  Future<void> _balance() async {
+    setState(() => _balancing = true);
+    String? error;
+    var n = 0;
+    try {
+      error = await _c.balance((k) => Media.loudness((k.sound['file'] as String?) ?? k.source, k.inUs, k.outUs), done: (v) => n = v);
+    } on PlatformException catch (e) {
+      error = e.message ?? 'This sound could not be read';
+    }
+    if (!mounted) return;
+    setState(() => _balancing = false);
+    toast(context, error ?? (n == 1 ? '1 clip now has the usual loudness' : '$n clips are equally loud now'));
+  }
+
   Future<void> _beats(p.Clip c) async {
     setState(() => _listening = true);
     final error = await _c.findBeats(c);
@@ -235,14 +250,19 @@ class _SoundSheetState extends State<SoundSheet> {
         tabs: const TabBar(tabs: [Tab(text: 'Volume'), Tab(text: 'Voice'), Tab(text: 'Equaliser')]),
         child: TabBarView(children: [
           ListView(padding: const EdgeInsets.fromLTRB(16, 4, 16, 16), children: [
-            Setting('Volume', keys.isEmpty ? c.prop('volume') : _valueNow(c), 0, 2, (v) {
+            Setting('Volume', volumeToPlace(keys.isEmpty ? c.prop('volume') : _valueNow(c)), 0, 1, (at) {
+              final v = placeToVolume(at);
               if (keys.isEmpty) {
                 _do('setClipProperties', {'volume': v});
               } else {
                 _do('setKeyframe', {'property': 'volume', 'value': v, 'clipTimeSec': _local(c)});
               }
-            }, percent: true),
+            }, show: (at) => '${(placeToVolume(at) * 100).round()}%'),
             Wrap(spacing: 8, children: [
+              ActionChip(
+                  avatar: _balancing ? const SizedBox.square(dimension: 14, child: CircularProgressIndicator(strokeWidth: 2)) : const Icon(Icons.balance_rounded, size: 16),
+                  label: Text(_balancing ? 'Listening...' : 'Same loudness for all clips'),
+                  onPressed: _balancing ? null : _balance),
               ActionChip(
                   label: Text(keys.isEmpty ? 'Add volume point here' : 'Add point here (${keys.length})'),
                   onPressed: () => _do('setKeyframe', {'property': 'volume', 'value': _valueNow(c), 'clipTimeSec': _local(c)})),

@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
+import 'dart:ui' as ui;
 
 import 'package:flutter/widgets.dart';
 
@@ -83,6 +84,48 @@ class ThumbCache {
     return s;
   }
 
+  /// Counts up when a picture for the timeline is there. Several that arrive together are told once.
+  final news = ValueNotifier<int>(0);
+  Timer? _telling;
+  void _tell() => _telling ??= Timer(const Duration(milliseconds: 40), () {
+        _telling = null;
+        if (!_closed) news.value++;
+      });
+
+  // Pictures ready to be drawn; those not used for the longest time go first.
+  final _drawn = <String, ui.Image>{}, _last = <String, ui.Image>{};
+  final _reading = <String>{};
+
+  /// The picture itself, [tall] dots high, or the nearest one that is ready. Null when there is none yet.
+  ui.Image? picture(String uri, int second, int tall, {bool ask = true}) {
+    final f = at(uri, second, ask: ask).value;
+    if (f == null) return _last[uri];
+    final image = _drawn.remove(f.path);
+    if (image != null) return _drawn[f.path] = image;
+    if (_reading.length < 24 && _reading.add(f.path)) unawaited(_read(uri, f, tall));
+    return _last[uri];
+  }
+
+  Future<void> _read(String uri, File f, int tall) async {
+    try {
+      final codec = await ui.instantiateImageCodec(await f.readAsBytes(), targetHeight: tall.clamp(40, height));
+      final image = (await codec.getNextFrame()).image;
+      codec.dispose();
+      if (_closed) return image.dispose();
+      _drawn[f.path] = image;
+      _last[uri] = image;
+      while (_drawn.length > 160) {
+        final old = _drawn.remove(_drawn.keys.first)!;
+        if (!_last.containsValue(old)) old.dispose();
+      }
+      _tell();
+    } catch (_) {
+      // The one that stands in stays.
+    } finally {
+      _reading.remove(f.path);
+    }
+  }
+
   File? _nearest(String uri, int second) {
     final all = _near[uri] ??= _known(uri);
     if (all.isEmpty) return null;
@@ -109,6 +152,7 @@ class ThumbCache {
     _ready.add(path);
     _note(uri, second);
     _spots[path]?.value = File(path);
+    _tell();
     // The first picture of a file at once fills all of its empty places.
     if (!_filled.add(uri)) return;
     for (final s in _spots.values) {
@@ -173,6 +217,13 @@ class ThumbCache {
   void dispose() {
     _closed = true;
     _queue.clear();
+    _telling?.cancel();
+    for (final i in {..._drawn.values, ..._last.values}) {
+      i.dispose();
+    }
+    _drawn.clear();
+    _last.clear();
+    news.dispose();
   }
 }
 

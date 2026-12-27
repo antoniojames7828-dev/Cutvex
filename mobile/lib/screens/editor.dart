@@ -325,6 +325,10 @@ class _EditorScreenState extends State<EditorScreen>
   Future<void> _style({bool write = false}) =>
       _open('write', (id) => TextPanel(key: ValueKey('text $id'), controller: _c!, clipId: id, write: write), fits: (k) => k.isText || k.isSticker);
 
+  /// How a picture, sticker or text comes in, goes out and moves in between.
+  Future<void> _animations() =>
+      _open('animations', (id) => TextPanel(key: ValueKey('animations $id'), controller: _c!, clipId: id, moves: true), fits: _picture, why: 'Select a picture or video');
+
   Future<void> _sound() => _open('sound', (id) => SoundSheet(controller: _c!, clipId: id), fits: (k) => k.hasAudio, why: 'This clip has no sound');
 
   static bool _picture(p.Clip c) => !c.isAudio && !c.isAdjust;
@@ -422,7 +426,7 @@ class _EditorScreenState extends State<EditorScreen>
         absorbing: c.working, // a plan is changing the timeline
         child: SafeArea(
         child: LayoutBuilder(builder: (context, box) => Column(children: [
-            if (!_full && !typing) _top(c),
+            if (!_full && !typing) SizedBox(height: _topH, child: _top(c)),
             Expanded(
               child: ClipRect(
                 child: PreviewView(
@@ -517,44 +521,47 @@ class _EditorScreenState extends State<EditorScreen>
   double? _share;
 
   double _timelineHeight(BoxConstraints box) {
-    final h = box.maxHeight, bars = 48 + _barH + 74.0;
+    final h = box.maxHeight, bars = _topH + _barH + _toolsH;
     // One whole row of clips always stays, and the video never gets smaller than a stamp.
-    final most = math.max(170.0, h - bars - 110);
-    return (h * (_share ?? widget.state.timelineShare)).clamp(math.min(190.0, most), most);
+    final most = math.max(150.0, h - bars - 110);
+    return (_whole * (_share ?? widget.state.timelineShare)).clamp(math.min(150.0, most), most);
   }
 
-  static const _barH = 60.0;
+  /// The height of the whole screen: a quarter of it is a quarter for the eye, with or without Android's own buttons.
+  double get _whole => MediaQuery.sizeOf(context).height;
+  static const _topH = 44.0, _barH = 44.0, _toolsH = 62.0;
 
-  /// The row with the play button, with a grip: dragging it makes the timeline larger or smaller. Two taps bring back 40%.
+  /// The row with the play button, with a grip: dragging it makes the timeline larger or smaller. Two taps bring back a quarter of the screen.
   Widget _divider(EditorController c, BoxConstraints box) => GestureDetector(
         behavior: HitTestBehavior.opaque,
         onVerticalDragUpdate: (d) {
-          final now = _timelineHeight(box) / box.maxHeight;
-          setState(() => _share = (_share ?? now) - d.delta.dy / box.maxHeight);
+          final now = _timelineHeight(box) / _whole;
+          setState(() => _share = (_share ?? now) - d.delta.dy / _whole);
         },
         onVerticalDragEnd: (_) {
-          widget.state.setTimelineShare(_timelineHeight(box) / box.maxHeight);
+          widget.state.setTimelineShare(_timelineHeight(box) / _whole);
           setState(() => _share = null);
         },
         onVerticalDragCancel: () => setState(() => _share = null),
-        child: SizedBox(
+        child: Container(
           height: _barH,
+          decoration: BoxDecoration(border: Border(bottom: BorderSide(color: Look.black.line))),
           child: Column(children: [
             Semantics(
               label: 'Timeline size',
               child: GestureDetector(
                 behavior: HitTestBehavior.opaque,
-                onDoubleTap: () => setState(() => widget.state.setTimelineShare(.4)),
+                onDoubleTap: () => setState(() => widget.state.setTimelineShare(kTimeline)),
                 child: SizedBox(
-                  height: 12,
-                  width: 120,
+                  height: 7,
+                  width: 140,
                   child: Center(
-                    child: Container(width: 44, height: 5, decoration: BoxDecoration(color: _share == null ? Look.black.dim : kBlue, borderRadius: BorderRadius.circular(3))),
+                    child: Container(width: 40, height: 4, decoration: BoxDecoration(color: _share == null ? Look.black.dim : kBlue, borderRadius: BorderRadius.circular(3))),
                   ),
                 ),
               ),
             ),
-            _controls(c),
+            Expanded(child: _controls(c)),
           ]),
         ),
       );
@@ -581,7 +588,7 @@ class _EditorScreenState extends State<EditorScreen>
   /// The video comes first: at least half of the height, or as much as its shape can use.
   double _panelHeight(_Panel<dynamic> panel, BoxConstraints box, bool typing) {
     final h = box.maxHeight, needed = math.min(h * (typing ? .5 : .46), box.maxWidth / _c!.project.aspect + 8);
-    final room = h - needed - (typing ? 0 : 48 + 48);
+    final room = h - needed - (typing ? 0 : _topH + _playH);
     if (typing && panel.kind == 'write') return math.min(room, TextPanel.compact);
     return (typing ? room : h * panel.share).clamp(math.min(110.0, room), math.max(110.0, room));
   }
@@ -633,14 +640,13 @@ class _EditorScreenState extends State<EditorScreen>
         behavior: HitTestBehavior.opaque,
         onTap: () => c.select(null),
         child: Container(
-          width: 64,
-          decoration: BoxDecoration(border: Border(right: BorderSide(color: Look.black.line))),
+          width: 60,
           child: Column(children: [
-            const SizedBox(height: 44),
+            const SizedBox(height: 24), // beside the row of the video
             if (c.project.clips.isNotEmpty) _muteButton(c),
             const Spacer(),
             _agentButton(),
-            const SizedBox(height: 8),
+            const SizedBox(height: 6),
           ]),
         ),
       );
@@ -661,14 +667,14 @@ class _EditorScreenState extends State<EditorScreen>
           borderRadius: BorderRadius.circular(12),
           onTap: tap,
           child: SizedBox(
-            width: 56,
-            height: 52,
+            width: 52,
+            height: 46,
             child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
               Icon(off || !can ? Icons.volume_off_rounded : Icons.volume_up_rounded,
-                  size: 21, color: !can ? Look.black.dim : off ? const Color(0xFFFF6B7D) : Colors.white),
+                  size: 20, color: !can ? Look.black.dim : off ? const Color(0xFFFF6B7D) : Colors.white),
               const SizedBox(height: 2),
               Text(off ? 'Unmute all' : 'Mute all',
-                  textScaler: TextScaler.noScaling, maxLines: 1, style: TextStyle(fontSize: 9.5, height: 1, color: can ? Colors.white : Look.black.dim)),
+                  textScaler: TextScaler.noScaling, maxLines: 1, style: TextStyle(fontSize: 9, height: 1, color: can ? Colors.white : Look.black.dim)),
             ]),
           ),
         ),
@@ -708,13 +714,13 @@ class _EditorScreenState extends State<EditorScreen>
           shape: const CircleBorder(),
           clipBehavior: Clip.antiAlias,
           child: Ink(
-            width: 52,
-            height: 52,
+            width: 46,
+            height: 46,
             decoration: const BoxDecoration(gradient: kBrand),
             child: InkWell(
               onTap: () => _agent(),
               child: const Column(mainAxisAlignment: MainAxisAlignment.center, children: [
-                Icon(Icons.auto_awesome_rounded, size: 21, color: Colors.white),
+                Icon(Icons.auto_awesome_rounded, size: 18, color: Colors.white),
                 Text('AI', textScaler: TextScaler.noScaling, style: TextStyle(fontSize: 11, height: 1.1, fontWeight: FontWeight.w800, color: Colors.white)),
               ]),
             ),
@@ -722,8 +728,11 @@ class _EditorScreenState extends State<EditorScreen>
         ),
       );
 
+  static const _playH = 40.0;
   Widget _controls(EditorController c) => SizedBox(
-        height: 48,
+        height: _playH,
+        child: IconButtonTheme(
+        data: IconButtonThemeData(style: IconButton.styleFrom(minimumSize: const Size(44, 36), padding: EdgeInsets.zero, tapTargetSize: MaterialTapTargetSize.shrinkWrap)),
         child: Row(children: [
           SizedBox(
             width: 144,
@@ -745,7 +754,7 @@ class _EditorScreenState extends State<EditorScreen>
             child: Center(
               child: IconButton(
                 tooltip: c.playing ? 'Pause' : 'Play',
-                iconSize: 34,
+                iconSize: 32,
                 padding: EdgeInsets.zero,
                 onPressed: c.project.clips.isEmpty
                     ? null
@@ -773,10 +782,8 @@ class _EditorScreenState extends State<EditorScreen>
                     final t = c.selected, can = loud || t != null && _picture(t);
                     return IconButton(
                       onPressed: c.project.clips.isEmpty ? null : () => loud ? _volumeKey(t!) : can ? _keyframe() : _say('Tap a clip in the timeline first'),
-                      constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
-                      padding: const EdgeInsets.all(8),
                       icon: KeyframeIcon(
-                          size: 31, pair: true, mark: here ? '-' : '+', color: loud ? const Color(0xFFFFD60A) : can ? Colors.white : Look.black.dim.withAlpha(130),
+                          size: 29, pair: true, mark: here ? '-' : '+', color: loud ? const Color(0xFFFFD60A) : can ? Colors.white : Look.black.dim.withAlpha(130),
                           label: loud ? (here ? 'Remove volume point' : 'Add volume point') : here ? 'Remove keyframe' : 'Add keyframe'),
                     );
                   },
@@ -791,12 +798,23 @@ class _EditorScreenState extends State<EditorScreen>
                   icon: const Icon(Icons.redo_rounded, semanticLabel: 'Redo')),
             ]),
           ),
-        ]),
+        ])),
       );
 
   /// With nothing selected: what can be added to the video. With a clip selected: what can be done to it.
   Widget _toolbar(EditorController c) {
     final has = c.project.clips.isNotEmpty, k = c.selected, many = c.chosen;
+    // What belongs to words and captions alone.
+    final own = k == null || !k.isText
+        ? const <Widget>[]
+        : k.style['caption'] != true
+            ? [_button('Edit text', Icons.edit_rounded, _style)]
+            : [
+                _button('Style', Icons.style_outlined, () => _captions(start: 1, line: k.id)),
+                _button('Edit', Icons.edit_note_rounded, () => _captions(line: k.id)),
+                _button('Move', Icons.open_with_rounded, () => _say('Drag the caption on the video. Two fingers make it larger or turn it.')),
+                _button('All captions', Icons.closed_caption_rounded, _captions),
+              ];
     final tools = many != null
         ? [
             _button('Copy', Icons.copy_rounded, many.isEmpty ? null : _copy),
@@ -809,18 +827,18 @@ class _EditorScreenState extends State<EditorScreen>
         ? [
             _button('Edit', Icons.content_cut_rounded, has ? () => c.select(c.target!.id) : null),
             _button('Split', Icons.vertical_split_rounded, has ? _split : null),
-            if (c.clipboard.isNotEmpty) _button('Paste', Icons.content_paste_rounded, _paste),
             _button('Audio', Icons.music_note_rounded, has ? _addAudio : null),
             _button('Text', Icons.title_rounded, has ? _addText : null),
-            _button('Overlay', Icons.photo_size_select_large_rounded, has ? _overlay : null, tile: true),
+            _button('Effects', Icons.auto_awesome_rounded, has ? () => _styles(effects: true) : null),
+            _button('Overlay', Icons.photo_size_select_large_rounded, has ? _overlay : null),
+            if (c.clipboard.isNotEmpty) _button('Paste', Icons.content_paste_rounded, _paste),
+            _button('Captions', Icons.closed_caption_rounded, has ? _captions : null),
+            _button('Filters', Icons.filter_vintage_outlined, has ? () => _styles(effects: false) : null),
             _button('Mask', Icons.vignette_rounded, has ? _maskPanel : null, tile: true),
             _button('Keyframe', Icons.diamond_outlined, has ? _keyframes : null, tile: true),
             _button('Remove BG', Icons.person_off_outlined, has ? _removeBg : null, tile: true),
-            _button('Captions', Icons.closed_caption_rounded, has ? _captions : null),
             _button('Templates', Icons.dashboard_customize_rounded, has ? _templates : null),
             if (c.texts.length > 1) _button('Edit texts', Icons.edit_note_rounded, _texts),
-            _button('Effects', Icons.auto_awesome_rounded, has ? () => _styles(effects: true) : null),
-            _button('Filters', Icons.filter_vintage_outlined, has ? () => _styles(effects: false) : null),
             _button('Stickers', Icons.emoji_emotions_outlined, has ? _sticker : null),
             _button('Adjust all', Icons.layers_rounded, has ? _adjustLayer : null),
             _button('Aspect ratio', Icons.aspect_ratio_rounded, has ? () => _show<void>('ratio', () => RatioSheet(controller: c)) : null),
@@ -834,18 +852,15 @@ class _EditorScreenState extends State<EditorScreen>
             _button('Add media', Icons.add_photo_alternate_outlined, _pickMore),
           ]
         : [
+            if (k.isText) ...own,
             _button('Split', Icons.vertical_split_rounded, _split),
+            if (k.hasAudio) _button('Volume', k.muted ? Icons.volume_off_rounded : Icons.volume_up_rounded, _sound),
+            if (_picture(k)) _button('Animations', Icons.motion_photos_on_outlined, _animations),
+            if (!k.isAudio && !k.isText) _button('Effects', Icons.auto_awesome_rounded, () => _styles(effects: true)),
             _button('Delete', Icons.delete_outline_rounded, () => _run(c.delete)),
             _button('Delete all', Icons.delete_sweep_outlined, () => _deleteAll(k)),
             if (k.hasAudio) _button('Volume keys', Icons.diamond_outlined, () => _volumeLine(k), tile: c.volumeOf == k.id),
             if (k.isVideo && k.hasAudio && !k.frozen) _button('Extract audio', Icons.multitrack_audio_rounded, () => _extractAudio(k)),
-            if (k.isText && k.style['caption'] != true || k.isSticker) _button(k.isText ? 'Edit text' : 'Animate', Icons.edit_rounded, _style),
-            if (k.isText && k.style['caption'] == true) ...[
-              _button('Style', Icons.style_outlined, () => _captions(start: 1, line: k.id)),
-              _button('Edit', Icons.edit_note_rounded, () => _captions(line: k.id)),
-              _button('Move', Icons.open_with_rounded, () => _say('Drag the caption on the video. Two fingers make it larger or turn it.')),
-              _button('All captions', Icons.closed_caption_rounded, _captions),
-            ],
             if (k.hasAudio)
               _button(k.muted ? 'Unmute' : 'Mute', k.muted ? Icons.volume_off_rounded : Icons.volume_up_rounded, () => _run(() => c.toggleMute(k))),
             if (_isPicture(k)) _button('Overlay', Icons.photo_size_select_large_rounded, _overlay, tile: true),
@@ -858,8 +873,6 @@ class _EditorScreenState extends State<EditorScreen>
               _button('Crop', Icons.crop_rotate_rounded, () => _open('crop', (id) => CropSheet(controller: c, clipId: id), fits: _isPicture, share: .4)),
             if ((k.isVideo || k.isAudio) && !k.frozen)
               _button('Speed', Icons.speed_rounded, () => _open('speed', (id) => SpeedSheet(controller: c, clipId: id), fits: (_) => true)),
-            if (k.hasAudio) _button('Sound', Icons.graphic_eq_rounded, _sound),
-            if (_isPicture(k) || k.isSticker || k.isAdjust) _button('Effects', Icons.auto_awesome_rounded, () => _styles(effects: true)),
             if (_isPicture(k) || k.isSticker || k.isAdjust) _button('Filters', Icons.filter_vintage_outlined, () => _styles(effects: false)),
             if (!k.isAudio && !k.isText)
               _button('Adjust', Icons.tune_rounded, () => _open('adjust', (id) => LookSheet(controller: c, clipId: id), fits: (_) => true)),
@@ -876,7 +889,7 @@ class _EditorScreenState extends State<EditorScreen>
           ];
     return Container(
       key: const ValueKey('toolbar'),
-      height: 74,
+      height: _toolsH,
       decoration: BoxDecoration(border: Border(top: BorderSide(color: Look.black.line))),
       child: Row(children: [
         if (k != null || many != null)
@@ -887,7 +900,7 @@ class _EditorScreenState extends State<EditorScreen>
               onTap: () => many != null ? c.stopChoosing() : c.select(null),
               child: Container(
                 width: 36,
-                margin: const EdgeInsets.fromLTRB(6, 11, 2, 11),
+                margin: const EdgeInsets.fromLTRB(6, 9, 2, 9),
                 decoration: BoxDecoration(color: Look.black.line, borderRadius: BorderRadius.circular(10)),
                 child: const Center(child: Icon(Icons.chevron_left_rounded)),
               ),
@@ -896,7 +909,7 @@ class _EditorScreenState extends State<EditorScreen>
         Expanded(
           child: LayoutBuilder(builder: (_, box) {
             // As many buttons as fit whole; the row always comes to rest at the edge of one.
-            final each = box.maxWidth / math.max(1, (box.maxWidth / 68).floor());
+            final each = box.maxWidth / math.max(1, (box.maxWidth / 59).floor());
             return ListView(
                 key: ValueKey(many != null ? 'chosen' : k == null ? 'all tools' : 'clip tools ${k.type}'),
                 scrollDirection: Axis.horizontal,
@@ -927,7 +940,10 @@ class _EditorScreenState extends State<EditorScreen>
               name == 'Keyframe' ? KeyframeIcon(size: 23, color: color, pair: true, mark: '+') : Icon(icon, size: 23, color: color),
               const SizedBox(height: 4),
               // Long names take two lines, so that no word is cut.
-              Text(name, textAlign: TextAlign.center, maxLines: 2, textScaler: TextScaler.noScaling, style: TextStyle(fontSize: 11.5, height: 1.12, color: color)),
+              if (name.contains(' '))
+                Text(name, textAlign: TextAlign.center, maxLines: 2, textScaler: TextScaler.noScaling, style: TextStyle(fontSize: 11, height: 1.08, color: color))
+              else
+                FittedBox(fit: BoxFit.scaleDown, child: Text(name, maxLines: 1, textScaler: TextScaler.noScaling, style: TextStyle(fontSize: 11.5, height: 1.12, color: color))),
             ]),
           ),
         ),

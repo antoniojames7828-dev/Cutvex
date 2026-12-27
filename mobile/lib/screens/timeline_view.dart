@@ -30,8 +30,6 @@ class TimelineView extends StatefulWidget {
   /// Copy, paste and the like for the clip that is chosen.
   final VoidCallback onCopy, onPaste, onDuplicate;
 
-  /// The height in which every row can be seen.
-  static double wanted(int layers) => _TimelineViewState._head + _TimelineViewState._clipTop + _TimelineViewState._clipH + 12 + (layers + 2) * (_TimelineViewState._rowH + _TimelineViewState._rowGap) + 3;
   const TimelineView(
       {super.key,
       required this.controller,
@@ -50,8 +48,8 @@ class TimelineView extends StatefulWidget {
 }
 
 class _TimelineViewState extends State<TimelineView> with SingleTickerProviderStateMixin {
-  static const _head = 40.0, _ruler = 20.0;
-  static const _clipH = 66.0, _clipTop = _ruler + 4, _rowH = 40.0, _rowGap = 7.0, _handleW = 24.0, _tile = 54.0;
+  static const _ruler = 20.0, _menuH = 32.0;
+  static const _clipH = 46.0, _clipTop = _ruler + 4, _rowH = 34.0, _rowGap = 5.0, _handleW = 24.0, _tile = 46.0;
 
   double _pps = 60; // pixels per second
   double _startPps = 60, _dragPos = 0, _down = 0;
@@ -100,7 +98,7 @@ class _TimelineViewState extends State<TimelineView> with SingleTickerProviderSt
     _c.scrub(us);
   }
   double _x(num us) => us / 1e6 * _pps;
-  double _top(int track) => track == 0 ? _clipTop : _clipTop + _clipH + 12 + (track - 1) * (_rowH + _rowGap);
+  double _top(int track) => track == 0 ? _clipTop : _clipTop + _clipH + 7 + (track - 1) * (_rowH + _rowGap);
   double _height(int track) => track == 0 ? _clipH : _rowH;
 
   @override
@@ -217,22 +215,27 @@ class _TimelineViewState extends State<TimelineView> with SingleTickerProviderSt
   // ---------------------------------------------------------------- build
 
   @override
-  Widget build(BuildContext context) => Column(children: [
-        SizedBox(height: _head, child: _header()),
-        Expanded(child: LayoutBuilder(builder: _tracks)),
-      ]);
+  Widget build(BuildContext context) => LayoutBuilder(builder: _tracks);
+
+  /// The empty rows that invite to add something: only for what the project does not have yet.
+  List<String> get _empty => [
+        if (!_c.project.all.any((c) => c.isAudio)) 'audio',
+        if (!_c.project.all.any((c) => c.isText)) 'text',
+      ];
 
   Widget _tracks(BuildContext context, BoxConstraints box) {
     final width = box.maxWidth, centre = width / 2;
-    final rows = _c.project.layers.length + 2;
-    final maxDown = math.max(0.0, _top(rows) + 3 - box.maxHeight);
+    final rows = _c.project.layers.length + _empty.length;
+    final menu = _c.selected != null && _c.chosen == null && _held == null && _trimId == null;
+    final under = menu ? _menuH + 8 : 0.0;
+    final maxDown = math.max(0.0, _top(rows) + 3 + under - box.maxHeight);
     final chosen = _c.selected ?? _c.clip(_c.chosen?.firstOrNull);
     if (chosen?.id != _shownRow) {
       // The row of a clip that was just chosen comes into view.
       _shownRow = chosen?.id;
       if (chosen != null && !chosen.onMain) {
         final top = _top(chosen.trackIndex);
-        _down = _down.clamp(math.max(0.0, top + _rowH + 8 - box.maxHeight), math.max(0.0, top - _clipTop));
+        _down = _down.clamp(math.min(math.max(0.0, top + _rowH + 8 + under - box.maxHeight), top - _clipTop), math.max(0.0, top - _clipTop));
       }
     }
     _down = math.min(_down, maxDown);
@@ -335,6 +338,9 @@ class _TimelineViewState extends State<TimelineView> with SingleTickerProviderSt
               width: 2,
               child: const IgnorePointer(child: ColoredBox(color: Colors.white)),
             ),
+          if (_held == null && _trimId == null && _down < _clipH)
+            Positioned(right: 8, top: _clipTop + (_clipH - 32) / 2 - _down, child: _add()),
+          if (menu) Positioned(left: 6, right: 6, bottom: 4, height: _menuH, child: Center(child: _menu())),
           if (maxDown > 0 && _held == null)
             Positioned(
               right: 2,
@@ -372,9 +378,8 @@ class _TimelineViewState extends State<TimelineView> with SingleTickerProviderSt
     );
   }
 
-  /// A row of its own above the ruler: what can be done with the chosen clip, and the button for more clips.
-  /// Nothing in it ever lies over the ruler, a clip or a seam.
-  Widget _header() {
+  /// What can be done with the clip that was just tapped or held. It floats under the rows, and they can be scrolled above it.
+  Widget _menu() {
     Widget item(String name, IconData icon, VoidCallback? tap) => Semantics(
           button: true,
           enabled: tap != null,
@@ -382,59 +387,49 @@ class _TimelineViewState extends State<TimelineView> with SingleTickerProviderSt
             onTap: tap,
             borderRadius: BorderRadius.circular(16),
             child: Container(
-              height: 32,
+              height: _menuH,
               padding: const EdgeInsets.symmetric(horizontal: 9),
               alignment: Alignment.center,
               child: Row(mainAxisSize: MainAxisSize.min, children: [
                 Icon(icon, size: 15, color: tap == null ? Look.black.dim.withAlpha(120) : Colors.white),
                 const SizedBox(width: 5),
-                Text(name, style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: tap == null ? Look.black.dim.withAlpha(120) : Colors.white)),
+                Text(name, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: tap == null ? Look.black.dim.withAlpha(120) : Colors.white)),
               ]),
             ),
           ),
         );
-    final one = _c.selected != null, any = _c.project.clips.isNotEmpty;
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(6, 0, 8, 0),
-      child: Row(children: [
-        Expanded(
-          child: Align(
-            alignment: Alignment.centerLeft,
-            child: !any || _c.chosen != null
-                ? const SizedBox.shrink()
-                : FittedBox(
-                    fit: BoxFit.scaleDown,
-                    child: Material(
-                      key: one ? const ValueKey('clip menu') : null,
-                      color: const Color(0xFF2A2C36),
-                      borderRadius: BorderRadius.circular(16),
-                      child: Row(mainAxisSize: MainAxisSize.min, children: [
-                        if (one) item('Copy', Icons.copy_rounded, widget.onCopy),
-                        if (one || _c.clipboard.isNotEmpty) item('Paste', Icons.content_paste_rounded, _c.clipboard.isEmpty ? null : widget.onPaste),
-                        if (one) item('Duplicate', Icons.control_point_duplicate_rounded, widget.onDuplicate),
-                        item(one ? 'Select more' : 'Select clips', Icons.checklist_rounded, _c.startChoosing),
-                      ]),
-                    ),
-                  ),
-          ),
-        ),
-        const SizedBox(width: 6),
-        Semantics(
-          button: true,
-          label: 'Add clip',
-          child: Material(
-            color: Colors.white,
-            borderRadius: BorderRadius.circular(10),
-            child: InkWell(
-              onTap: widget.onAdd,
-              borderRadius: BorderRadius.circular(10),
-              child: const SizedBox(width: 44, height: 34, child: Icon(Icons.add_rounded, color: Colors.black)),
-            ),
-          ),
-        ),
-      ]),
+    return FittedBox(
+      fit: BoxFit.scaleDown,
+      child: Material(
+        key: const ValueKey('clip menu'),
+        elevation: 4,
+        color: const Color(0xFF2A2C36),
+        borderRadius: BorderRadius.circular(16),
+        child: Row(mainAxisSize: MainAxisSize.min, children: [
+          item('Copy', Icons.copy_rounded, widget.onCopy),
+          item('Paste', Icons.content_paste_rounded, _c.clipboard.isEmpty ? null : widget.onPaste),
+          item('Duplicate', Icons.control_point_duplicate_rounded, widget.onDuplicate),
+          item('Select clips', Icons.checklist_rounded, _c.startChoosing),
+        ]),
+      ),
     );
   }
+
+  /// The button for more clips, always at the right edge of the video row.
+  Widget _add() => Semantics(
+        button: true,
+        label: 'Add clip',
+        child: Material(
+          color: Colors.white,
+          elevation: 3,
+          borderRadius: BorderRadius.circular(9),
+          child: InkWell(
+            onTap: widget.onAdd,
+            borderRadius: BorderRadius.circular(9),
+            child: const SizedBox(width: 34, height: 32, child: Icon(Icons.add_rounded, size: 22, color: Colors.black)),
+          ),
+        ),
+      );
 
   /// While a main clip is held, every clip shrinks to a tile so any place is close.
   List<Widget> _sortTiles(double width) {
@@ -483,7 +478,9 @@ class _TimelineViewState extends State<TimelineView> with SingleTickerProviderSt
         final w = _x(c.durationUs + change);
         if (main) shift += _x(change);
         final top = _top(layer.index), h = _height(layer.index);
-        if (left + w >= -_handleW && left <= width + _handleW) {
+        // What lies outside costs nothing, however long the project is.
+        final seen = left + w >= -_handleW && left <= width + _handleW;
+        if (seen) {
           under.add(Positioned(
             left: left,
             top: top,
@@ -512,7 +509,7 @@ class _TimelineViewState extends State<TimelineView> with SingleTickerProviderSt
             ),
           ));
         }
-        if (main && i + 1 < layer.clips.length && _trimId == null) {
+        if (main && i + 1 < layer.clips.length && _trimId == null && left + w >= -40 && left + w - _x(c.transitionUs) <= width + 40) {
           final next = layer.clips[i + 1];
           // The trimming handles of a selected clip need this place.
           if (c.id != _c.selectedId && next.id != _c.selectedId && _c.chosen == null) {
@@ -536,6 +533,7 @@ class _TimelineViewState extends State<TimelineView> with SingleTickerProviderSt
             ),
           ));
         }
+        if (!seen) continue;
         if (c.id == _c.selectedId && _held == null) {
           over.addAll(_selection(c, left, w, top, h, c.durationUs + change));
         }
@@ -616,23 +614,12 @@ class _TimelineViewState extends State<TimelineView> with SingleTickerProviderSt
 
   Widget _strip(p.Clip c, double left, double w, double h, double view, int skippedUs) {
     if (c.isImage || c.isVideo) {
-      // Seconds of source per tile, rounded so that zooming reuses pictures.
-      final perTile = h / _pps * c.speed;
-      final step = [1, 2, 5, 10, 30, 60, 300].firstWhere((s) => s >= perTile, orElse: () => 600);
-      final first = math.max(0, (-left / h).floor()), last = math.min((w / h).ceil(), ((view - left) / h).ceil());
       return ClipRRect(
         borderRadius: BorderRadius.circular(c.onMain ? 0 : 6),
         child: ColoredBox(
           color: const Color(0xFF23252F),
           child: Stack(children: [
-            for (var i = first; i < last; i++)
-              Positioned(
-                left: i * h,
-                top: 0,
-                width: h,
-                height: h,
-                child: _tileOf(c, c.sourceSecond(skippedUs + (i * h / _pps * 1e6).round()) ~/ step * step),
-              ),
+            Positioned.fill(child: CustomPaint(painter: _Film(c, widget.thumbs, _pps, left, view, skippedUs, !_zooming, MediaQuery.devicePixelRatioOf(context)))),
             if (c.reversed)
               const Positioned(left: 4, bottom: 3, child: Icon(Icons.fast_rewind_rounded, size: 15)),
             if (c.frozen) const Positioned(left: 4, bottom: 3, child: Icon(Icons.ac_unit_rounded, size: 14)),
@@ -658,10 +645,10 @@ class _TimelineViewState extends State<TimelineView> with SingleTickerProviderSt
                   Positioned(
                     left: math.max(6, 6 - left),
                     top: 2,
-                    child: Text(kindOf(c).one, maxLines: 1, style: const TextStyle(fontSize: 10, color: Color(0xE6FFFFFF), shadows: [Shadow(blurRadius: 3)])),
+                    child: Text('${kindOf(c).one[0].toUpperCase()}${kindOf(c).one.substring(1)} ${p.clock(c.durationUs)}', maxLines: 1, softWrap: false, style: const TextStyle(fontSize: 10, color: Color(0xE6FFFFFF), shadows: [Shadow(blurRadius: 3)])),
                   ),
               ])
-            : Padding(
+            : w < 20 ? null : Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 8),
                 child: Text(
                     c.isText ? c.text.replaceAll('\n', ' ') : c.isDoodle ? 'Drawing' : c.source.startsWith('shape:') ? 'Shape' : c.isAdjust ? nameOfAdjust(c) : c.source.replaceFirst('emoji:', ''),
@@ -674,7 +661,7 @@ class _TimelineViewState extends State<TimelineView> with SingleTickerProviderSt
     );
   }
 
-  /// The volume of a sound as a line over its clip, from silent at the bottom to 200% at the top.
+  /// The volume of a sound as a line over its clip: silent at the bottom, 100% in the middle, 1000% at the top.
   /// On the chosen clip its points can be dragged: up and down for the volume, sideways for the time.
   List<Widget> _volume(p.Clip c, double left, double w, int skippedUs, double top, double h, double view) {
     final keys = c.keyframes('volume'), mine = c.id == _c.selectedId && (c.isAudio || _c.volumeOf == c.id);
@@ -688,7 +675,7 @@ class _TimelineViewState extends State<TimelineView> with SingleTickerProviderSt
         points = [for (final k in points) k.$1 == was.$1 ? moving : k]..sort((a, b) => a.$1.compareTo(b.$1));
       }
     }
-    double y(double v) => h - 5 - (v.clamp(0, 2) / 2) * (h - 10);
+    double y(double v) => h - 5 - volumeToPlace(v) * (h - 10);
     double x(int t) => _x(t - skippedUs);
     return [
       Positioned(
@@ -771,7 +758,7 @@ class _TimelineViewState extends State<TimelineView> with SingleTickerProviderSt
 
   (int, double) _moved(p.Clip c, (int, double) was, double h) => (
         (was.$1 + _pointBy.dx / _pps * 1e6).round().clamp(0, c.durationUs),
-        (((was.$2 - _pointBy.dy / (h - 10) * 2).clamp(0.0, 2.0)) * 50).round() / 50,
+        placeToVolume((volumeToPlace(was.$2) - _pointBy.dy / (h - 10)).clamp(0.0, 1.0)),
       );
 
   void _put(p.Clip c, double h) {
@@ -892,8 +879,10 @@ child: Center(child: KeyframeIcon(filled: true, size: t == here ? 20 : 13, color
     if (key == _rowsFor) return _rows;
     _rowsFor = key;
     return _rows = [
-      _row('Add audio', Icons.music_note_rounded, _top(n), origin, width, widget.onAudio),
-      _row('Add text', Icons.title_rounded, _top(n + 1), origin, width, widget.onText),
+      for (final (i, what) in _empty.indexed)
+        what == 'audio'
+            ? _row('Add audio', Icons.music_note_rounded, _top(n + i), origin, width, widget.onAudio)
+            : _row('Add text', Icons.title_rounded, _top(n + i), origin, width, widget.onText),
     ];
   }
 
@@ -920,6 +909,38 @@ child: Center(child: KeyframeIcon(filled: true, size: t == here ? 20 : 13, color
       ),
     );
   }
+}
+
+/// The pictures of a video or photo, side by side. They are drawn in one piece from pictures that stay ready in memory:
+/// a widget for each of them made the timeline stop for a moment whenever new ones came on the screen.
+class _Film extends CustomPainter {
+  final p.Clip c;
+  final ThumbCache thumbs;
+  final double pps, left, view, dots;
+  final int skipped;
+  final bool ask;
+  _Film(this.c, this.thumbs, this.pps, this.left, this.view, this.skipped, this.ask, this.dots) : super(repaint: thumbs.news);
+
+  @override
+  void paint(Canvas canvas, Size s) {
+    final h = s.height;
+    // Seconds of source per picture, rounded so that zooming uses them again.
+    final each = h / pps * c.speed;
+    final step = [1, 2, 5, 10, 30, 60, 300].firstWhere((n) => n >= each, orElse: () => 600);
+    final first = math.max(0, (-left / h).floor()), last = math.min((s.width / h).ceil(), ((view - left) / h).ceil());
+    final paint = Paint()..filterQuality = FilterQuality.low;
+    canvas.clipRect(Offset.zero & s);
+    for (var i = first; i < last; i++) {
+      final second = c.isImage ? 0 : c.sourceSecond(skipped + (i * h / pps * 1e6).round()) ~/ step * step;
+      final image = thumbs.picture(c.source, second, (h * dots).round(), ask: ask);
+      if (image == null) continue;
+      final side = math.min(image.width, image.height).toDouble();
+      canvas.drawImageRect(image, Rect.fromCenter(center: Offset(image.width / 2, image.height / 2), width: side, height: side), Rect.fromLTWH(i * h, 0, h, h), paint);
+    }
+  }
+
+  @override
+  bool shouldRepaint(_Film o) => !identical(o.c, c) || o.pps != pps || o.left != left || o.view != view || o.skipped != skipped || o.ask != ask;
 }
 
 /// The effect of a block of its own, or what it is for.

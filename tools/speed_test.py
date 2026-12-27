@@ -86,6 +86,29 @@ tap("^Split$"); time.sleep(2); tap("^Copy$"); time.sleep(1.5); before = len([1 f
 tap("^Paste$"); time.sleep(1); shot("pasted"); print("gap after paste:", [t for t, _ in nodes() if "asted" in t or t.startswith("Clip")]); time.sleep(3)
 tap("^Undo$"); time.sleep(3)
 tap("^Play$"); time.sleep(8); tap("^Pause$|^Play$"); time.sleep(2)
+tap("^Undo$", 5) if [1 for t, _ in nodes() if t == "Undo"] else None; time.sleep(2)
+
+# The panel for transitions: the piece around the seam repeats while the cards move and the list is scrolled.
+none(); tap("^Close project$"); time.sleep(4); tap(r"03:0\d|3:0\d"); wait("^Clip 1", 60); time.sleep(8); aim()
+for _ in range(5): swipe(.3, .85, 300)
+for _ in range(9):
+    if [1 for t, _ in nodes() if t.startswith("Seam 1")]: break
+    swipe(.75, .35, 700); time.sleep(1.5)
+tap("^Seam 1"); time.sleep(4); shot("transitions")
+def mark(s): adb("shell", f"log -p i -t CutvexMark {s}")
+def shown(part):
+    """Pictures of the video per second in a part of the test, how many were left out, and the longest wait."""
+    log = adb("logcat", "-d", check=False); log = log[log.rfind(f"CutvexMark: {part}-begin"):]; log = log[:log.find(f"CutvexMark: {part}-end")]
+    all_ = [tuple(map(int, m)) for m in re.findall(r"played (\d+) frames, (\d+) left out, (\d+) us each, \d+ stops, the longest (\d+) ms", log)]
+    f = sum(a[0] for a in all_); out = sum(a[1] for a in all_)
+    print("gap SHOWN", part, "pictures", f, "of", f + out, f"= {30 * f / max(1, f + out):.1f} a second; longest wait", max([a[3] for a in all_] or [0]), "ms;", len(all_), "starts")
+pick("whip", "Whip pan") if [1 for t, _ in nodes() if t.startswith("FIELD")] else None
+tap("^Clear search$", 5); time.sleep(4)
+mark("panel-begin"); time.sleep(20); mark("panel-still")
+grid = int(size[1] * .8)
+for k in range(8): adb("shell", f"input swipe {size[0]//2} {grid} {size[0]//2} {int(size[1]*.66)} 400"); time.sleep(.6)
+tap("^Done$"); time.sleep(3); mark("panel-end"); shown("panel")
+none(); tap("^Play$"); mark("play-begin"); time.sleep(20); tap("^Pause$|^Play$"); time.sleep(3); mark("play-end"); shown("play")
 tap("^Close project$"); time.sleep(5)
 said = [l for l in adb("logcat", "-d", check=False).splitlines() if "Cutvex speed " in l]
 if not said: raise SystemExit("FAILED: no measurements")

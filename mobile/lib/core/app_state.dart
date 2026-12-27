@@ -20,6 +20,9 @@ class Draft {
   const Draft(this.id, this.project, this.edited, this.coverPath);
 }
 
+/// The part of the screen height that the timeline has at first.
+const kTimeline = .25;
+
 /// Saved projects on this phone, the theme choice and what start-up found out.
 class AppState extends ChangeNotifier {
   late final Directory root;
@@ -44,7 +47,7 @@ class AppState extends ChangeNotifier {
         chosen = ((m['models'] as Map?) ?? const {}).cast<String, String>();
         shares = m['shares'] == true;
         _device = m['device'] as String? ?? '';
-        timelineShare = ((m['timeline'] as num?) ?? timelineShare).toDouble();
+        timelineShare = ((m['timelineSize'] as num?) ?? timelineShare).toDouble();
         kept = ((m['kept'] as Map?) ?? const {}).map((k, v) => MapEntry(k as String, (v as List).toList()));
       } catch (_) {}
     }
@@ -62,7 +65,7 @@ class AppState extends ChangeNotifier {
   }
 
   /// How much of the editor's height the timeline has. The user can drag its edge.
-  double timelineShare = .4;
+  double timelineShare = kTimeline;
   void setTimelineShare(double v) {
     timelineShare = v;
     _write();
@@ -146,7 +149,7 @@ class AppState extends ChangeNotifier {
 
   void _write() {
     File('${root.path}/settings.json').writeAsStringSync(
-        jsonEncode({'white': white, if (timelineShare != .4) 'timeline': timelineShare, if (kept.isNotEmpty) 'kept': kept, if (server.isNotEmpty) 'server': server, if (password.isNotEmpty) 'password': password, if (chosen.isNotEmpty) 'models': chosen, if (shares) 'shares': true, if (server.isNotEmpty && _device.isNotEmpty) 'device': _device}));
+        jsonEncode({'white': white, if (timelineShare != kTimeline) 'timelineSize': timelineShare, if (kept.isNotEmpty) 'kept': kept, if (server.isNotEmpty) 'server': server, if (password.isNotEmpty) 'password': password, if (chosen.isNotEmpty) 'models': chosen, if (shares) 'shares': true, if (server.isNotEmpty && _device.isNotEmpty) 'device': _device}));
   }
 
   Directory get _projects => Directory('${root.path}/projects');

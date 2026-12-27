@@ -150,7 +150,9 @@ class Mixer(private val context: Context, private val waitMs: Long) {
     private var speech = 0f                 // how loud the clips are that music makes room for
     private var lowered = 1f
 
-    fun reset() = voices.clear()
+    private val limiter = Limiter()
+
+    fun reset() { voices.clear(); limiter.reset() }
 
     /** Starts decoding every sound of the project ahead of time. */
     fun prepare(timeline: NativeTimeline) {
@@ -215,8 +217,7 @@ class Mixer(private val context: Context, private val waitMs: Long) {
             lowered += (goal - lowered) * (if (goal < lowered) .0004f else .00006f)
             out[i * 2] += music[i * 2] * lowered; out[i * 2 + 1] += music[i * 2 + 1] * lowered
         }
-        // Rounds off peaks above full level instead of clipping them hard.
-        for (i in out.indices) { val s = out[i]; if (abs(s) > .8f) out[i] = (if (s > 0) 1 else -1) * (.8f + .2f * tanh((abs(s) - .8f) / .2f)) }
+        limiter.run(out)
     }
 
     private val work = FloatArray(BLOCK * 2)
@@ -270,6 +271,41 @@ class Mixer(private val context: Context, private val waitMs: Long) {
     }
 
     fun release() { files.values.forEach { it.release() }; files.clear(); voices.clear() }
+}
+
+/**
+ * Keeps loud sound clean: it looks 5 ms ahead and turns the whole mix down smoothly just before a peak would go over full level,
+ * then lets go slowly. That makes quiet sound up to ten times louder without the crackling of cut-off peaks.
+ */
+class Limiter {
+    private val ahead = RATE / 200
+    private val line = FloatArray(ahead * 2)
+    private val need = FloatArray(ahead + 1); private val due = LongArray(ahead + 1)   // the lowest gains to come, in order
+    private var head = 0; private var count = 0
+    private var at = 0; private var clock = 0L; private var gain = 1f
+    private val down = 1 - Math.exp(-6.0 / ahead).toFloat(); private val up = 1 - Math.exp(-1.0 / (RATE * .15)).toFloat()
+
+    fun reset() { line.fill(0f); head = 0; count = 0; at = 0; clock = 0; gain = 1f }
+
+    fun run(out: FloatArray) {
+        for (i in 0 until out.size / 2) {
+            val l = out[i * 2]; val r = out[i * 2 + 1]
+            val g = TOP / maxOf(TOP, abs(l), abs(r))
+            while (count > 0 && need[(head + count - 1) % need.size] >= g) count--
+            need[(head + count) % need.size] = g; due[(head + count) % need.size] = clock; count++
+            if (due[head] < clock - ahead) { head = (head + 1) % need.size; count-- }
+            val goal = need[head]
+            gain += (goal - gain) * (if (goal < gain) down else up)
+            for (c in 0..1) {
+                val s = line[at * 2 + c] * gain; line[at * 2 + c] = if (c == 0) l else r
+                // What little is left over is rounded off.
+                out[i * 2 + c] = if (abs(s) <= TOP) s else (if (s > 0) 1 else -1) * (TOP + (1 - TOP) * tanh((abs(s) - TOP) / (1 - TOP)))
+            }
+            at = (at + 1) % ahead; clock++
+        }
+    }
+
+    private companion object { const val TOP = .96f }
 }
 
 /** Equaliser and voice effects for one clip. */
@@ -384,6 +420,39 @@ object Listen {
             for (i in 0 until hop step 6) { pcm.sample(k.toLong() * hop + i, p); m = maxOf(m, abs(p[0]), abs(p[1])) }
             (m * 255).toInt().coerceIn(0, 255).toByte()
         }
+    }
+
+    /**
+     * How loud a piece sounds, in decibels below full level, measured like broadcasters do: low rumble counts less, high tones more,
+     * and pauses do not count. -100 for silence.
+     */
+    fun loudness(pcm: PcmFile, fromUs: Long, toUs: Long): Double {
+        val from = fromUs * RATE / 1000000; val to = toUs * RATE / 1000000
+        while (!pcm.finished && pcm.length < to) Thread.sleep(20)
+        val end = minOf(to, pcm.length); val hop = RATE / 10; val n = ((end - from) / hop).toInt()
+        if (n < 1) return -100.0
+        // ITU-R BS.1770, the two filters for 48 kHz.
+        val a = arrayOf(doubleArrayOf(1.53512485958697, -2.69169618940638, 1.19839281085285, -1.69065929318241, .73248077421585), doubleArrayOf(1.0, -2.0, 1.0, -1.99004745483398, .99007225036621))
+        val z = Array(2) { DoubleArray(4) }; val p = FloatArray(2)
+        // A long recording is judged by pieces from all of it.
+        val every = maxOf(1, n / 3000)
+        val power = ArrayList<Double>()
+        for (k in 0 until n step every) {
+            var e = 0.0
+            for (i in 0 until hop) {
+                pcm.sample(from + k.toLong() * hop + i, p)
+                for (c in 0..1) {
+                    var x = p[c].toDouble()
+                    for (f in 0..1) { val q = a[f]; val m = z[c]; val y = q[0] * x + m[f * 2]; m[f * 2] = q[1] * x - q[3] * y + m[f * 2 + 1]; m[f * 2 + 1] = q[2] * x - q[4] * y; x = y }
+                    e += x * x
+                }
+            }
+            power.add(e / hop)
+        }
+        fun db(v: Double) = -.691 + 10 * Math.log10(v + 1e-12)
+        val heard = power.filter { db(it) > -70 }; if (heard.isEmpty()) return -100.0
+        val floor = db(heard.average()) - 10
+        return db(heard.filter { db(it) > floor }.average())
     }
 
     /** Beat times in seconds: finds the steady tempo that best fits the sudden rises in loudness. */

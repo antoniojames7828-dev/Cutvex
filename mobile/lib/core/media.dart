@@ -143,6 +143,10 @@ class Media {
   static Future<List<String>> translate(List<String> texts, String from, String to) async =>
       (await _channel.invokeListMethod<String>('translate', {'texts': texts, 'from': from, 'to': to}))!;
 
+  /// How loud the part of a sound that a clip uses is, in decibels; -100 for silence.
+  static Future<double> loudness(String uri, int fromUs, int toUs) async =>
+      (await _channel.invokeMethod<double>('loudness', {'uri': uri, 'fromUs': fromUs, 'toUs': toUs})) ?? -100;
+
   static Future<List<double>> beats(String uri) async =>
       (await _channel.invokeListMethod<double>('beats', {'uri': uri})) ?? const [];
 

@@ -12,7 +12,7 @@ using Us = int64_t;
 
 constexpr Us kMinClipUs = 16000;         // about one frame at 60 fps
 constexpr Us kMinTransitionUs = 100000;  // 0.1 s
-constexpr Us kMaxTransitionUs = 3000000; // 3.0 s
+constexpr Us kMaxTransitionUs = 4000000; // 4.0 s
 
 struct Error { std::string code, message; };
 

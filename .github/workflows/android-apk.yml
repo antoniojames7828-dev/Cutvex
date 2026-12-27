@@ -7,6 +7,7 @@ on:
 
 permissions:
   contents: read
+  actions: read
 
 concurrency:
   group: apk-${{ github.ref }}
@@ -152,6 +153,16 @@ jobs:
         with:
           name: cutvex-${{ github.run_number }}-emulator.apk
           skip-decompress: true
+      # The speed test runs on the version before, too: only two runs on the same machine can be compared.
+      - uses: actions/download-artifact@v8
+        if: matrix.test == 'speed_test'
+        continue-on-error: true
+        with:
+          name: cutvex-142-emulator.apk
+          run-id: 52031720483
+          github-token: ${{ github.token }}
+          path: before
+          skip-decompress: true
       - name: Allow the emulator to use KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
@@ -169,6 +180,7 @@ jobs:
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
           script: |
             command -v ffmpeg || (sudo apt-get update -q && sudo apt-get install -yq ffmpeg)
+            test ${{ matrix.test }} != speed_test || { echo "SPEED BEFORE"; python3 tools/speed_test.py before/cutvex-142-emulator.apk; echo "SPEED AFTER"; adb uninstall com.example.kineo_studio; rm -rf phone-test files; } || true
             python3 tools/${{ matrix.test }}.py cutvex-${{ github.run_number }}-emulator.apk ${{ matrix.part }}
       - name: Show screenshots in the log
         if: always()

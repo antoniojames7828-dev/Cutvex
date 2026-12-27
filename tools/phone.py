@@ -136,7 +136,7 @@ def ffmpeg(*a): sh("ffmpeg", "-y", "-v", "error", *a)
 size = [0, 0]
 line = 0   # height of the toolbar on the screen
 GENERAL = {"Edit", "Audio", "Text", "Captions", "Stickers", "Adjust all", "Aspect ratio", "Draw", "Add media", "Templates", "Edit texts"}
-BOTH = {"Overlay", "Mask", "Keyframe", "Remove BG", "Effects", "Filters", "Split"}   # act on the clip under the playhead when none is chosen
+BOTH = {"Overlay", "Mask", "Keyframe", "Remove BG", "Effects", "Filters", "Split", "Paste"}   # act on the clip under the playhead when none is chosen
 
 
 def install(*media):

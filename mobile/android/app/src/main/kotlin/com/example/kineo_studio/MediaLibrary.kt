@@ -57,6 +57,7 @@ class MediaLibrary(var activity: Activity, messenger: BinaryMessenger) {
                 "probe" -> background(result) { probe(Uri.parse(call.argument<String>("uri")!!)) }
                 "thumbnails" -> background(result) { thumbnails(call) }
                 "peaks" -> background(result) { listen(call) { Listen.peaks(it, call.argument<Int>("perSecond")!!) } }
+                "loudness" -> background(result) { listen(call) { Listen.loudness(it, long(call, "fromUs"), long(call, "toUs")) } }
                 "beats" -> background(result) { listen(call) { Listen.beats(it) } }
                 "faces" -> study(call, result) { it.faces(long(call, "fromUs"), long(call, "toUs")) }
                 "body" -> study(call, result) { it.body(long(call, "fromUs"), long(call, "toUs")) }

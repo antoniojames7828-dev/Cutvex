@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -137,7 +138,9 @@ class TextPanel extends StatefulWidget {
 
   /// Opens the keyboard at once, for a text that was just added.
   final bool write;
-  const TextPanel({super.key, required this.controller, required this.clipId, this.write = false});
+  /// Only how it moves: in, out and in between.
+  final bool moves;
+  const TextPanel({super.key, required this.controller, required this.clipId, this.write = false, this.moves = false});
 
   /// Height of the field and the tabs, which is all that is shown while typing.
   static const compact = 116.0;
@@ -179,6 +182,16 @@ class _TextPanelState extends State<TextPanel> {
   void _style(Map<String, Object?> change) =>
       _session.set('setClipProperties', {'clipId': widget.clipId, 'style': change});
 
+  /// Chooses a movement and plays the part of the clip where it can be seen.
+  void _move(String when, String kind) {
+    _style({when: kind});
+    final c = _clip;
+    if (c == null || kind == 'none') return;
+    final long = ((c.style['animSec'] as num?)?.toDouble() ?? .5) * 1e6 + 900000;
+    final from = when == 'out' ? math.max(c.startUs, c.endUs - long.round()) : c.startUs;
+    widget.controller.loopPart(from, math.min(c.endUs, from + math.max(long.round(), when == 'loop' ? 2500000 : 0)));
+  }
+
   Future<void> _addFont() async {
     final f = await Media.openDocument(const ['font/*', 'application/x-font-ttf', 'application/x-font-otf', 'application/vnd.ms-opentype', 'application/octet-stream']);
     if (f == null || !mounted) return;
@@ -206,15 +219,15 @@ class _TextPanelState extends State<TextPanel> {
     double n(String k, double d) => (s[k] as num?)?.toDouble() ?? d;
     final animate = ListView(padding: const EdgeInsets.fromLTRB(16, 4, 16, 16), children: [
       const Label('In'),
-      Choices(options: {..._edges}..removeWhere((k, _) => k == 'type' && !c.isText), value: s['in'] as String? ?? 'none', onChanged: (v) => _style({'in': v})),
+      Choices(options: {..._edges}..removeWhere((k, _) => k == 'type' && !c.isText), value: s['in'] as String? ?? 'none', onChanged: (v) => _move('in', v)),
       const Label('Out'),
-      Choices(options: {..._edges}..removeWhere((k, _) => k == 'type' && !c.isText), value: s['out'] as String? ?? 'none', onChanged: (v) => _style({'out': v})),
+      Choices(options: {..._edges}..removeWhere((k, _) => k == 'type' && !c.isText), value: s['out'] as String? ?? 'none', onChanged: (v) => _move('out', v)),
       const Label('All the time'),
-      Choices(options: _loops, value: s['loop'] as String? ?? 'none', onChanged: (v) => _style({'loop': v})),
+      Choices(options: _loops, value: s['loop'] as String? ?? 'none', onChanged: (v) => _move('loop', v)),
       Setting('In and out length', n('animSec', .5), .1, 3, (v) => _style({'animSec': v}), unit: ' s'),
       if (c.isDoodle) Setting('Draw itself for', n('drawSec', 0), 0, 5, (v) => _style({'drawSec': v}), unit: ' s'),
     ]);
-    if (!c.isText) return SheetFrame(title: 'Animation', child: animate);
+    if (!c.isText || widget.moves) return SheetFrame(title: 'Animations', child: animate);
     return Column(children: [
       Padding(
         padding: const EdgeInsets.fromLTRB(12, 8, 2, 0),

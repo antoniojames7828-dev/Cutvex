@@ -37,6 +37,42 @@ class Compositor(private val context: Context, private val exporting: Boolean = 
     var live: Boolean
         get() = smart.live
         set(v) { smart.live = v }
+    // ---- a short piece that repeats, such as a transition in its panel ----
+
+    /** The frames of the videos in it, as small copies: from the second round on nothing has to be decoded or searched for again. */
+    private val film = HashMap<String, java.util.TreeMap<Long, Tex>>()
+    private var piece: Pair<Long, Long>? = null
+    /** Set from the second round on. */
+    var again = false
+
+    fun repeat(range: Pair<Long, Long>?) {
+        val fits = range?.takeIf { it.second - it.first <= 7000000 }
+        if (fits == piece) return
+        piece = fits; again = false
+        film.values.forEach { all -> all.values.forEach { it.release() } }; film.clear()
+    }
+
+    /** The kept frame for a moment, or null when it must be decoded. */
+    private fun kept(key: String, us: Long): Tex? {
+        val all = film[key] ?: return null
+        val a = all.floorEntry(us + 4000); val b = all.higherEntry(us + 4000)
+        val near = if (a == null) b else if (b == null || us - a.key <= b.key - us) a else b
+        return near?.takeIf { kotlin.math.abs(it.key - us) < (if (again) 350000 else 12000) }?.value
+    }
+
+    private fun keep(key: String, us: Long, t: Tex) {
+        val range = piece ?: return
+        val all = film.getOrPut(key) { java.util.TreeMap() }
+        // At most about 90 pictures of 360 by 640 with 2 bytes for each dot: some 40 MB.
+        val apart = maxOf(30000L, (range.second - range.first) / 80)
+        all.floorKey(us)?.let { if (us - it < apart - 5000) return }; all.ceilingKey(us)?.let { if (it - us < apart - 5000) return }
+        if (film.values.sumOf { it.size } >= 96) return
+        val k = minOf(1f, 360f / minOf(t.width, t.height))
+        val copy = Tex(maxOf(2, (t.width * k).toInt()), maxOf(2, (t.height * k).toInt()), small = true)
+        copy.target(); glDisable(GL_BLEND); simple(t.id).draw()
+        all[us] = copy
+    }
+
     /** A clip cannot be read at all. */
     var onProblem: (String) -> Unit = {}
 
@@ -83,7 +119,7 @@ class Compositor(private val context: Context, private val exporting: Boolean = 
         simple(canvas.id).draw()
         glDisable(GL_BLEND)
         pool.give(canvas)
-        if (hurry) return   // no new decoders while the finger moves
+        if (hurry || piece != null && again) return   // no new decoders while the finger moves or a piece repeats
         // Looking ahead opens decoders; four times a second is enough.
         if (us < tidied || us > tidied + 250000 || pictures.size > used.size + 2) {
             tidied = us; tidy(timeline, us, used, maxOf(w, h))
@@ -377,10 +413,12 @@ class Compositor(private val context: Context, private val exporting: Boolean = 
         val maxSide = if (exporting) minOf(3840, side * 2) else side
         val key = key(l) ?: return null
         used.add(key)
+        val lasting = piece != null && (live || again) && l.getString("type") == "video" && !l.optBoolean("reversed")
+        if (lasting) kept(key, l.getLong("sourceTimeUs"))?.let { l.put("frameTimeUs", l.getLong("sourceTimeUs")); return it }
         // A decoder can fail or be taken away by Android: try once more, then read the video in a simpler way.
         for (attempt in 0..1) {
             val p = open(l, key, maxSide) ?: break
-            try { shown(p, key, l)?.let { return it } } catch (e: Exception) { Log.e("Cutvex", "reading ${l.getString("source")}", e) }
+            try { shown(p, key, l)?.let { if (lasting) keep(key, l.getLong("sourceTimeUs"), it); return it } } catch (e: Exception) { Log.e("Cutvex", "reading ${l.getString("source")}", e) }
             pictures.remove(key)?.release()
             if (p is SlowPicture) break
         }
@@ -469,7 +507,7 @@ class Compositor(private val context: Context, private val exporting: Boolean = 
     private fun tidy(timeline: NativeTimeline, us: Long, used: MutableSet<String>, maxSide: Int) {
         if (!exporting) {
             for (later in longArrayOf(500000, 1000000, 1600000, 2300000)) {
-                if (us + later >= timeline.durationUs) break
+                if (us + later >= minOf(timeline.durationUs, piece?.second ?: Long.MAX_VALUE)) break
                 val soon = timeline.frameAt(us + later).getJSONArray("layers")
                 for (i in 0 until soon.length()) {
                     val l = soon.getJSONObject(i); val k = key(l) ?: continue
@@ -499,6 +537,7 @@ class Compositor(private val context: Context, private val exporting: Boolean = 
     }
 
     fun release() {
+        repeat(null)
         coming.keys.toList().forEach { arrived(it, 1080)?.release() }
         leaving.forEach { it.first.release() }; leaving.clear()
         opener.shutdown()

@@ -38,7 +38,7 @@ const std::vector<std::string> kAdjust{
     "tint", "sharpen", "clarity", "texture", "vignette", "grain"};
 
 void checkRange(const std::string& prop, double v) {
-  if ((prop == "opacity" && (v < 0 || v > 1)) || (prop == "volume" && (v < 0 || v > 4)) ||
+  if ((prop == "opacity" && (v < 0 || v > 1)) || (prop == "volume" && (v < 0 || v > 10)) ||
       ((prop == "scale" || prop == "maskSize") && (v < 0.01 || v > 100)) || std::fabs(v) > 1e5)
     fail("BAD_PARAM", prop + " is out of range");
 }
@@ -538,7 +538,7 @@ const std::vector<Command>& commands() {
   const Param time{"timeSec", "number", "Timeline time in seconds. Default: the playhead", false, 0, kMaxSeconds};
   const Param track{"trackIndex", "integer", "0 is the main track. Use the current track count to create a new track", false, 0, 1000};
   const Param trType{"type", "string", "Transition style", true, 0, 0, kTransitions};
-  const Param trDur{"durationSec", "number", "Length, 0.1 to 3 seconds. Shortened automatically for short clips", false, .1, 3};
+  const Param trDur{"durationSec", "number", "Length, 0.1 to 4 seconds. Shortened automatically for short clips", false, .1, 4};
   const Param trPow{"strength", "number", "0 is a soft mix, 1 the full style", false, 0, 1};
   static const std::vector<Command> table{
     {"addClip", "Add media or text. Video and image go to the end of the main track unless index or trackIndex is given; text and stickers go to the playhead.", Kind::Edit,
@@ -594,7 +594,7 @@ const std::vector<Command>& commands() {
        auto r = clipArg(c); r.clip.reversed = c.a["reversed"]; return json::object(); }},
     {"setClipProperties", "Set position, look, sound or text. Position is a fraction of the canvas from its centre. A fixed value removes that property's keyframes.", Kind::Edit,
      {id, {"x", "number", "Horizontal offset"}, {"y", "number", "Vertical offset"}, {"scale", "number", "1 fits the canvas"},
-      {"rotation", "number", "Degrees"}, {"opacity", "number", "0 to 1"}, {"volume", "number", "0 to 4, 1 is unchanged"},
+      {"rotation", "number", "Degrees"}, {"opacity", "number", "0 to 1"}, {"volume", "number", "0 to 10, 1 is unchanged"},
       {"maskX", "number", "Mask centre, a fraction of the clip's width from its middle"}, {"maskY", "number", "The same downwards"},
       {"maskSize", "number", "Mask size, 1 is unchanged"}, {"maskRotation", "number", "Degrees"},
       {"muted", "boolean", "Silence the clip"}, {"blendMode", "string", "How it mixes with layers below", false, 0, 0, kBlends},
@@ -672,12 +672,13 @@ const std::vector<Command>& commands() {
     {"getProject", "Read the whole project.", Kind::Query, {}, [](Ctx& c) -> json { return toJson(c.p); }},
     {"getFrame", "Read every visible layer and sound at a time.", Kind::Query, {time}, [](Ctx& c) -> json {
        return evaluateFrame(c.p, c.a.contains("timeSec") ? toUs(c.a["timeSec"]) : c.p.playheadUs); }},
-    {"getSeamPreview", "Read the 2 second loop to play when a seam is tapped.", Kind::Query, {id}, [](Ctx& c) -> json {
+    {"getSeamPreview", "Read the loop to play when a seam is tapped: 2 seconds, or longer around a long transition.", Kind::Query, {id}, [](Ctx& c) -> json {
        auto r = clipArg(c); auto& m = c.p.tracks[0].clips;
        if (r.track || r.index + 1 >= m.size()) fail("NO_SEAM", "there is no seam after this clip");
        const Us seam = r.clip.endUs() - r.clip.transition.durationUs / 2;
-       return {{"seamUs", seam}, {"playheadUs", std::max(Us(0), seam - 1000000)},
-               {"loopStartUs", std::max(Us(0), seam - 1000000)}, {"loopEndUs", std::min(c.p.durationUs(), seam + 1000000)}}; }},
+       const Us side = std::max(Us(1000000), r.clip.transition.durationUs / 2 + 400000);
+       return {{"seamUs", seam}, {"playheadUs", std::max(Us(0), seam - side)},
+               {"loopStartUs", std::max(Us(0), seam - side)}, {"loopEndUs", std::min(c.p.durationUs(), seam + side)}}; }},
     {"getExportPlan", "Work out export size, bitrate and estimated file size.", Kind::Query,
      {{"resolution", "string", "Short side", false, 0, 0, {"720p", "750p", "1080p", "2K", "4K"}}, {"fps", "integer", "24, 30 or 60", false, 24, 60},
       {"codec", "string", "Video codec", false, 0, 0, {"h264", "hevc"}}, {"videoKbps", "number", "Custom bitrate", false, 100, 400000}}, exportPlan},
