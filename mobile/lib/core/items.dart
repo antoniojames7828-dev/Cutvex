@@ -127,18 +127,22 @@ double placeToVolume(double at) {
 
 extension Loudness on EditorController {
   /// Brings all clips that speak or sound for themselves to the same loudness; music under them stays as it is.
-  /// [measure] tells how loud a part of a file is, in decibels. Returns an error, or null and the number of clips in [changed].
-  Future<String?> balance(Future<double> Function(Clip) measure, {void Function(int changed)? done}) async {
+  /// [measure] tells how loud a part of a file is, in decibels. Returns an error, or null ; [done] gets the number of clips that are equally loud and of those too quiet for it.
+  Future<String?> balance(Future<double> Function(Clip) measure, {void Function(int equal, int tooQuiet)? done}) async {
     final all = [for (final c in project.all) if (c.hasAudio && !c.muted && const {Kind.clip, Kind.overlay, Kind.voice, Kind.extracted}.contains(kindOf(c))) c];
     if (all.isEmpty) return 'There is no clip with sound';
-    const goal = -16.0; // decibels, as loud as most videos on social networks
-    final commands = <Map<String, Object?>>[];
-    var changed = 0;
+    final heard = <(Clip, double)>[];
     for (final c in all) {
       final loud = await measure(c);
-      if (loud < -60 || clip(c.id) == null) continue; // silence stays silence
+      if (loud > -60 && clip(c.id) != null) heard.add((c, loud)); // silence stays silence
+    }
+    // As loud as most videos on social networks. When a quiet clip cannot get there with 1000%, the others come down to it a little.
+    final goal = [-16.0, for (final (_, loud) in heard) loud + 20].reduce(math.min).clamp(-22.0, -16.0);
+    final commands = <Map<String, Object?>>[];
+    var changed = 0;
+    for (final (c, loud) in heard) {
       final to = math.pow(10, (goal - loud) / 20).clamp(.1, 10.0).toDouble(), keys = c.keyframes('volume');
-      changed++;
+      if (loud + 20 >= goal - .1) changed++;
       if (keys.isEmpty) {
         commands.add({'command': 'setClipProperties', 'params': {'clipId': c.id, 'volume': (to * 100).round() / 100}});
       } else {
@@ -155,7 +159,7 @@ extension Loudness on EditorController {
     }
     if (commands.isEmpty) return 'These clips are silent';
     final error = edit('batch', {'commands': commands});
-    if (error == null) done?.call(changed);
+    if (error == null) done?.call(changed, heard.length - changed);
     return error;
   }
 }

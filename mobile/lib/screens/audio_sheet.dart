@@ -220,15 +220,18 @@ class _SoundSheetState extends State<SoundSheet> {
   Future<void> _balance() async {
     setState(() => _balancing = true);
     String? error;
-    var n = 0;
+    var n = 0, quiet = 0;
     try {
-      error = await _c.balance((k) => Media.loudness((k.sound['file'] as String?) ?? k.source, k.inUs, k.outUs), done: (v) => n = v);
+      error = await _c.balance((k) => Media.loudness((k.sound['file'] as String?) ?? k.source, k.inUs, k.outUs), done: (a, b) {
+        n = a;
+        quiet = b;
+      });
     } on PlatformException catch (e) {
       error = e.message ?? 'This sound could not be read';
     }
     if (!mounted) return;
     setState(() => _balancing = false);
-    toast(context, error ?? (n == 1 ? '1 clip now has the usual loudness' : '$n clips are equally loud now'));
+    toast(context, error ?? '${n == 1 ? '1 clip now has the usual loudness' : '$n clips are equally loud now'}${quiet == 0 ? '' : '. $quiet stayed quieter, even at 1000%'}');
   }
 
   Future<void> _beats(p.Clip c) async {
