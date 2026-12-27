@@ -28,7 +28,7 @@ int main(int n, char** a) {
     double sum = 0;
     for (auto [x, y] : spoken) { sum += y - x; std::printf("voice %.2f to %.2f\n", x, y); }
     std::printf("voices: %.1f of %.1f s, found in %.2f s\n", sum, double(pcm.size()) / 16000, since());
-    if (!std::strcmp(a[1], "none")) return spoken.empty();
+    if (!std::strcmp(a[1], "none")) return spoken.empty() ? 0 : 1;
   }
   double last = 0, jump = 0, at_ = 0, quiet = 0;   // progress must go up, and in small steps
   struct Look { double &last, &jump, &at, &quiet; decltype(since)& now; } look{last, jump, at_, quiet, since};
