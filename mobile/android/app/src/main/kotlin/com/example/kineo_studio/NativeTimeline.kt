@@ -14,19 +14,27 @@ class NativeTimeline(json: String) {
         require(handle != 0L) { "the project cannot be read" }
     }
 
-    @Synchronized
-    fun frameAt(us: Long): JSONObject =
-        if (handle == 0L) JSONObject("""{"layers":[],"audio":[]}""") else JSONObject(frame(handle, us))
+    // Picture and sound ask at the same time, from their own threads, and never wait for each other.
+    private val lock = java.util.concurrent.locks.ReentrantReadWriteLock()
 
-    @Synchronized
+    /** Only the picture. */
+    fun frameAt(us: Long): JSONObject = ask(us, 1)
+    /** Only what can be heard: a small part of the answer, asked for some fifty times a second. */
+    fun soundAt(us: Long): JSONObject = ask(us, 2)
+
+    private fun ask(us: Long, part: Int): JSONObject {
+        lock.readLock().lock()
+        try { return JSONObject(if (handle == 0L) """{"layers":[],"audio":[]}""" else frame(handle, us, part)) } finally { lock.readLock().unlock() }
+    }
+
     fun release() {
-        if (handle != 0L) free(handle)
-        handle = 0
+        lock.writeLock().lock()
+        try { if (handle != 0L) free(handle); handle = 0 } finally { lock.writeLock().unlock() }
     }
 
     private external fun load(json: String): Long
     private external fun free(handle: Long)
-    private external fun frame(handle: Long, us: Long): String
+    private external fun frame(handle: Long, us: Long, part: Int): String
 
     private companion object {
         /** Emoji must cross into C++ as \uXXXX escapes, because JNI text is not standard UTF-8. */

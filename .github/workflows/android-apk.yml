@@ -158,8 +158,8 @@ jobs:
         if: matrix.test == 'speed_test'
         continue-on-error: true
         with:
-          name: cutvex-142-emulator.apk
-          run-id: 52031720483
+          name: cutvex-157-emulator.apk
+          run-id: 52164064758
           github-token: ${{ github.token }}
           path: before
           skip-decompress: true
@@ -180,7 +180,7 @@ jobs:
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
           script: |
             command -v ffmpeg || (sudo apt-get update -q && sudo apt-get install -yq ffmpeg)
-            test ${{ matrix.test }} != speed_test || { echo "SPEED BEFORE"; python3 tools/speed_test.py before/cutvex-142-emulator.apk; echo "SPEED AFTER"; adb uninstall com.example.kineo_studio; rm -rf phone-test files; } || true
+            test ${{ matrix.test }} != speed_test || { echo "SPEED BEFORE"; python3 tools/speed_test.py before/cutvex-157-emulator.apk; echo "SPEED AFTER"; adb uninstall com.example.kineo_studio; rm -rf phone-test files; } || true
             python3 tools/${{ matrix.test }}.py cutvex-${{ github.run_number }}-emulator.apk ${{ matrix.part }}
       - name: Show screenshots in the log
         if: always()

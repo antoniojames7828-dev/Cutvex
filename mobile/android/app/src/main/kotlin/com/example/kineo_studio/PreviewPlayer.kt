@@ -54,6 +54,7 @@ class PreviewPlayer(activity: Activity, messenger: BinaryMessenger, private val 
             "loop" -> s?.play(long(call, "startUs"), long(call, "startUs") to long(call, "endUs"))
             "pause" -> s?.pause()
             "size" -> s?.show(call.argument<Int>("short")!!)
+            "weak" -> { result.success(Phone.weak(context)); return }
             "nudge" -> s?.nudge(call.argument<String>("json"))
             "dispose" -> { s?.close(); stage = null; keepBackGesture(true) }
             else -> { result.notImplemented(); return }
@@ -102,6 +103,20 @@ class PreviewPlayer(activity: Activity, messenger: BinaryMessenger, private val 
         private var shownFrames = 0; private var lateFrames = 0L; private var drawNs = 0L
 
         /** Called with every refresh of the screen, so that each frame stays on it for the same time. */
+        private var ticked = 0L; private var stood = 0
+
+        /** Tells the speed report about a stop and what it was spent on. */
+        private fun stall(kind: String, ns: Long) {
+            val b = compositor?.busy ?: return
+            if (ns > 200000000L && stood < 60) {
+                stood++
+                val m = mapOf("stall" to mapOf("kind" to kind, "ms" to (ns / 1000000).toInt(), "posUs" to position, "why" to b.told(ns), "size" to "${width}x$height"))
+                Log.i("Cutvex", "stall $m")
+                main.post { if (!closed) sink?.success(m) }
+            }
+            b.clear()
+        }
+
         private val step = object : android.view.Choreographer.FrameCallback {
             override fun doFrame(vsync: Long) {
                 if (closed) return
@@ -121,11 +136,15 @@ class PreviewPlayer(activity: Activity, messenger: BinaryMessenger, private val 
                 }
                 position = now
                 val frame = now * t.project.optInt("fps", 30) / 1000000
+                val gone = System.nanoTime() - ticked; ticked += gone
+                if (frame == drawn) compositor?.busy?.add("the sound had not moved on", gone)
                 if (frame != drawn) {
                     val began = System.nanoTime(); val skipped = if (drawn >= 0) maxOf(0L, frame - drawn - 1) else 0L
-                    drawn = frame; draw()
+                    
+                    if (!draw()) { compositor?.let { it.busy.add(it.why, gone) }; if (System.nanoTime() - told > 100000000L) send(); screen.postFrameCallback(this); return }
+                    drawn = frame
                     val end = System.nanoTime()
-                    if (before > 0) { longest = maxOf(longest, end - before); if (end - before > 100000000L) stalls++ }
+                    if (before > 0) { stall(if (shownFrames == 0) "start" else "play", end - before); longest = maxOf(longest, end - before); if (end - before > 100000000L) stalls++ }
                     before = end; shownFrames++; lateFrames += skipped; drawNs += System.nanoTime() - began
                 }
                 if (System.nanoTime() - told > 100000000L) send()
@@ -150,26 +169,42 @@ class PreviewPlayer(activity: Activity, messenger: BinaryMessenger, private val 
 
         fun setProject(json: String, us: Long, done: () -> Unit) {
             onDrawing {
-                stopSound()
+                val began = System.nanoTime(); compositor?.busy?.clear()
+                compositor?.busy?.with("stopping the sound") { stopSound() } ?: stopSound()
                 val next = NativeTimeline(json)
                 timeline?.release()
                 timeline = next
                 if (egl == null) egl = Egl()
-                if (compositor == null) compositor = Compositor(context).also { c -> c.onProblem = { send(error = it) } }
+                val e = egl!!
+                if (compositor == null) compositor = Compositor(context).also { c ->
+                    c.onProblem = { send(error = it) }; c.weak = weak
+                    c.maker = Maker(e) { onDrawing { if (speaker == null) draw() } }
+                }
                 resize(next)
                 compositor?.nudge = null
                 position = us
-                draw()
+                // At once with what is there. The exact picture follows, unless it plays by then.
+                compositor?.live = true
+                val there = try { draw() } finally { compositor?.live = false }
+                gl.removeCallbacks(exact); gl.postDelayed(exact, if (there) 120 else 20)
+                stall("edit", System.nanoTime() - began)
                 send()
             }
             gl.post { main.post(done) }
             onDrawing { timeline?.let { compositor?.prepare(it.project) } }
         }
 
+        /** The picture as it is, however long it takes. */
+        private val exact = Runnable {
+            if (!closed && speaker == null) try { val t = System.nanoTime(); compositor?.busy?.clear(); draw(); stall("still", System.nanoTime() - t) }
+            catch (e: Exception) { Log.e("Cutvex", "preview", e); send(error = e.message ?: e.javaClass.simpleName) }
+        }
+
+        private val weak = Phone.weak(context)
         private var want = 720     // as many pixels as the picture has on the screen, so that it is sharp there
-        // What this phone can draw in time while playing. It starts one step above what it managed last time.
+        // What this phone can draw in time while playing, remembered from last time.
         private val memory = context.getSharedPreferences("preview", Context.MODE_PRIVATE)
-        private var limit = when (memory.getInt("limit", 1080)) { 360 -> 540; 540 -> 720; else -> 1080 }
+        private var limit = memory.getInt("limit", if (weak) 540 else 1080)
         private val short get() = minOf(want, limit)
         private var slow = 0
 
@@ -192,9 +227,11 @@ class PreviewPlayer(activity: Activity, messenger: BinaryMessenger, private val 
 
         fun seek(us: Long, hurry: Boolean, done: () -> Unit) {
             onDrawing {
-                stopSound(); position = us; compositor?.repeat(null)
+                stopSound(); position = us; compositor?.repeat(null); gl.removeCallbacks(exact)
+                val began = System.nanoTime(); compositor?.busy?.clear()
                 compositor?.hurry = hurry; compositor?.live = hurry
                 try { draw() } finally { compositor?.hurry = false; compositor?.live = false }
+                stall(if (hurry) "scroll" else "still", System.nanoTime() - began)
                 if (!hurry) send()
             }
             gl.post { main.post(done) }
@@ -213,19 +250,24 @@ class PreviewPlayer(activity: Activity, messenger: BinaryMessenger, private val 
             onDrawing { moved.set(false); compositor?.nudge = newest?.let { JSONObject(it) }; if (speaker == null) draw() }
         }
 
-        fun play(us: Long, range: Pair<Long, Long>?) = onDrawing { loop = range?.takeIf { it.second - it.first > 60000 }; drawn = -1; restart(us); screen.removeFrameCallback(step); screen.postFrameCallback(step) }
+        fun play(us: Long, range: Pair<Long, Long>?) = onDrawing { loop = range?.takeIf { it.second - it.first > 60000 }; drawn = -1; gl.removeCallbacks(exact); val now = System.nanoTime(); compositor?.busy?.clear(); restart(us); before = now; ticked = System.nanoTime(); screen.removeFrameCallback(step); screen.postFrameCallback(step) }
 
         private fun restart(us: Long) {
             stopSound()
             position = us
-            speaker = timeline?.let { Speaker(mixer, it, us, loop) }
+            speaker = timeline?.let { t -> compositor?.busy?.with("starting the sound") { Speaker(mixer, t, us, loop) } ?: Speaker(mixer, t, us, loop) }
             compositor?.repeat(loop)
             compositor?.live = true
         }
 
-        fun pause() = onDrawing { val was = speaker != null; loop = null; stopSound(); compositor?.repeat(null); if (was) send() }
+        fun pause() = onDrawing { val was = speaker != null; loop = null; stopSound(); compositor?.repeat(null); if (was) { send(); gl.removeCallbacks(exact); gl.postDelayed(exact, 60) } }
 
         private fun stopSound() {
+            // Everything in time and with ease: a larger preview may be tried next time, but not one that was too much in the last days.
+            if (shownFrames > 200 && lateFrames * 50 < shownFrames && drawNs / shownFrames < 11000000 && short == limit && limit < 1080) {
+                val more = when (limit) { 360 -> 540; 540 -> 720; else -> 1080 }
+                if (more < memory.getInt("tooMuch", 9999) || System.currentTimeMillis() - memory.getLong("tooMuchAt", 0) > 5 * 86400000L) { limit = more; memory.edit().putInt("limit", limit).apply() }
+            }
             if (shownFrames > 0) {
                 val m = mapOf("playing" to false, "posUs" to position, "missing" to Program.missing.toList(), "played" to mapOf("frames" to shownFrames, "leftOut" to lateFrames.toInt(), "msEach" to drawNs / shownFrames / 1e6, "longest" to longest / 1e6, "stalls" to stalls, "size" to "${width}x$height"))
                 main.post { if (!closed) sink?.success(m) }
@@ -240,16 +282,17 @@ class PreviewPlayer(activity: Activity, messenger: BinaryMessenger, private val 
 
         private var effort = 0f   // how long a picture takes, in ms, on average
 
-        private fun draw() {
-            val t = timeline ?: return
-            if (t.project.getJSONArray("tracks").getJSONObject(0).getJSONArray("clips").length() == 0) return
-            val e = egl ?: return
+        /** False when a clip was not ready and the picture from before stays. */
+        private fun draw(): Boolean {
+            val t = timeline ?: return true
+            if (t.project.getJSONArray("tracks").getJSONObject(0).getJSONArray("clips").length() == 0) return true
+            val e = egl ?: return true
             // Android may have taken the surface away while another app (the gallery) was in front.
-            if (!e.attached) { e.attach(producer.surface); if (!e.attached) return }
+            if (!e.attached) { e.attach(producer.surface); if (!e.attached) return true }
             // The very end shows the last frame, not nothing.
             val began = System.nanoTime()
-            compositor?.draw(t, position.coerceIn(0, maxOf(0, t.durationUs - 1000)), width, height)
-            if (!e.present()) {
+            if (compositor?.draw(t, position.coerceIn(0, maxOf(0, t.durationUs - 1000)), width, height) == false) return false
+            if (!(compositor?.busy?.with("showing the picture") { e.present() } ?: e.present())) {
                 Log.i("Cutvex", "preview surface renewed")
                 e.attach(null); e.attach(producer.surface)
                 compositor?.draw(t, position.coerceIn(0, maxOf(0, t.durationUs - 1000)), width, height)
@@ -262,10 +305,11 @@ class PreviewPlayer(activity: Activity, messenger: BinaryMessenger, private val 
             slow = if (speaker != null && ms > 34) slow + (if (ms > 120) 4 else 1) else maxOf(0, slow - 1)
             if (slow > 9 && short > 360) {
                 slow = 0; limit = if (short > 720) 720 else if (short > 540) 540 else 360
-                memory.edit().putInt("limit", limit).apply()
+                memory.edit().putInt("limit", limit).putInt("tooMuch", when (limit) { 720 -> 1080; 540 -> 720; else -> 540 }).putLong("tooMuchAt", System.currentTimeMillis()).apply()
                 Log.i("Cutvex", "preview now $short")
                 resize(t)
             }
+            return true
         }
 
         private fun send(ended: Boolean = false, error: String? = null) {
@@ -302,8 +346,8 @@ class PreviewPlayer(activity: Activity, messenger: BinaryMessenger, private val 
                 .setContentType(AudioAttributes.CONTENT_TYPE_MOVIE).build())
             .setAudioFormat(AudioFormat.Builder().setSampleRate(RATE).setEncoding(AudioFormat.ENCODING_PCM_FLOAT)
                 .setChannelMask(AudioFormat.CHANNEL_OUT_STEREO).build())
-            .setBufferSizeInBytes(maxOf(AudioTrack.getMinBufferSize(RATE, AudioFormat.CHANNEL_OUT_STEREO, AudioFormat.ENCODING_PCM_FLOAT), RATE * 8 / 8))
-            .build()
+            .setBufferSizeInBytes(maxOf(AudioTrack.getMinBufferSize(RATE, AudioFormat.CHANNEL_OUT_STEREO, AudioFormat.ENCODING_PCM_FLOAT), RATE * 8 / 4))
+            .build().also { if (android.os.Build.VERSION.SDK_INT >= 31) it.setStartThresholdInFrames(RATE / 12) }
         private val worker = Thread({
             android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_AUDIO)
             val block = FloatArray(2048)

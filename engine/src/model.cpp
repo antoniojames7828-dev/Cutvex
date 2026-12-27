@@ -231,6 +231,13 @@ Clip clipFromJson(const json& x) {
     auto& tr = x["transition"];
     c.transition = {tr.at("type"), tr.at("durationUs"), tr.at("nextId"), tr.value("strength", 1.0)};
   }
+  // Older projects could change the volume along a clip. Now a clip has one volume: the average it had over its length.
+  if (auto it = c.keyframes.find("volume"); it != c.keyframes.end()) {
+    double sum = 0;
+    for (int i = 0; i < 200; ++i) sum += c.valueAt("volume", Us((i + .5) / 200 * c.durationUs()));
+    c.keyframes.erase(it);
+    c.props["volume"] = std::clamp(std::round(sum / 2) / 100, 0., 10.);
+  }
   return c;
 }
 

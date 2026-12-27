@@ -48,7 +48,7 @@ class Feature {
 const kButtonFeature = {
   'Split': 5, 'Audio': 83, 'Text': 76, 'Overlay': 4, 'Mask': 69, 'Keyframe': 38, 'Remove BG': 45, 'Captions': 73, 'Effects': 55, 'Filters': 55,
   'Stickers': 79, 'Adjust all': 64, 'Aspect ratio': 65, 'Draw': 81, 'Add media': 3, 'Delete': 8, 'Edit text': 76, 'Opacity': 72, 'Blend': 68, 'Crop': 67,
-  'Speed': 35, 'Sound': 92, 'Adjust': 56, 'Motion': 40, 'Smart': 43, 'Copy': 11, 'Paste': 11, 'Duplicate': 11, 'Reverse': 10, 'Freeze': 9,
+  'Speed': 35, 'Sound': 92, 'Adjust': 56, 'Motion': 40, 'Smart': 43, 'Copy': 11, 'Reverse': 10, 'Freeze': 9,
   'Extract audio': 84, 'Close gaps': 8, 'Templates': 78, 'Edit texts': 78,
 };
 

@@ -12,7 +12,19 @@ class Speed {
   static final _all = <String, List<(int, int, int)>>{}; // build, raster and whole time of each frame, in microseconds
   static final _edits = <String, List<int>>{};
   static final _previews = <Map<String, dynamic>>[];
+  static final _stalls = <Map<String, dynamic>>[];
   static File? _file;
+
+  /// Tells which panel is open, for the list of stops.
+  static String? Function()? place;
+
+  /// Notes a stop of more than 0.2 s: how long, where, and what it was spent on.
+  static void stall(Map<String, dynamic> s) {
+    _stalls.add({...s, 'doing': _marks.last.$2, if (place?.call() != null) 'panel': place!()});
+    if (_stalls.length > 80) _stalls.removeAt(0);
+  }
+
+  static int _began = 0;
 
   /// Says what goes on from now.
   static void doing(String what) {
@@ -28,6 +40,7 @@ class Speed {
       return work();
     } finally {
       (_edits[name] ??= []).add(w.elapsedMicroseconds);
+      if (w.elapsedMilliseconds > 200) stall({'kind': 'screen', 'ms': w.elapsedMilliseconds, 'why': [['the edit $name', w.elapsedMilliseconds]]});
     }
   }
 
@@ -42,6 +55,8 @@ class Speed {
     _all.clear();
     _edits.clear();
     _previews.clear();
+    _stalls.clear();
+    _began = Timeline.now;
     WidgetsBinding.instance.addTimingsCallback(_timed);
   }
 
@@ -60,6 +75,11 @@ class Speed {
       final list = _all[what] ??= [];
       list.add((t.buildDuration.inMicroseconds, t.rasterDuration.inMicroseconds, t.totalSpan.inMicroseconds));
       if (list.length > 4000) list.removeRange(0, 1000);
+      final build = t.buildDuration.inMilliseconds, raster = t.rasterDuration.inMilliseconds;
+      // The very first pictures of the editor are not a stop.
+      if (build + raster > 200 && at - _began > 1500000) {
+        stall({'kind': 'screen', 'ms': build + raster, 'why': [if (build > 40) ['building the screen', build], if (raster > 40) ['drawing the screen', raster]]});
+      }
     }
   }
 
@@ -81,6 +101,7 @@ class Speed {
             'build': three(e.value.map((f) => f.$1)),
             'draw': three(e.value.map((f) => f.$2)),
           },
+      if (_stalls.isNotEmpty) 'stalls': _stalls.toList(),
       if (_previews.isNotEmpty) 'video': _previews.toList(),
       for (final e in _edits.entries) 'edit ${e.key}': {'times': e.value.length, 'ms': three(e.value)},
     };
@@ -90,10 +111,19 @@ class Speed {
   static String? told(File file) {
     try {
       final m = jsonDecode(file.readAsStringSync()) as Map<String, dynamic>;
+      const kinds = {'play': 'video stopped while playing', 'start': 'video started late', 'edit': 'picture after a change came late', 'scroll': 'picture came late while scrolling', 'still': 'picture came late', 'screen': 'app stood still'};
+      final stops = (m['stalls'] as List?) ?? const [];
       const names = {'play': 'Playing', 'scroll': 'Scrolling', 'zoom': 'Zooming', 'trim': 'Trimming', 'still': 'Tapping'};
+      String time(num us) => '${us ~/ 60000000}:${(us ~/ 1000000 % 60).toString().padLeft(2, '0')}';
       return [
+        stops.isEmpty ? 'No stops over 0.2 s.' : 'Stops over 0.2 s: ${stops.length}',
+        for (final s in stops.cast<Map<String, dynamic>>())
+          '${s['posUs'] == null ? '' : 'at ${time(s['posUs'] as num)} '}${kinds[s['kind']] ?? s['kind']}, ${s['ms']} ms'
+              '${s['panel'] == null ? '' : ', panel ${s['panel']}'}${s['kind'] == 'screen' ? ', while: ${names[s['doing']] ?? s['doing']}' : ''}'
+              ' (${[for (final w in (s['why'] as List? ?? const [])) '${(w as List)[0]} ${w[1]} ms'].join(', ')})',
         for (final e in m.entries)
-          if (e.key == 'video')
+          if (e.key == 'stalls') ...const <String>[]
+          else if (e.key == 'video')
             for (final v in e.value as List)
               'Video ${(v as Map)['size']}: ${v['frames']} pictures shown, ${v['leftOut']} left out, ${(v['msEach'] as num).toStringAsFixed(1)} ms each, ${v['stalls'] ?? 0} stops, longest ${((v['longest'] ?? 0) as num).round()} ms'
           else if (e.value case {'ms': final List<dynamic> ms, 'times': final int n})

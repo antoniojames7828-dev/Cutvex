@@ -293,7 +293,7 @@ void main() {
     await close(t);
   });
 
-  testWidgets('layers, duplicate, reverse, freeze, delete and reorder', (t) async {
+  testWidgets('layers, copy, reverse, freeze, delete and reorder', (t) async {
     await start(t);
     gallery = ['content://o.jpg'];
     await tool(t, 'Overlay');
@@ -315,7 +315,7 @@ void main() {
     expect(saved().layers, hasLength(2));
     if (find.bySemanticsLabel('Back to all tools').evaluate().isNotEmpty) await t.tap(find.bySemanticsLabel('Back to all tools'));
     await settle(t);
-    await tool(t, 'Duplicate');
+    await tool(t, 'Copy');
     expect(saved().clips, hasLength(3));
     await tool(t, 'Freeze');
     expect(saved().clips.where((c) => c.frozen), hasLength(1));
@@ -689,7 +689,7 @@ void main() {
     await close(t);
   });
 
-  testWidgets('copy, paste, duplicate and several clips at once', (t) async {
+  testWidgets('one copy button, for one clip and several clips at once', (t) async {
     await start(t);
     await t.timedDragFrom(const Offset(90, 760), const Offset(280, 0), const Duration(seconds: 2));
     await settle(t);
@@ -699,7 +699,10 @@ void main() {
     // Held without moving shows the menu, just like a tap.
     await t.longPress(find.bySemanticsLabel(RegExp('^Clip 1')));
     await settle(t);
-    expect(item('Paste'), findsOneWidget);
+    expect(item('Copy'), findsOneWidget);
+    for (final gone in ['Paste', 'Duplicate', 'Volume keys']) {
+      expect(find.text(gone), findsNothing);
+    }
     // The menu, the AI button and Mute all cover no clip.
     final clips = [for (final e in find.bySemanticsLabel(RegExp('^(Clip|Layer) ')).evaluate()) t.getRect(find.byWidget(e.widget))];
     for (final n in ['AI Agent', 'Mute all']) {
@@ -708,16 +711,15 @@ void main() {
       expect(r.bottom, lessThanOrEqualTo(t.getRect(find.byKey(const ValueKey('toolbar'))).top));
     }
     expect(clips.every((r) => r.bottom <= t.getRect(menu).top), isTrue);
+    final before = saved();
     await t.tap(item('Copy'));
     await settle(t);
-    final before = saved();
-    await t.tap(item('Paste'));
-    await settle(t);
     var p = saved();
-    // Pasted in the middle of a clip: that one is cut there, nothing is lost.
+    // Right after the clip, and chosen.
     expect(p.durationUs, before.durationUs + before.clips.first.durationUs);
-    expect(p.clips.length, before.clips.length + 2);
-    expect(find.text('Pasted'), findsOneWidget);
+    expect(p.clips.length, before.clips.length + 1);
+    expect(p.clips[1].source, p.clips[0].source);
+    expect(find.text('Copied'), findsOneWidget);
     // The button for more clips stands at the right end of the video row.
     final add = t.getRect(find.bySemanticsLabel('Add clip')), row = t.getRect(find.bySemanticsLabel(RegExp('^Clip 1')));
     expect((add.top >= row.top, add.bottom <= row.bottom), (true, true));
@@ -737,7 +739,6 @@ void main() {
     await settle(t);
     expect(find.text('2 chosen'), findsOneWidget);
     await tool2(t, 'Copy');
-    await tool2(t, 'Paste');
     p = saved();
     final emoji = [for (final c in p.all) if (c.isSticker) c.startUs]..sort(), music = [for (final c in p.all) if (c.isAudio) c.startUs]..sort();
     expect((emoji.length, music.length), (2, 2));

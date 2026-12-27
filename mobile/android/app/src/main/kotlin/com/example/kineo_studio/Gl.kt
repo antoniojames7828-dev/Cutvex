@@ -18,7 +18,7 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 
 /** An OpenGL ES 3 context on the current thread, drawing to a window (screen or video encoder). */
-class Egl {
+class Egl(share: Egl? = null) {
     private val display: EGLDisplay = EGL14.eglGetDisplay(EGL14.EGL_DEFAULT_DISPLAY)
     private val config: EGLConfig
     private val context: EGLContext
@@ -36,7 +36,7 @@ class Egl {
         val count = IntArray(1)
         check(EGL14.eglChooseConfig(display, attributes, 0, configs, 0, 1, count, 0) && count[0] > 0) { "no OpenGL ES 3" }
         config = configs[0]!!
-        context = EGL14.eglCreateContext(display, config, EGL14.EGL_NO_CONTEXT,
+        context = EGL14.eglCreateContext(display, config, share?.context ?: EGL14.EGL_NO_CONTEXT,
             intArrayOf(EGL14.EGL_CONTEXT_CLIENT_VERSION, 3, EGL14.EGL_NONE), 0)
         check(context != EGL14.EGL_NO_CONTEXT) { "no OpenGL ES 3 context" }
         idle = EGL14.eglCreatePbufferSurface(display, config,
@@ -132,6 +132,54 @@ class TexPool {
         while (free.size > 8) free.removeAt(0).release()
     }
     fun release() { free.forEach { it.release() }; free.clear() }
+}
+
+/**
+ * Prepares styles on a thread of its own that shares the graphics memory: that can take a third of a second on a weak phone,
+ * and the picture must not stand still for it. [done] is called after each.
+ */
+class Maker(egl: Egl, private val done: () -> Unit) {
+    private val work = java.util.concurrent.Executors.newSingleThreadExecutor { Thread(it, "cutvex-styles") }
+    private var own: Egl? = null
+    private val coming = HashMap<String, java.util.concurrent.Future<Program>>()
+    init { work.execute { android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND); own = try { Egl(egl) } catch (e: Exception) { Log.w("Cutvex", "styles are prepared while drawing", e); null } } }
+
+    /** The style, or null while it is being prepared. */
+    fun get(key: String, make: () -> Program): Program? {
+        val f = coming[key] ?: work.submit(java.util.concurrent.Callable { checkNotNull(own); make().also { glFinish() } }).also { coming[key] = it; work.execute(done) }
+        if (!f.isDone) return null
+        coming.remove(key)
+        return try { f.get() } catch (_: Exception) { make() }
+    }
+
+    fun release() { work.execute { own?.release() }; work.shutdown() }
+}
+
+/** What the drawing thread spent its time on since the last picture, so that a stop can be explained. */
+class Busy {
+    private val spent = LinkedHashMap<String, Long>()
+    inline fun <T> with(what: String, work: () -> T): T { val t = System.nanoTime(); try { return work() } finally { add(what, System.nanoTime() - t) } }
+    fun add(what: String, ns: Long) { spent[what] = (spent[what] ?: 0L) + ns }
+    fun clear() = spent.clear()
+    /** The longest three, in ms, and what is left of the whole time. */
+    fun told(wholeNs: Long): List<List<Any>> {
+        val top = spent.entries.sortedByDescending { it.value }.take(3).filter { it.value > 20000000 }.map { listOf<Any>(it.key, (it.value / 1000000).toInt()) }
+        val rest = (wholeNs - spent.values.sum()) / 1000000
+        return if (rest > 50) top + listOf(listOf<Any>("the phone was busy with something else", rest.toInt())) else top
+    }
+}
+
+/** Old and small phones get a smaller preview and calmer panels from the start. The export is the same on every phone. */
+object Phone {
+    private var known: Boolean? = null
+    fun weak(context: Context): Boolean = known ?: run {
+        val m = context.getSystemService(Context.ACTIVITY_SERVICE) as android.app.ActivityManager
+        val all = android.app.ActivityManager.MemoryInfo().also { m.getMemoryInfo(it) }.totalMem
+        val cores = Runtime.getRuntime().availableProcessors()
+        val fastest = (0 until cores).maxOfOrNull { try { java.io.File("/sys/devices/system/cpu/cpu$it/cpufreq/cpuinfo_max_freq").readText().trim().toLong() } catch (_: Exception) { 0L } } ?: 0L
+        (m.isLowRamDevice || all < 3300000000L || cores < 6 || fastest in 1..1900000 || android.os.Build.VERSION.SDK_INT < 28)
+            .also { known = it; Log.i("Cutvex", "phone: ${all / 1000000} MB, $cores cores, ${fastest / 1000} MHz, weak $it") }
+    }
 }
 
 /** One effect on the graphics chip. If this phone refuses it, a plain version keeps the picture visible. */

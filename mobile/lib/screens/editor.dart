@@ -71,6 +71,7 @@ class _EditorScreenState extends State<EditorScreen>
     try {
       _c = EditorController(widget.state, widget.draftId, this);
       _c!.addListener(() => _thumbs.resting = _c!.playing);
+      Speed.place = () => _panel?.kind;
       _begin();
     } on EngineException catch (e) {
       _openError = e.message;
@@ -292,22 +293,6 @@ class _EditorScreenState extends State<EditorScreen>
     if (adding && first) _say('Keyframe added. Move the timeline, then move, resize or turn the picture: Cutvex animates between the two.');
   }
 
-  /// Adds a point to the volume line, or takes the one under the playhead away.
-  void _volumeKey(p.Clip t) {
-    final c = _c!, first = t.keyframes('volume').isEmpty;
-    if (c.playing) c.pause();
-    final error = c.toggleVolume(t);
-    _say(error ?? (first ? 'Volume point added. Move the timeline, tap the diamond again, then drag the points up or down.' : c.volumeHere(c.clip(t.id)!) == null ? 'Volume point removed' : 'Volume point added'));
-  }
-
-  /// Shows the volume line of a clip; the diamond then works on it.
-  void _volumeLine(p.Clip k) {
-    final c = _c!;
-    if (k.isAudio) return _volumeKey(k);
-    c.showVolume(c.volumeOf == k.id ? null : k.id);
-    if (c.volumeOf == k.id) _say('The yellow line is the volume. Tap the yellow diamond to add a point, then drag it up or down.');
-  }
-
   void _say(String m) {
     if (mounted) toast(context, m, above: kEditorPanel);
   }
@@ -498,8 +483,6 @@ class _EditorScreenState extends State<EditorScreen>
                     onText: _addText,
                     onAudio: _addAudio,
                     onCopy: _copy,
-                    onPaste: _paste,
-                    onDuplicate: _duplicate,
                     onError: (m) => toast(context, m, above: kEditorPanel),
                   ),
                 ),
@@ -612,27 +595,11 @@ class _EditorScreenState extends State<EditorScreen>
         ]),
       );
 
+  /// A copy goes right after the clip, or after the last of several.
   void _copy() {
-    final n = _c!.copy();
-    _say(n == 0 ? 'Choose a clip first' : '${n == 1 ? 'Copied' : '$n clips copied'}. Move the timeline to a place, then tap Paste.');
-  }
-
-  void _paste() {
-    final c = _c!, n = c.clipboard.length, before = c.overhangs;
-    if (c.playing) c.pause();
-    _glide.stop();
-    final error = c.paste();
-    if (error != null) return _say(error);
-    _say(!before && c.overhangs
-        ? 'Pasted. The copy lasts longer than your video. Shorten it, or the end will be black.'
-        : n > 1 ? 'Pasted $n clips' : 'Pasted');
-  }
-
-  void _duplicate() {
     if (_c!.playing) _c!.pause();
     _glide.stop();
-    final error = _c!.duplicate();
-    _say(error ?? 'Duplicated');
+    _say(_c!.copy() ?? 'Copied');
   }
 
   /// A column of its own for what belongs to the whole video, so that it never lies over a clip.
@@ -774,17 +741,17 @@ class _EditorScreenState extends State<EditorScreen>
                 Watch<(bool, bool)>(
                   on: c.playhead,
                   read: () {
-                    final t = c.selected, loud = t != null && (t.isAudio || c.volumeOf == t.id);
-                    return (loud, t != null && (loud ? c.volumeHere(t) != null : _picture(t) && c.keyframeHere(t) != null));
+                    final t = c.selected, can = t != null && _picture(t);
+                    return (can, can && c.keyframeHere(t) != null);
                   },
                   build: (_, now) {
-                    final (loud, here) = now;
-                    final t = c.selected, can = loud || t != null && _picture(t);
+                    final (can, here) = now;
+                    final sound = c.selected?.isAudio ?? false; // a sound has nothing to animate
                     return IconButton(
-                      onPressed: c.project.clips.isEmpty ? null : () => loud ? _volumeKey(t!) : can ? _keyframe() : _say('Tap a clip in the timeline first'),
+                      onPressed: c.project.clips.isEmpty || sound ? null : () => can ? _keyframe() : _say('Tap a clip in the timeline first'),
                       icon: KeyframeIcon(
-                          size: 29, pair: true, mark: here ? '-' : '+', color: loud ? const Color(0xFFFFD60A) : can ? Colors.white : Look.black.dim.withAlpha(130),
-                          label: loud ? (here ? 'Remove volume point' : 'Add volume point') : here ? 'Remove keyframe' : 'Add keyframe'),
+                          size: 29, pair: true, mark: here ? '-' : '+', color: can ? Colors.white : Look.black.dim.withAlpha(sound ? 80 : 130),
+                          label: here ? 'Remove keyframe' : 'Add keyframe'),
                     );
                   },
                 ),
@@ -818,8 +785,6 @@ class _EditorScreenState extends State<EditorScreen>
     final tools = many != null
         ? [
             _button('Copy', Icons.copy_rounded, many.isEmpty ? null : _copy),
-            _button('Paste', Icons.content_paste_rounded, c.clipboard.isEmpty ? null : _paste),
-            _button('Duplicate', Icons.control_point_duplicate_rounded, many.isEmpty ? null : _duplicate),
             _button('Delete', Icons.delete_outline_rounded, many.isEmpty ? null : () => _run(c.delete)),
             Center(child: Padding(padding: const EdgeInsets.symmetric(horizontal: 10), child: Text(many.isEmpty ? 'Tap the clips you want' : '${many.length} chosen', style: TextStyle(color: Look.black.dim)))),
           ]
@@ -831,7 +796,6 @@ class _EditorScreenState extends State<EditorScreen>
             _button('Text', Icons.title_rounded, has ? _addText : null),
             _button('Effects', Icons.auto_awesome_rounded, has ? () => _styles(effects: true) : null),
             _button('Overlay', Icons.photo_size_select_large_rounded, has ? _overlay : null),
-            if (c.clipboard.isNotEmpty) _button('Paste', Icons.content_paste_rounded, _paste),
             _button('Captions', Icons.closed_caption_rounded, has ? _captions : null),
             _button('Filters', Icons.filter_vintage_outlined, has ? () => _styles(effects: false) : null),
             _button('Mask', Icons.vignette_rounded, has ? _maskPanel : null, tile: true),
@@ -857,9 +821,9 @@ class _EditorScreenState extends State<EditorScreen>
             if (k.hasAudio) _button('Volume', k.muted ? Icons.volume_off_rounded : Icons.volume_up_rounded, _sound),
             if (_picture(k)) _button('Animations', Icons.motion_photos_on_outlined, _animations),
             if (!k.isAudio && !k.isText) _button('Effects', Icons.auto_awesome_rounded, () => _styles(effects: true)),
+            _button('Copy', Icons.copy_rounded, _copy),
             _button('Delete', Icons.delete_outline_rounded, () => _run(c.delete)),
             _button('Delete all', Icons.delete_sweep_outlined, () => _deleteAll(k)),
-            if (k.hasAudio) _button('Volume keys', Icons.diamond_outlined, () => _volumeLine(k), tile: c.volumeOf == k.id),
             if (k.isVideo && k.hasAudio && !k.frozen) _button('Extract audio', Icons.multitrack_audio_rounded, () => _extractAudio(k)),
             if (k.hasAudio)
               _button(k.muted ? 'Unmute' : 'Mute', k.muted ? Icons.volume_off_rounded : Icons.volume_up_rounded, () => _run(() => c.toggleMute(k))),
@@ -879,9 +843,6 @@ class _EditorScreenState extends State<EditorScreen>
             if (_picture(k)) _button('Motion', Icons.animation_rounded, () => _open('motion', (id) => MotionSheet(controller: c, clipId: id))),
             if (!k.isAdjust && !k.isText)
               _button('Smart', Icons.auto_fix_high_rounded, () => _open('smart', (id) => SmartSheet(controller: c, clipId: id), fits: (_) => true)),
-            _button('Copy', Icons.copy_rounded, _copy),
-            if (c.clipboard.isNotEmpty) _button('Paste', Icons.content_paste_rounded, _paste),
-            _button('Duplicate', Icons.control_point_duplicate_rounded, _duplicate),
             if (k.isVideo) _button('Reverse', Icons.fast_rewind_rounded, () => _run(c.reverse)),
             if (k.onMain) _button('Freeze', Icons.ac_unit_rounded, () => _run(c.freeze)),
             if (!k.onMain && c.project.layers[k.trackIndex].clips.length > 1)

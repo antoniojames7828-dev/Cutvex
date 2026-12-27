@@ -85,7 +85,12 @@ class Effects(private val context: Context, private val pool: TexPool, private v
     private val nobody by lazy { Tex(1, 1, java.nio.ByteBuffer.allocateDirect(4)) }
 
     fun known(id: String) = id in Styles.effects(context)
-    fun ready(id: String): Program? = Styles.effects(context)[id]?.let { s -> programs.getOrPut(id) { Styles.effect(context, s) } }
+    var maker: Maker? = null
+    /** Null for an unknown effect, and while it is being prepared. */
+    fun ready(id: String): Program? = programs[id] ?: Styles.effects(context)[id]?.let { s ->
+        val m = maker
+        (if (m == null) Styles.effect(context, s) else m.get("effect $id") { Styles.effect(context, s) })?.also { programs[id] = it }
+    }
 
     /** [fx] is what the project holds: id, mix, and if they were changed speed, size, color and words. */
     fun draw(t: Tex, fx: JSONObject, localUs: Long, durationUs: Long, who: (() -> Tex?)?): Tex {

@@ -405,6 +405,7 @@ json setTransitionAll(Ctx& c) {
 json setKeyframe(Ctx& c) {
   auto r = clipArg(c);
   const std::string prop = c.a.at("property");
+  if (prop == "volume") fail("BAD_PARAM", "a clip has one volume; use setClipProperties");
   const double v = c.a.at("value");
   checkRange(prop, v);
   const Us t = c.a.contains("clipTimeSec") ? toUs(c.a["clipTimeSec"]) : c.p.playheadUs - r.clip.startUs;
@@ -507,7 +508,7 @@ json extractAudio(Ctx& c) {
   Clip k = r.clip;
   k.id = newId(p); k.type = "audio"; k.width = k.height = 0; k.transition = {}; k.muted = false;
   k.adjustments.clear(); k.filter.clear(); k.style = {{"from", "video"}}; k.blendMode = "normal";
-  for (auto it = k.keyframes.begin(); it != k.keyframes.end();) it = it->first == "volume" ? std::next(it) : k.keyframes.erase(it);
+  k.keyframes.clear();
   r.clip.muted = true;
   size_t ti = 1;
   while (ti < p.tracks.size() && !(p.tracks[ti].kind == "audio" && isFree(p.tracks[ti], k.startUs, k.endUs()))) ++ti;
@@ -567,9 +568,17 @@ const std::vector<Command>& commands() {
        return {{"closedUs", closed}}; }},
     {"duplicateClip", "Copy a clip with its effects and keyframes and place the copy after it.", Kind::Edit, {id}, [](Ctx& c) -> json {
        auto r = clipArg(c); Clip k = r.clip; k.id = newId(c.p); k.transition = {}; k.startUs = r.clip.endUs();
-       auto& t = c.p.tracks[r.track]; const auto nid = k.id;
-       if (r.track && !isFree(t, k.startUs, k.endUs())) k.startUs = t.clips.back().endUs();
-       insertAt(t.clips, r.index + 1, k); return placed(c.p, nid); }},
+       const auto nid = k.id; const auto kind = c.p.tracks[r.track].kind;
+       if (r.track && !isFree(c.p.tracks[r.track], k.startUs, k.endUs())) {
+         // Always right after the clip: when something is there already, on another row.
+         size_t i = 1;
+         while (i < c.p.tracks.size() && !(c.p.tracks[i].kind == kind && isFree(c.p.tracks[i], k.startUs, k.endUs()))) ++i;
+         if (i == c.p.tracks.size()) c.p.tracks.push_back({kind, false, false, {}});
+         auto& v = c.p.tracks[i].clips;
+         v.insert(std::find_if(v.begin(), v.end(), [&](const Clip& x) { return x.startUs > k.startUs; }), k);
+         return placed(c.p, nid);
+       }
+       insertAt(c.p.tracks[r.track].clips, r.index + 1, k); return placed(c.p, nid); }},
     {"copyClips", "Copy clips with everything on them and paste the copies at a time, keeping their spacing. Nothing is overwritten: on the main track what follows moves back.", Kind::Edit,
      {{"clipIds", "array", "Ids of the clips to copy", true}, {"timeSec", "number", "Where the first copy starts. Default: right after the last of them", false, 0, kMaxSeconds}}, copyClips},
     {"pasteClips", "For the app's own clipboard: paste clips that were read earlier with getProject.", Kind::Edit,
@@ -630,11 +639,11 @@ const std::vector<Command>& commands() {
        for (auto& [prop, ks] : r.clip.keyframes) for (auto& k : ks) if (std::llabs(k.t - t) <= near) { k.ease = c.a["ease"]; ++n; }
        if (!n) fail("NOT_FOUND", "there is no keyframe here");
        return {{"changed", n}}; }},
-    {"removeKeyframe", "Remove the keyframes of position, size, rotation and opacity at one moment, or those of the mask or the volume.", Kind::Edit,
-     {id, {"clipTimeSec", "number", "Seconds from the clip start", true, 0, kMaxSeconds}, {"mask", "boolean", "Those of the mask instead"}, {"volume", "boolean", "Those of the volume instead"}}, [](Ctx& c) -> json {
+    {"removeKeyframe", "Remove the keyframes of position, size, rotation and opacity at one moment, or those of the mask.", Kind::Edit,
+     {id, {"clipTimeSec", "number", "Seconds from the clip start", true, 0, kMaxSeconds}, {"mask", "boolean", "Those of the mask instead"}}, [](Ctx& c) -> json {
        auto r = clipArg(c); const Us t = toUs(c.a["clipTimeSec"]), near = 1000000 / c.p.fps / 2 + 1; int gone = 0;
-       const std::vector<std::string> own{"x", "y", "scale", "rotation", "opacity"}, masks{"maskX", "maskY", "maskSize", "maskRotation"}, loud{"volume"};
-       for (const auto& prop : c.a.value("volume", false) ? loud : c.a.value("mask", false) ? masks : own) {
+       const std::vector<std::string> own{"x", "y", "scale", "rotation", "opacity"}, masks{"maskX", "maskY", "maskSize", "maskRotation"};
+       for (const auto& prop : c.a.value("mask", false) ? masks : own) {
          auto it = r.clip.keyframes.find(prop);
          if (it == r.clip.keyframes.end()) continue;
          auto& ks = it->second;

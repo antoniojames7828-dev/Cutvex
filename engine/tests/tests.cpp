@@ -139,15 +139,16 @@ static void sound() {
   auto x = ok(e, "extractAudio", {{"clipId", a}});
   CHECK(clip(e, a).muted && clip(e, x["clipId"]).type == "audio" && clip(e, x["clipId"]).durationUs() == 4000000);
   CHECK(ok(e, "getFrame", {{"timeSec", 1}})["audio"].size() == 1);
-  // Volume points on the sound: a line between them, one is taken away, and undo brings it back.
+  // One volume for a sound.
   { CutvexEngine v; auto film = video(v, 4); auto s = ok(v, "addClip", {{"type", "audio"}, {"source", "m.mp3"}, {"sourceDurationSec", 60}, {"startSec", 0}});
     CHECK(v.snapshot().durationUs() == 60000000);            // music longer than the video keeps its length
     CHECK(ok(v, "getFrame", {{"timeSec", 30}})["layers"].empty() && ok(v, "getFrame", {{"timeSec", 30}})["audio"].size() == 1);
-    for (auto [t, g] : {std::pair{0., 1.}, {10., 0.}, {20., 2.}}) ok(v, "setKeyframe", {{"clipId", s["clipId"]}, {"property", "volume"}, {"value", g}, {"clipTimeSec", t}});
-    CHECK(near(ok(v, "getFrame", {{"timeSec", 5}})["audio"][0]["gain"].get<double>(), .5) || film.empty());
-    ok(v, "removeKeyframe", {{"clipId", s["clipId"]}, {"clipTimeSec", 10}, {"volume", true}});
-    CHECK(clip(v, s["clipId"]).keyframes.at("volume").size() == 2);
-    ok(v, "undo"); CHECK(clip(v, s["clipId"]).keyframes.at("volume").size() == 3); }
+    CHECK(film.size() && !err(v, "setKeyframe", {{"clipId", s["clipId"]}, {"property", "volume"}, {"value", 1}}).empty());
+    // A project from before with volume points opens with one volume, the average over the clip.
+    auto old = toJson(v.snapshot());
+    for (auto& t : old["tracks"]) for (auto& c : t["clips"]) if (c["type"] == "audio") c["keyframes"]["volume"] = {{{"tUs", 0}, {"v", 1.}, {"ease", "linear"}}, {{"tUs", 30000000}, {"v", 1.}, {"ease", "linear"}}, {{"tUs", 60000000}, {"v", 0.}, {"ease", "linear"}}};
+    const auto now = projectFromJson(old);
+    for (auto& t : now.tracks) for (auto& c : t.clips) if (c.type == "audio") { CHECK(!c.keyframes.count("volume")); CHECK(near(c.props.at("volume"), .75)); } }
   ok(e, "setSound", {{"clipId", x["clipId"]}, {"eq", {3, 0, 0, 0, -3}}, {"voice", "robot"}, {"duck", true}});
   CHECK(ok(e, "getFrame", {{"timeSec", 1}})["audio"][0]["sound"]["voice"] == "robot");
   CHECK(err(e, "setSound", {{"clipId", x["clipId"]}, {"eq", {1, 2}}}) == "BAD_PARAM");

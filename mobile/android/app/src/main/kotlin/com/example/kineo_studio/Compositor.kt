@@ -26,6 +26,19 @@ class Compositor(private val context: Context, private val exporting: Boolean = 
     private val motion by lazy { Motion(context, pool) }
     private val pictures = HashMap<String, Picture>()
     private val broken = HashSet<String>()
+    private val failed = HashSet<String>()        // could not be opened ahead
+    private val since = HashMap<String, Long>()   // since when a clip is waited for
+    private var late = false
+
+    /** What took the time, for the speed report. */
+    val busy = Busy()
+    /** Why the last picture could not be drawn in time. */
+    var why = ""; private set
+    /** Opens fewer files ahead: weak phones have few decoders. */
+    var weak = false
+    /** Prepares styles beside the drawing. Without it each is made when it is first used. */
+    var maker: Maker? = null
+        set(v) { field = v; effects.maker = v }
     private var tidied = Long.MIN_VALUE / 2
     private var background: Pair<String, Tex>? = null
 
@@ -90,7 +103,9 @@ class Compositor(private val context: Context, private val exporting: Boolean = 
     }
 
     /** Draws into the current window (or [into]) at [w] x [h]. */
-    fun draw(timeline: NativeTimeline, us: Long, w: Int, h: Int, into: Tex? = null) {
+    /** False when a clip is not ready yet while playing: the picture from before then stays on the screen and nothing waits. */
+    fun draw(timeline: NativeTimeline, us: Long, w: Int, h: Int, into: Tex? = null): Boolean {
+        late = false
         val frame = timeline.frameAt(us)
         val layers = frame.getJSONArray("layers")
         val used = HashSet<String>()
@@ -105,12 +120,17 @@ class Compositor(private val context: Context, private val exporting: Boolean = 
             scene(main[0], bg, a, used); scene(main[1], bg, b, used)
             canvas.target()
             glDisable(GL_BLEND)
-            transition(seam.getString("type")).use().bind("a", 0, a.id).bind("b", 1, b.id)
+            val style = transition(seam.getString("type"))
+            if (style == null) {   // still being prepared: a plain fade until then
+                simple(a.id).draw(); glEnable(GL_BLEND); glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA)
+                simple(b.id, seam.getDouble("progress").toFloat()).draw(); glDisable(GL_BLEND)
+            } else style.use().bind("a", 0, a.id).bind("b", 1, b.id)
                 .set("p", seam.getDouble("progress").toFloat()).set("aspect", w.toFloat() / h)
                 .set("power", seam.optDouble("strength", 1.0).toFloat()).draw()
             pool.give(a); pool.give(b)
         } else scene(main.lastOrNull(), bg, canvas, used)
-        for (l in upper) place(l, canvas, used)
+        if (late) { pool.give(canvas); return false }
+        for (l in upper) place(l, canvas, used)   // one that is not ready is left out for the moment
 
         if (into != null) into.target() else { glBindFramebuffer(GL_FRAMEBUFFER, 0); glViewport(0, 0, w, h) }
         // Blending over opaque black keeps the result opaque even where a layer was see-through.
@@ -119,13 +139,14 @@ class Compositor(private val context: Context, private val exporting: Boolean = 
         simple(canvas.id).draw()
         glDisable(GL_BLEND)
         pool.give(canvas)
-        if (hurry || piece != null && again) return   // no new decoders while the finger moves or a piece repeats
+        if (hurry || piece != null && again) return true   // no new decoders while the finger moves or a piece repeats
         // Looking ahead opens decoders; four times a second is enough.
         if (us < tidied || us > tidied + 250000 || pictures.size > used.size + 2) {
-            tidied = us; tidy(timeline, us, used, maxOf(w, h))
+            tidied = us; busy.with("looking ahead") { tidy(timeline, us, used, maxOf(w, h)) }
             // Opening a decoder draws its first frame elsewhere; whoever reads the result expects this one.
             if (into != null) into.target(clear = false) else { glBindFramebuffer(GL_FRAMEBUFFER, 0); glViewport(0, 0, w, h) }
         }
+        return true
     }
 
     private fun simple(texture: Int, opacity: Float = 1f) = copy.use().bind("image", 0, texture).set("opacity", opacity)
@@ -232,7 +253,7 @@ class Compositor(private val context: Context, private val exporting: Boolean = 
             make = { Drawn.doodle(style, canvas.width, canvas.height, step / 60.0) }
         } else return null
         drawn[key]?.let { return it }
-        val t = Tex.of(make())
+        val t = busy.with("drawing a text or sticker") { Tex.of(make()) }
         drawn[key] = t
         while (drawn.size > 32) { val old = drawn.keys.first(); drawn.remove(old)!!.release() }
         return t
@@ -267,7 +288,7 @@ class Compositor(private val context: Context, private val exporting: Boolean = 
             if (Program.missing.add(name)) Log.e("Cutvex", "effect $name", e)
             before
         }
-        val seen = if (smart.needed(l) && l.getString("type") != "text") safely("Smart tools", raw) { smart.apply(raw, l) } else raw
+        val seen = if (smart.needed(l) && l.getString("type") != "text") safely("Smart tools", raw) { busy.with("smart tools") { smart.apply(raw, l) } } else raw
         val toned = if (looks.needed(l)) safely("Colour, crop and green screen", seen) { looks.apply(seen, l, l.optLong("localUs")) } else seen
         if (toned !== seen && seen !== raw) pool.give(seen)
         val fx = l.optJSONObject("look")?.optJSONObject("effect")
@@ -373,9 +394,10 @@ class Compositor(private val context: Context, private val exporting: Boolean = 
         }
     }
 
-    private fun transition(id: String): Program {
+    private fun transition(id: String): Program? {
         val all = Styles.transitions(context); val s = all[id] ?: all.values.first()
-        return transitions.getOrPut(s.id) { Styles.transition(context, s) }
+        val m = maker
+        return transitions[s.id] ?: (if (m == null) Styles.transition(context, s) else m.get("transition ${s.id}") { Styles.transition(context, s) })?.also { transitions[s.id] = it }
     }
 
     /** [l] is the layer the effect belongs to: its own picture, or everything below it for a block of its own. */
@@ -417,8 +439,8 @@ class Compositor(private val context: Context, private val exporting: Boolean = 
         if (lasting) kept(key, l.getLong("sourceTimeUs"))?.let { l.put("frameTimeUs", l.getLong("sourceTimeUs")); return it }
         // A decoder can fail or be taken away by Android: try once more, then read the video in a simpler way.
         for (attempt in 0..1) {
-            val p = open(l, key, maxSide) ?: break
-            try { shown(p, key, l)?.let { if (lasting) keep(key, l.getLong("sourceTimeUs"), it); return it } } catch (e: Exception) { Log.e("Cutvex", "reading ${l.getString("source")}", e) }
+            val p = open(l, key, maxSide) ?: if (late) return null else break
+            try { shown(p, key, l)?.let { if (lasting) keep(key, l.getLong("sourceTimeUs"), it); return it }; if (late) return null } catch (e: Exception) { Log.e("Cutvex", "reading ${l.getString("source")}", e) }
             pictures.remove(key)?.release()
             if (p is SlowPicture) break
         }
@@ -426,7 +448,7 @@ class Compositor(private val context: Context, private val exporting: Boolean = 
         if (l.getString("type") == "video") try {
             val p = SlowPicture(context, Uri.parse(l.getString("source")), maxSide)
             pictures[key] = p
-            p.at(l.getLong("sourceTimeUs"), false)?.let { return it }
+            busy.with("reading a video the slow way") { p.at(l.getLong("sourceTimeUs"), false) }?.let { return it }
         } catch (e: Exception) { fail(key, l, e); return card }
         fail(key, l, IllegalStateException("the file cannot be read"))
         return card
@@ -447,9 +469,23 @@ class Compositor(private val context: Context, private val exporting: Boolean = 
         val smooth = look?.optBoolean("smoothSlow") ?: false; val blur = (look?.optDouble("motionBlur", 0.0) ?: 0.0).toFloat()
         if (hurry && p is VideoPicture && !back) return p.near(us).also { l.put("frameTimeUs", p.time) }
         // Working out movement is too slow for playback on many phones: paused pictures and exports have it.
-        if (p !is VideoPicture) return p.at(us, back)
-        if (live || !smooth && blur <= 0f) return p.at(us, back).also { l.put("frameTimeUs", p.time) }
+        if (p !is VideoPicture) return if (p is SlowPicture) busy.with("reading a video the slow way") { p.at(us, back) } else p.at(us, back)
+        if (live && !back) {
+            p.patience = PATIENCE
+            val t = try { busy.with("decoding the video") { p.at(us, false) } } finally { p.patience = 0 }
+            if (t != null) { since.remove(key); l.put("frameTimeUs", p.time); return t }
+            if (wait(key, "the decoder was behind")) return null
+        }
+        if (live || !smooth && blur <= 0f) return busy.with(if (back) "reading a reversed clip" else "decoding the video") { p.at(us, back) }.also { l.put("frameTimeUs", p.time) }
         return p.between(us, back)?.let { motion.apply(key, us, it, smooth, blur * 1.5f) }
+    }
+
+    /** Notes that a clip is not ready. False when that lasted so long that it must be read whatever it takes. */
+    private fun wait(key: String, reason: String): Boolean {
+        val t = System.nanoTime()
+        if (t - since.getOrPut(key) { t } > 4000000000L) { since.remove(key); return false }
+        late = true; why = reason
+        return true
     }
 
     private fun key(l: JSONObject): String? = when (l.getString("type")) {
@@ -462,7 +498,8 @@ class Compositor(private val context: Context, private val exporting: Boolean = 
     private class Coming(val eye: VideoPicture.Eye?, val task: java.util.concurrent.Future<Any>)
     private val coming = HashMap<String, Coming>()
     private val leaving = ArrayList<Pair<VideoPicture, java.util.concurrent.Future<*>>>()
-    private val opener by lazy { java.util.concurrent.Executors.newSingleThreadExecutor { Thread(it, "cutvex-opener") } }
+    private val opener by lazy { java.util.concurrent.Executors.newFixedThreadPool(2) { Thread(it, "cutvex-opener") } }
+    private val closer by lazy { java.util.concurrent.Executors.newSingleThreadExecutor { Thread(it, "cutvex-closer") } }
 
     private fun ask(l: JSONObject, key: String, maxSide: Int) {
         val uri = Uri.parse(l.getString("source")); val us = l.getLong("sourceTimeUs"); val back = l.optBoolean("reversed")
@@ -478,7 +515,7 @@ class Compositor(private val context: Context, private val exporting: Boolean = 
         val c = coming.remove(key) ?: return null
         return try {
             when (val v = c.task.get()) { is Picture -> v; else -> StillPicture(v as android.graphics.Bitmap, maxSide) }
-        } catch (e: Exception) { Log.w("Cutvex", "opening ahead", e); c.eye?.release(); null }
+        } catch (e: Exception) { Log.w("Cutvex", "opening ahead", e); failed.add(key); c.eye?.release(); null }
     }
 
     private fun open(l: JSONObject, key: String, maxSide: Int): Picture? {
@@ -488,11 +525,15 @@ class Compositor(private val context: Context, private val exporting: Boolean = 
             pictures.remove(key)!!.release()
         }
         if (key in broken) return null
-        arrived(key, maxSide)?.let { pictures[key] = it; return it }
+        if (live && !exporting && key !in failed) {
+            if (key !in coming) ask(l, key, maxSide)
+            if (!coming[key]!!.task.isDone && wait(key, "a clip was still being opened")) return null
+        }
+        busy.with("opening a clip") { arrived(key, maxSide) }?.let { pictures[key] = it; since.remove(key); return it }
         val uri = Uri.parse(l.getString("source"))
-        return try {
+        return try { busy.with("opening a clip") {
             (if (l.getString("type") == "image") StillPicture(context, uri, maxSide) else VideoPicture(context, uri, video, maxSide))
-                .also { pictures[key] = it }
+                .also { pictures[key] = it } }
         } catch (e: Exception) { Log.e("Cutvex", "opening ${l.getString("source")}", e); null }
     }
 
@@ -506,7 +547,7 @@ class Compositor(private val context: Context, private val exporting: Boolean = 
     /** Closes decoders that are no longer needed and opens the ones needed within the next seconds, without holding up the picture. */
     private fun tidy(timeline: NativeTimeline, us: Long, used: MutableSet<String>, maxSide: Int) {
         if (!exporting) {
-            for (later in longArrayOf(500000, 1000000, 1600000, 2300000)) {
+            for (later in if (weak) longArrayOf(500000, 1100000, 1700000) else longArrayOf(500000, 1000000, 1600000, 2300000)) {
                 if (us + later >= minOf(timeline.durationUs, piece?.second ?: Long.MAX_VALUE)) break
                 val soon = timeline.frameAt(us + later).getJSONArray("layers")
                 for (i in 0 until soon.length()) {
@@ -520,7 +561,7 @@ class Compositor(private val context: Context, private val exporting: Boolean = 
             }
             for (k in pictures.keys.filter { it !in used }) {
                 val p = pictures.remove(k)!!
-                if (p is VideoPicture) leaving.add(p to opener.submit { p.end() }) else p.release()
+                if (p is VideoPicture) leaving.add(p to closer.submit { p.end() }) else p.release()
             }
             leaving.removeAll { (p, task) -> task.isDone.also { if (it) p.release() } }
             coming.keys.filter { it !in used && coming[it]!!.task.isDone }.forEach { arrived(it, maxSide)?.release() }
@@ -540,7 +581,7 @@ class Compositor(private val context: Context, private val exporting: Boolean = 
         repeat(null)
         coming.keys.toList().forEach { arrived(it, 1080)?.release() }
         leaving.forEach { it.first.release() }; leaving.clear()
-        opener.shutdown()
+        opener.shutdown(); closer.shutdown(); maker?.release()
         pictures.values.forEach { it.release() }
         pictures.clear(); drawn.values.forEach { it.release() }; drawn.clear(); looks.release(); effects.release(); smart.release(); motion.release(); pool.release(); background?.second?.release(); background = null
     }
@@ -549,6 +590,8 @@ class Compositor(private val context: Context, private val exporting: Boolean = 
 
     companion object {
         private val EMPTY = JSONObject()
+        /** How long one picture may keep the others waiting while playing, in ns. */
+        private const val PATIENCE = 45000000L
         private val BLENDS = listOf("normal", "overlay", "screen", "multiply", "lighten", "darken", "softLight")
         private val MASKS = listOf("none", "circle", "rect", "line", "band", "heart", "star", "paint")
     }

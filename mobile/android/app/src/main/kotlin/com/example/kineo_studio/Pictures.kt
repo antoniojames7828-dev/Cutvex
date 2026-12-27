@@ -174,17 +174,35 @@ class VideoPicture(context: Context, uri: Uri, private val blit: Program, maxSid
         }
     }
 
+    /** While playing: how long, in ns, one picture may keep the drawing waiting. 0 waits until it is there. */
+    var patience = 0L
+
+    // The newest frame that is due. It is let go only when a newer one is there, so the last frame of a file is never lost.
+    private var held = -1; private var heldUs = 0L
+    private var passed = -1L                // time of the newest frame the decoder gave
+    private var base = -1L                  // the earliest time that can be reached without going back; -1 for none
+
     private var ahead: Tex? = null          // the frame after `current`, when it was asked for
     private var aheadUs = -1L
 
-    private var readyFrom = -1L
-
     /** Decodes up to the frame for a moment without drawing, so that it can be shown at once. May run on another thread. */
-    fun ready(us: Long) {
-        jump(us)
-        while (next()) { if (waitingUs + frameUs * 9 / 10 <= us) drop() else break }
-        readyFrom = us
+    fun ready(us: Long) { jump(us); reach(us, 0) }
+
+    /** Decodes until the frame for a moment is held. False when time ran out first. */
+    private fun reach(us: Long, until: Long): Boolean {
+        while (true) {
+            if (held >= 0 && heldUs + frameUs * 9 / 10 > us) return true
+            if (!next(until)) return outputDone
+            if (waitingUs > us && (shown >= 0 || held >= 0)) return true
+            if (held >= 0) codec.releaseOutputBuffer(held, false)
+            held = waiting; heldUs = waitingUs; waiting = -1
+        }
     }
+
+    /** The key frame from which a moment can be decoded. */
+    private fun keyBefore(us: Long): Long = try {
+        extractor.seekTo(us, MediaExtractor.SEEK_TO_PREVIOUS_SYNC); extractor.sampleTime
+    } catch (_: Exception) { -1L }
 
     /** The frames before and after a moment, for work that looks at movement. */
     fun between(us: Long, reversed: Boolean): Between? {
@@ -238,7 +256,7 @@ class VideoPicture(context: Context, uri: Uri, private val blit: Program, maxSid
             } else drop()
             if (there || System.nanoTime() > until && small.isNotEmpty()) break
         }
-        shown = -1   // the full-size frame is no longer the one the decoder stands at
+        shown = -1; base = -1   // the full-size frame is no longer the one the decoder stands at
         return closest()?.also { time = it.key }?.value ?: current
     }
 
@@ -258,33 +276,31 @@ class VideoPicture(context: Context, uri: Uri, private val blit: Program, maxSid
             if (sourceUs >= aheadUs) { val t = current; current = ahead; ahead = t; shown = aheadUs; aheadUs = -1 }
             else if (sourceUs >= shown) return current
         }
-        val have = shown >= 0
-        if (have && sourceUs >= shown && (sourceUs < shown + frameUs || outputDone && waiting < 0)) return current
-        val prepared = !have && readyFrom >= 0 && waiting >= 0 && sourceUs >= readyFrom - 1000 && sourceUs < readyFrom + 1500000
-        readyFrom = -1
-        if (!prepared && (!have || sourceUs < shown || sourceUs > shown + 1500000)) jump(sourceUs)
+        if (shown >= 0 && sourceUs >= shown && (sourceUs < shown + frameUs || outputDone && waiting < 0 && held < 0)) return current
+        val lost = base < 0 || sourceUs < (if (shown >= 0) shown else minOf(base, asked)) || shown < 0 && held < 0 && passed > sourceUs
+        // Far behind, a jump helps only when there is a key frame between here and there. Without one it would mean to begin again
+        // from an earlier place, and the picture would stand still for seconds.
+        if (lost) jump(sourceUs)
+        else if (sourceUs > maxOf(passed, shown, base) + 1500000 && sourceUs > tried + 700000) {
+            tried = sourceUs
+            val at = extractor.sampleTime; val key = keyBefore(sourceUs)
+            if (key > maxOf(at, passed) + 300000) jump(sourceUs)
+            else if (at >= 0) { extractor.seekTo(at, MediaExtractor.SEEK_TO_PREVIOUS_SYNC); while (extractor.sampleTime.let { t -> t >= 0 && t != at } && extractor.advance()) {} }
+        }
         reached = -1
-        var skipped = -1L
-        while (next()) {
-            if (waitingUs > sourceUs && shown >= 0) break
-            // Far behind: skip without drawing. Near or first: draw.
-            if (waitingUs + frameUs * 9 / 10 <= sourceUs) { skipped = waitingUs; drop(); continue }
+        val there = reach(sourceUs, if (patience > 0) System.nanoTime() + patience else 0)
+        // Out of time: a late picture still moves. Just after a jump there is only a rush of old ones, and the picture from before stays.
+        if (held >= 0 && (there || shown >= 0)) {
             val t = current ?: Tex(width, height)
-            if (show(t)) current = t else if (t !== current) t.release()
-            if (shown > sourceUs) break
+            val h = held; held = -1
+            if (show(t, h, heldUs)) current = t else if (t !== current) t.release()
         }
-        // The sound can be longer than the picture: past the last frame, that frame stays.
-        if (outputDone && waiting < 0 && skipped > shown) {
-            jump(skipped)
-            while (next()) {
-                if (waitingUs < skipped) { drop(); continue }
-                val t = current ?: Tex(width, height)
-                if (show(t)) current = t else if (t !== current) t.release()
-                break
-            }
-        }
-        return current
+        return if (shown < 0 && patience > 0) null else current
     }
+    private var asked = 0L; private var tried = Long.MIN_VALUE / 2
+
+    /** The picture from before a jump, while the new one is on its way. */
+    val last get() = current
 
     private fun backwards(sourceUs: Long): Tex? {
         fun pick() = run.lastOrNull { it.first <= sourceUs + 1000 } ?: run.firstOrNull()
@@ -301,14 +317,16 @@ class VideoPicture(context: Context, uri: Uri, private val blit: Program, maxSid
             val t = Tex(width, height)
             if (show(t)) run.add(shown to t) else t.release()
         }
-        shown = -1
+        shown = -1; base = -1
         return pick()?.also { time = it.first }?.second
     }
 
     private fun jump(us: Long) {
         reached = -1
         if (waiting >= 0) drop()
+        if (held >= 0) { codec.releaseOutputBuffer(held, false); held = -1 }
         extractor.seekTo(us, MediaExtractor.SEEK_TO_PREVIOUS_SYNC)
+        base = maxOf(0L, extractor.sampleTime); asked = us; passed = -1; tried = Long.MIN_VALUE / 2
         if (fed) {
             codec.flush()
             // A reset before the first answer also throws away the set-up data: send it again.
@@ -317,11 +335,13 @@ class VideoPicture(context: Context, uri: Uri, private val blit: Program, maxSid
         inputDone = false; outputDone = false; shown = -1; aheadUs = -1
     }
 
-    /** Decodes until a frame is waiting. False at the end of the file. */
-    private fun next(): Boolean {
+    /** Decodes until a frame is waiting. False at the end of the file, or when it is later than [until]. */
+    private fun next(until: Long = 0): Boolean {
         if (waiting >= 0) return true
-        val giveUp = System.nanoTime() + 3000000000L
-        while (!outputDone && System.nanoTime() < giveUp) {
+        val giveUp = if (until > 0) until else System.nanoTime() + 3000000000L
+        var first = true
+        while (!outputDone && (first || System.nanoTime() < giveUp)) {
+            first = false
             // All free places are filled at once: the decoder then works ahead and the next picture is there when it is needed.
             while (!inputDone) {
                 val i = codec.dequeueInputBuffer(0)
@@ -350,7 +370,7 @@ class VideoPicture(context: Context, uri: Uri, private val blit: Program, maxSid
             val last = info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0
             if (last) outputDone = true
             if (info.size > 0 || !last) {
-                waiting = o; waitingUs = info.presentationTimeUs
+                waiting = o; waitingUs = info.presentationTimeUs; passed = waitingUs
                 return true
             }
             codec.releaseOutputBuffer(o, false)
@@ -360,12 +380,13 @@ class VideoPicture(context: Context, uri: Uri, private val blit: Program, maxSid
 
     private fun drop() { codec.releaseOutputBuffer(waiting, false); waiting = -1 }
 
-    private fun show(t: Tex): Boolean {
+    private fun show(t: Tex): Boolean { val w = waiting; waiting = -1; return show(t, w, waitingUs) }
+
+    private fun show(t: Tex, buffer: Int, us: Long): Boolean {
         arrived.drainPermits()
-        codec.releaseOutputBuffer(waiting, true)
-        waiting = -1
-        shown = waitingUs
-        if (!arrived.tryAcquire(3, TimeUnit.SECONDS)) return false
+        codec.releaseOutputBuffer(buffer, true)
+        shown = us
+        if (!arrived.tryAcquire(if (patience > 0) 150 else 3000, TimeUnit.MILLISECONDS)) return false
         input.updateTexImage()
         input.getTransformMatrix(matrix)
         val m = FloatArray(16)

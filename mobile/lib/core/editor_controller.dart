@@ -44,7 +44,11 @@ class EditorController extends ChangeNotifier {
   String? playerError;
 
   /// The phone needs all its strength for the video now: moving previews in the panels go slower.
-  bool heavy = false;
+  bool get heavy => weak || _heavy;
+  bool _heavy = false;
+
+  /// An old or small phone: calmer panels all the time.
+  bool weak = false;
 
   /// Effects this phone cannot draw. The video is shown without them.
   List<String> missing = const [];
@@ -57,12 +61,6 @@ class EditorController extends ChangeNotifier {
   final _heard = Stopwatch();
   bool _closed = false;
 
-  /// The clip whose picture gives way to its volume line on the timeline.
-  String? volumeOf;
-  void showVolume(String? id) {
-    volumeOf = id;
-    notifyListeners();
-  }
   ({int start, int end})? _loop;
 
   Clip? clip(String? id) {
@@ -74,15 +72,12 @@ class EditorController extends ChangeNotifier {
 
   Clip? get selected => clip(selectedId);
 
-  // ------------------------------------------------- copy and paste
-
-  /// The clips that were copied, as they were at that moment.
-  List<Map<String, dynamic>> clipboard = const [];
+  // ------------------------------------------------- copies
 
   /// While several clips are being picked: their ids. Null otherwise.
   Set<String>? chosen;
 
-  /// What was just pasted or copied: the timeline lets it glow for a moment.
+  /// What was just copied: the timeline lets it glow for a moment.
   Set<String> fresh = const {};
   Timer? _faded;
   void _glow(Iterable<String> ids) {
@@ -114,25 +109,11 @@ class EditorController extends ChangeNotifier {
 
   List<Clip> get _picked => chosen == null ? [if (target != null) target!] : [for (final c in project.all) if (chosen!.contains(c.id)) c];
 
-  /// Returns how many clips were copied.
-  int copy() {
-    final all = _picked;
-    if (all.isNotEmpty) clipboard = [for (final c in all) {...c.json, 'trackIndex': c.trackIndex}];
-    notifyListeners();
-    return all.length;
-  }
-
-  /// Puts the copied clips at the playhead, on tracks with room.
-  String? paste() {
-    if (clipboard.isEmpty) return 'Copy a clip first';
-    return edit('pasteClips', {'clips': clipboard, 'timeSec': playhead.value / 1e6}) ?? _pasted();
-  }
-
   /// A clip's copy goes right after it; several keep their spacing.
-  String? duplicate() {
+  String? copy() {
     final all = _picked;
     if (all.isEmpty) return 'Nothing to copy';
-    if (all.length > 1) return edit('copyClips', {'clipIds': [for (final c in all) c.id]}) ?? _pasted();
+    if (all.length > 1) return edit('copyClips', {'clipIds': [for (final c in all) c.id]}) ?? _placed();
     final error = edit('duplicateClip', {'clipId': all.single.id});
     if (error == null) {
       final id = result['clipId'] as String;
@@ -144,7 +125,7 @@ class EditorController extends ChangeNotifier {
     return error;
   }
 
-  String? _pasted() {
+  String? _placed() {
     final ids = (result['clipIds'] as List).cast<String>();
     chosen = ids.length > 1 ? ids.toSet() : null;
     selectedId = ids.length > 1 ? null : ids.single;
@@ -178,6 +159,7 @@ class EditorController extends ChangeNotifier {
 
   Future<void> start() async {
     textureId = await _player.invokeMethod<int>('create');
+    weak = await _player.invokeMethod<bool>('weak').catchError((_) => false) ?? false;
     if (_closed) return;
     await _show();
     notifyListeners();
@@ -740,7 +722,6 @@ class EditorController extends ChangeNotifier {
   }
 
   void select(String? id) {
-    if (id != volumeOf) volumeOf = null;
     selectedId = id;
     if (id != null) chosen = null;
     notifyListeners();
@@ -978,6 +959,10 @@ class EditorController extends ChangeNotifier {
   void _onPlayer(dynamic raw) {
     if (_closed) return;
     final e = raw as Map<dynamic, dynamic>;
+    if (e['stall'] != null) {
+      Speed.stall((e['stall'] as Map).cast<String, dynamic>());
+      return;
+    }
     if (e['played'] != null) {
       Speed.preview((e['played'] as Map).cast<String, dynamic>());
       return;
@@ -987,7 +972,7 @@ class EditorController extends ChangeNotifier {
     final news = lost.length != missing.length;
     missing = lost;
     playing = e['playing'] as bool;
-    heavy = e['heavy'] == true;
+    _heavy = e['heavy'] == true;
     if (playing != wasPlaying) Speed.doing(playing ? 'play' : 'still');
     if (e['error'] != null) playerError = 'A clip cannot be read: ${e['error']}';
     if (playing) {

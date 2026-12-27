@@ -247,31 +247,19 @@ class _SoundSheetState extends State<SoundSheet> {
     final c = _c.clip(widget.clipId);
     if (c == null) return const SizedBox(height: 40);
     final eq = [for (final v in (c.sound['eq'] as List?) ?? [0, 0, 0, 0, 0]) (v as num).toDouble()];
-    final keys = c.keyframes('volume');
     return DefaultTabController(
       length: 3,
       child: SheetFrame(
         tabs: const TabBar(tabs: [Tab(text: 'Volume'), Tab(text: 'Voice'), Tab(text: 'Equaliser')]),
         child: TabBarView(children: [
           ListView(padding: const EdgeInsets.fromLTRB(16, 4, 16, 16), children: [
-            Setting('Volume', volumeToPlace(keys.isEmpty ? c.prop('volume') : _valueNow(c)), 0, 1, (at) {
-              final v = placeToVolume(at);
-              if (keys.isEmpty) {
-                _do('setClipProperties', {'volume': v});
-              } else {
-                _do('setKeyframe', {'property': 'volume', 'value': v, 'clipTimeSec': _local(c)});
-              }
-            }, show: (at) => '${(placeToVolume(at) * 100).round()}%'),
+            Setting('Volume', volumeToPlace(c.prop('volume')), 0, 1, (at) => _do('setClipProperties', {'volume': placeToVolume(at)}),
+                show: (at) => '${(placeToVolume(at) * 100).round()}%'),
             Wrap(spacing: 8, children: [
               ActionChip(
                   avatar: _balancing ? const SizedBox.square(dimension: 14, child: CircularProgressIndicator(strokeWidth: 2)) : const Icon(Icons.balance_rounded, size: 16),
                   label: Text(_balancing ? 'Listening...' : 'Same loudness for all clips'),
                   onPressed: _balancing ? null : _balance),
-              ActionChip(
-                  label: Text(keys.isEmpty ? 'Add volume point here' : 'Add point here (${keys.length})'),
-                  onPressed: () => _do('setKeyframe', {'property': 'volume', 'value': _valueNow(c), 'clipTimeSec': _local(c)})),
-              if (keys.isNotEmpty)
-                ActionChip(label: const Text('Clear points'), onPressed: () => _do('clearKeyframes', {'property': 'volume'})),
               FilterChip(label: const Text('Mute'), selected: c.muted, onSelected: (v) => _do('setClipProperties', {'muted': v})),
             ]),
             Setting('Fade in', (c.json['fadeInUs'] as int) / 1e6, 0, 5, (v) => _do('setClipProperties', {'fadeInSec': v}), unit: ' s'),
@@ -305,20 +293,4 @@ class _SoundSheetState extends State<SoundSheet> {
     );
   }
 
-  double _local(p.Clip c) => (_c.playhead.value - c.startUs).clamp(0, c.durationUs) / 1e6;
-
-  /// Volume at the playhead, between two volume points.
-  double _valueNow(p.Clip c) {
-    final keys = c.keyframes('volume');
-    if (keys.isEmpty) return c.prop('volume');
-    final t = _local(c) * 1e6;
-    dynamic before, after;
-    for (final k in keys) {
-      if ((k['tUs'] as int) <= t) before = k; else after ??= k;
-    }
-    double v(dynamic k) => (k['v'] as num).toDouble();
-    if (before == null) return v(after);
-    if (after == null) return v(before);
-    return v(before) + (v(after) - v(before)) * (t - (before['tUs'] as int)) / ((after['tUs'] as int) - (before['tUs'] as int));
-  }
 }

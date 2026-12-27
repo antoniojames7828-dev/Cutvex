@@ -43,14 +43,11 @@ none(); go(8); tool("Filters"); time.sleep(3); shot("filters"); a = look("no-fil
 if far(a, b) < 2: failures.append("the filter does not show")
 tap("^Video quality"); time.sleep(1); shot("quality"); tap("^Improve the picture$"); time.sleep(2); tap("^Presets"); time.sleep(1); shot("presets"); tap("^Filters"); time.sleep(1); tap("^Done$"); time.sleep(1)
 
-# sound: the whole length of a longer sound, points on its volume line
+# sound: the whole length of a longer sound
 none(); go(2); press([b for t, b in nodes() if t.startswith("Clip 1")][0]); time.sleep(1); tool("Extract audio"); time.sleep(2); shot("extracted"); print("gap after extracting", have("Layer"), have("Clip 1"))
 if not have("Layer 1"): failures.append("the sound was not extracted")
-tap("^Add volume point$"); time.sleep(2); scroll(-size[0] * .3); tap("^Add volume point$"); time.sleep(3); shot("volume-points"); p = [(t, b) for t, b in nodes() if re.match(r"Volume point \d", t)]; print("gap points", p)
-if len(p) != 2: failures.append("two volume points were not made")
-else:
-    q = p[-1][1]; x, y = (q[0] + q[2]) // 2, (q[1] + q[3]) // 2; adb("shell", f"input swipe {x} {y} {x} {y + 60} 900"); time.sleep(3); shot("volume-dragged"); print("gap dragged", have(r"Volume point \d"))
-    if have(r"Volume point \d") == [t for t, _ in p]: failures.append("a volume point cannot be dragged")
+print("gap with a sound chosen:", have("volume point|keyframe|Volume|Paste|Duplicate"))
+if have("volume point|Volume keys|^Paste$|^Duplicate$"): failures.append("an old button is still there")
 none(); tool("Audio"); time.sleep(1); tap("^Sunny walk"); time.sleep(5); shot("long-music"); print("gap length with music", have(r"^\d\d:\d\d / "))
 if have(r"^\d\d:\d\d / ")[0][-5:] <= "00:12": failures.append("the music was cut at the end of the video")
 tap("^Play$"); time.sleep(6); tap("^Pause$|^Play$"); time.sleep(1)

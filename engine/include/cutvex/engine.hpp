@@ -54,5 +54,6 @@ class CutvexEngine {
 };
 
 // Everything the GPU compositor and audio mixer need for one instant.
-json evaluateFrame(const Project&, Us t);
+enum class Part { All, Picture, Sound };
+json evaluateFrame(const Project&, Us t, Part part = Part::All);
 } // namespace cutvex

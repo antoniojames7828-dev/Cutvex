@@ -3,7 +3,7 @@ import 'dart:math' as math;
 import 'editor_controller.dart';
 import 'project.dart';
 
-/// What kinds of things there are on the timeline, removing all of one kind, and the volume line.
+/// What kinds of things there are on the timeline, removing all of one kind, and loudness.
 enum Kind {
   clip('clip', 'clips'),
   overlay('overlay', 'overlays'),
@@ -85,39 +85,9 @@ extension Items on EditorController {
       ]
     }, join);
   }
-
-  /// The volume point under the playhead, counted from the clip's start.
-  int? volumeHere(Clip c) {
-    final at = playhead.value - c.startUs;
-    for (final k in c.keyframes('volume')) {
-      if (((k as Map)['tUs'] as int) - at < frameUs && at - (k['tUs'] as int) < frameUs) return k['tUs'] as int;
-    }
-    return null;
-  }
-
-  /// The diamond on a sound: adds a volume point at the playhead or takes the one there away.
-  String? toggleVolume(Clip c) {
-    if (!c.hasAudio) return 'This clip has no sound';
-    final here = volumeHere(c);
-    if (here != null) return edit('removeKeyframe', {'clipId': c.id, 'clipTimeSec': here / 1e6, 'volume': true});
-    final at = playhead.value - c.startUs;
-    if (at < 0 || at > c.durationUs) return 'Move the timeline into this sound first';
-    return edit('setKeyframe', {'clipId': c.id, 'property': 'volume', 'value': c.valueAt('volume', at), 'clipTimeSec': at / 1e6});
-  }
-
-  /// A point of the volume line was dragged: [fromUs] is where it was.
-  String? moveVolume(Clip c, int fromUs, int toUs, double value) => edit('batch', {
-        'commands': [
-          if (fromUs != toUs) {'command': 'removeKeyframe', 'params': {'clipId': c.id, 'clipTimeSec': fromUs / 1e6, 'volume': true}},
-          {
-            'command': 'setKeyframe',
-            'params': {'clipId': c.id, 'property': 'volume', 'value': math.max(0, math.min(10, value)), 'clipTimeSec': toUs / 1e6}
-          },
-        ]
-      });
 }
 
-/// The place of a volume on its slider or line, 0 to 1. Up to 100% takes the lower half; from there to 1000% every step
+/// The place of a volume on its slider, 0 to 1. Up to 100% takes the lower half; from there to 1000% every step
 /// sounds equally large.
 double volumeToPlace(double v) => v <= 1 ? math.max(0, v) / 2 : math.min(1, .5 + math.log(v) / math.ln10 / 2);
 double placeToVolume(double at) {
@@ -141,21 +111,9 @@ extension Loudness on EditorController {
     final commands = <Map<String, Object?>>[];
     var changed = 0;
     for (final (c, loud) in heard) {
-      final to = math.pow(10, (goal - loud) / 20).clamp(.1, 10.0).toDouble(), keys = c.keyframes('volume');
+      final to = math.pow(10, (goal - loud) / 20).clamp(.1, 10.0).toDouble();
       if (loud + 20 >= goal - .1) changed++;
-      if (keys.isEmpty) {
-        commands.add({'command': 'setClipProperties', 'params': {'clipId': c.id, 'volume': (to * 100).round() / 100}});
-      } else {
-        // The line keeps its shape; its highest point gets the right loudness.
-        final top = keys.map((k) => ((k as Map)['v'] as num).toDouble()).reduce(math.max);
-        if (top < .01) continue;
-        for (final k in keys.cast<Map<dynamic, dynamic>>()) {
-          commands.add({
-            'command': 'setKeyframe',
-            'params': {'clipId': c.id, 'property': 'volume', 'value': ((k['v'] as num) * to / top).clamp(0, 10), 'clipTimeSec': (k['tUs'] as int) / 1e6}
-          });
-        }
-      }
+      commands.add({'command': 'setClipProperties', 'params': {'clipId': c.id, 'volume': (to * 100).round() / 100}});
     }
     if (commands.isEmpty) return 'These clips are silent';
     final error = edit('batch', {'commands': commands});

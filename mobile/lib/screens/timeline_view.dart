@@ -27,8 +27,8 @@ class TimelineView extends StatefulWidget {
   final ValueChanged<p.Clip> onSeam;
   final ValueChanged<String> onError;
 
-  /// Copy, paste and the like for the clip that is chosen.
-  final VoidCallback onCopy, onPaste, onDuplicate;
+  /// Puts a copy of the chosen clip right after it.
+  final VoidCallback onCopy;
 
   const TimelineView(
       {super.key,
@@ -40,8 +40,6 @@ class TimelineView extends StatefulWidget {
       required this.onAudio,
       required this.onSeam,
       required this.onCopy,
-      required this.onPaste,
-      required this.onDuplicate,
       required this.onError});
   @override
   State<TimelineView> createState() => _TimelineViewState();
@@ -63,10 +61,6 @@ class _TimelineViewState extends State<TimelineView> with SingleTickerProviderSt
   String? _trimId;
   bool _trimLeft = false;
   double _trimPx = 0;
-
-  // A volume point under the finger: where it was, how far it moved.
-  int? _pointAt;
-  Offset _pointBy = Offset.zero;
 
   // A clip being held and moved.
   p.Clip? _held;
@@ -241,7 +235,10 @@ class _TimelineViewState extends State<TimelineView> with SingleTickerProviderSt
     _down = math.min(_down, maxDown);
     _strips = null; // something changed: draw the clips anew
     _rowsFor = null;
-    return GestureDetector(
+    // Whatever a finger touches here, the video stops at once.
+    return Listener(onPointerDown: (_) {
+      if (_c.playing) _c.pause();
+    }, child: GestureDetector(
       behavior: HitTestBehavior.opaque,
       onTap: () => _c.select(null),
       onLongPressStart: (d) => _hold(d, centre),
@@ -355,7 +352,7 @@ class _TimelineViewState extends State<TimelineView> with SingleTickerProviderSt
             ),
         ]),
       ),
-    );
+    ));
   }
 
   // The clips are drawn once for a stretch wider than the screen. While the timeline moves, that drawing is only shifted,
@@ -365,10 +362,10 @@ class _TimelineViewState extends State<TimelineView> with SingleTickerProviderSt
   int? _lit;
 
   Widget _moving(double origin, double width) {
-    final here = _c.selected == null ? null : _c.keyframeHere(_c.selected!) ?? _c.volumeHere(_c.selected!);
+    final here = _c.selected == null ? null : _c.keyframeHere(_c.selected!);
     if (_strips == null || (origin - _base).abs() > _spare * .9 || here != _lit) {
       // Under a finger that zooms, trims or carries a clip it changes with every frame: then only what can be seen is made.
-      _spare = _zooming || _trimId != null || _held != null || _pointAt != null ? 24 : width * .8;
+      _spare = _zooming || _trimId != null || _held != null ? 24 : width * .8;
       _base = origin;
       _lit = here;
       _strips = RepaintBoundary(child: Stack(clipBehavior: Clip.none, children: _clips(origin + _spare, width + _spare * 2)));
@@ -411,8 +408,6 @@ class _TimelineViewState extends State<TimelineView> with SingleTickerProviderSt
         borderRadius: BorderRadius.circular(16),
         child: Row(mainAxisSize: MainAxisSize.min, children: [
           item('Copy', Icons.copy_rounded, widget.onCopy),
-          item('Paste', Icons.content_paste_rounded, _c.clipboard.isEmpty ? null : widget.onPaste),
-          item('Duplicate', Icons.control_point_duplicate_rounded, widget.onDuplicate),
           item('Select clips', Icons.checklist_rounded, _c.startChoosing),
         ]),
       ),
@@ -542,8 +537,7 @@ class _TimelineViewState extends State<TimelineView> with SingleTickerProviderSt
           over.addAll(_selection(c, left, w, top, h, c.durationUs + change));
         }
         if (_c.fresh.contains(c.id)) over.add(_glow(c, left, top, w, h));
-        if (_held == null && c.hasAudio) over.addAll(_volume(c, left, w, trimming && _trimLeft ? _trimUs : 0, top, h, width));
-        if (_held == null && _c.volumeOf != c.id) over.addAll(_diamonds(c, left, trimming && _trimLeft ? _trimUs : 0, top, h, width));
+        if (_held == null && !c.isAudio) over.addAll(_diamonds(c, left, trimming && _trimLeft ? _trimUs : 0, top, h, width));
       }
     }
     return [...under, ...seams, ...over];
@@ -663,115 +657,6 @@ class _TimelineViewState extends State<TimelineView> with SingleTickerProviderSt
               ),
       ),
     );
-  }
-
-  /// The volume of a sound as a line over its clip: silent at the bottom, 100% in the middle, 1000% at the top.
-  /// On the chosen clip its points can be dragged: up and down for the volume, sideways for the time.
-  List<Widget> _volume(p.Clip c, double left, double w, int skippedUs, double top, double h, double view) {
-    final keys = c.keyframes('volume'), mine = c.id == _c.selectedId && (c.isAudio || _c.volumeOf == c.id);
-    if (keys.isEmpty && !mine || left + w < 0 || left > view) return const [];
-    var points = [for (final k in keys) ((k as Map)['tUs'] as int, (k['v'] as num).toDouble())];
-    (int, double)? moving;
-    if (mine && _pointAt != null) {
-      final was = points.where((k) => k.$1 == _pointAt).firstOrNull;
-      if (was != null) {
-        moving = _moved(c, was, h);
-        points = [for (final k in points) k.$1 == was.$1 ? moving : k]..sort((a, b) => a.$1.compareTo(b.$1));
-      }
-    }
-    double y(double v) => h - 5 - volumeToPlace(v) * (h - 10);
-    double x(int t) => _x(t - skippedUs);
-    return [
-      Positioned(
-        left: left,
-        top: top,
-        width: w,
-        height: h,
-        child: IgnorePointer(
-          child: ColoredBox(
-            color: mine && !c.isAudio ? const Color(0x77000000) : const Color(0x00000000),
-            child: CustomPaint(
-              painter: _VolumeLine([
-                Offset(0, y(points.isEmpty ? c.prop('volume') : points.first.$2)),
-                for (final k in points) Offset(x(k.$1), y(k.$2)),
-                Offset(w, y(points.isEmpty ? c.prop('volume') : points.last.$2)),
-              ], mine ? const Color(0xFFFFD60A) : const Color(0xCCFFFFFF), !mine),
-            ),
-          ),
-        ),
-      ),
-      if (mine)
-        for (final k in points)
-          if (k.$1 >= skippedUs && k.$1 <= c.durationUs && left + x(k.$1) > -24 && left + x(k.$1) < view + 24)
-            Positioned(
-              key: ValueKey('volume ${k == moving ? _pointAt : k.$1}'),
-              left: left + x(k.$1) - 22,
-              top: top - 4,
-              width: 44,
-              height: h + 8,
-              child: Semantics(
-                button: true,
-                label: 'Volume point ${(k.$2 * 100).round()}% at ${p.clock(k.$1, tenths: true)}',
-                child: GestureDetector(
-                  behavior: HitTestBehavior.opaque,
-                  onTap: () => _c.seek(c.startUs + k.$1),
-                  onVerticalDragStart: (_) => _take(k.$1),
-                  onVerticalDragUpdate: (d) => setState(() => _pointBy += d.delta),
-                  onVerticalDragEnd: (_) => _put(c, h),
-                  onVerticalDragCancel: () => setState(() => _pointAt = null),
-                  onHorizontalDragStart: (_) => _take(k.$1),
-                  onHorizontalDragUpdate: (d) => setState(() => _pointBy += d.delta),
-                  onHorizontalDragEnd: (_) => _put(c, h),
-                  onHorizontalDragCancel: () => setState(() => _pointAt = null),
-                  child: Stack(clipBehavior: Clip.none, children: [
-                    Positioned(
-                      left: 13,
-                      top: y(k.$2) + 4 - 9,
-                      child: KeyframeIcon(filled: true, size: 18, edge: true, color: k == moving || _c.volumeHere(c) == k.$1 ? kBlue : const Color(0xFFFFD60A)),
-                    ),
-                  ]),
-                ),
-              ),
-            ),
-      if (moving != null)
-        Positioned(
-          left: left + x(moving.$1) - 26,
-          top: top - 26,
-          width: 52,
-          child: IgnorePointer(
-            child: Container(
-              alignment: Alignment.center,
-              padding: const EdgeInsets.symmetric(vertical: 2),
-              decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(6)),
-              child: Text('${(moving.$2 * 100).round()}%', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: Colors.black)),
-            ),
-          ),
-        ),
-    ];
-  }
-
-  void _take(int at) {
-    widget.onTouch();
-    _fling.stop();
-    HapticFeedback.selectionClick();
-    setState(() {
-      _pointAt = at;
-      _pointBy = Offset.zero;
-    });
-  }
-
-  (int, double) _moved(p.Clip c, (int, double) was, double h) => (
-        (was.$1 + _pointBy.dx / _pps * 1e6).round().clamp(0, c.durationUs),
-        placeToVolume((volumeToPlace(was.$2) - _pointBy.dy / (h - 10)).clamp(0.0, 1.0)),
-      );
-
-  void _put(p.Clip c, double h) {
-    final was = [for (final k in c.keyframes('volume')) if ((k as Map)['tUs'] == _pointAt) (k['tUs'] as int, (k['v'] as num).toDouble())].firstOrNull;
-    final to = was == null ? null : _moved(c, was, h);
-    setState(() => _pointAt = null);
-    if (was == null || to == null || was == to) return;
-    final error = _c.moveVolume(c, was.$1, to.$1, to.$2);
-    if (error != null) widget.onError(error);
   }
 
   /// Keyframes. On the selected clip a tap moves the playhead to one.
@@ -951,28 +836,6 @@ class _Film extends CustomPainter {
 String nameOfAdjust(p.Clip c) {
   final id = (c.look['effect'] as Map?)?['id'] as String?;
   return id == null ? 'Adjustment' : effectName(id);
-}
-
-class _VolumeLine extends CustomPainter {
-  final List<Offset> points;
-  final Color color;
-  final bool dots;
-  const _VolumeLine(this.points, this.color, this.dots);
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    canvas.clipRect(Offset.zero & size);
-    final path = Path()..addPolygon(points, false);
-    canvas.drawPath(path, Paint()..color = Colors.black54..style = PaintingStyle.stroke..strokeWidth = 4);
-    canvas.drawPath(path, Paint()..color = color..style = PaintingStyle.stroke..strokeWidth = 2);
-    if (!dots) return;
-    for (final o in points.skip(1).take(points.length - 2)) {
-      canvas.drawCircle(o, 3, Paint()..color = color);
-    }
-  }
-
-  @override
-  bool shouldRepaint(_VolumeLine o) => o.color != color || !listEquals(o.points, points);
 }
 
 class _Ruler extends CustomPainter {

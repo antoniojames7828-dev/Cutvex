@@ -26,16 +26,23 @@ class PcmFile(private val context: Context, private val uri: Uri, private val fi
     private var block = ShortArray(0)
     private var blockAt = 0L
     @Volatile private var closed = false
+    private val begun = java.util.concurrent.atomic.AtomicBoolean(false)
+    private val live: File
 
     init {
         file.parentFile?.mkdirs()
         if (file.exists()) { frames = file.length() / 4; finished = true }
-        val live = if (finished) file else File("${file.path}.${System.nanoTime()}.part").also { it.delete(); it.createNewFile() }
+        live = if (finished) file else File("${file.path}.${System.nanoTime()}.part").also { it.delete(); it.createNewFile() }
         reader = RandomAccessFile(live, "r")
-        if (!finished) Thread({ decode(live) }, "cutvex-sound").start()
+        if (!finished) work.execute { if (!begun.getAndSet(true)) decode() }
     }
 
-    private fun decode(live: File) {
+    /** Somebody listens to it now: it does not wait for its turn. */
+    fun now() { if (!finished && !begun.getAndSet(true)) Thread({ decode() }, "cutvex-sound").start() }
+
+    private fun decode() {
+        // The picture and the finger go first.
+        android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_DEFAULT + 4)
         val x = MediaExtractor()
         var codec: MediaCodec? = null
         try {
@@ -53,9 +60,12 @@ class PcmFile(private val context: Context, private val uri: Uri, private val fi
             var done = false; var position = -1.0; var lastL = 0f; var lastR = 0f
             live.outputStream().buffered(1 shl 16).use { out ->
                 var written = 0L
+                val bytes = ByteArray(1 shl 15); var full = 0
                 fun put(l: Float, r: Float) {
-                    for (v in floatArrayOf(l, r)) { val s = (v * 32767f).toInt().coerceIn(-32768, 32767); out.write(s); out.write(s shr 8) }
-                    written++
+                    val a = (l * 32767f).toInt().coerceIn(-32768, 32767); val b = (r * 32767f).toInt().coerceIn(-32768, 32767)
+                    bytes[full] = a.toByte(); bytes[full + 1] = (a shr 8).toByte(); bytes[full + 2] = b.toByte(); bytes[full + 3] = (b shr 8).toByte()
+                    full += 4; written++
+                    if (full == bytes.size) { out.write(bytes, 0, full); full = 0 }
                 }
                 while (!closed) {
                     if (!done) {
@@ -94,6 +104,7 @@ class PcmFile(private val context: Context, private val uri: Uri, private val fi
                         lastL = l; lastR = r
                     }
                     codec.releaseOutputBuffer(o, false)
+                    if (full > 0) { out.write(bytes, 0, full); full = 0 }
                     out.flush()
                     frames = written
                     if (info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0) break
@@ -112,6 +123,7 @@ class PcmFile(private val context: Context, private val uri: Uri, private val fi
 
     /** Waits until this position is decoded. Preview gives up quickly, export does not. */
     fun ready(frame: Long, waitMs: Long): Boolean {
+        now()
         val end = System.currentTimeMillis() + waitMs
         while (!finished && frames <= frame && System.currentTimeMillis() < end) Thread.sleep(4)
         return finished || frames > frame
@@ -139,11 +151,16 @@ class PcmFile(private val context: Context, private val uri: Uri, private val fi
     }
 
     fun release() { closed = true; reader.close() }
+
+    private companion object {
+        /** Sounds that are not heard yet are read one after the other: ten at once would leave a weak phone nothing for the picture. */
+        val work: java.util.concurrent.Executor by lazy { java.util.concurrent.Executors.newSingleThreadExecutor { Thread(it, "cutvex-sound") } }
+    }
 }
 
 /** Mixes every audible clip, asking the engine what plays when. Used by preview and export. */
 class Mixer(private val context: Context, private val waitMs: Long) {
-    private class Voice(val pcm: PcmFile) { var position = -1L; var gain = -1f; var fresh = true; var chain: SoundChain? = null; var recipe = ""; val tail = FloatArray(BLOCK * 2); var stretched = false; var lastWanted = 0L }
+    private class Voice(val pcm: PcmFile) { var position = -1L; var gain = -1f; var fresh = true; var chain: SoundChain? = null; var recipe = ""; val tail = FloatArray(BLOCK * 2); var stretched = false; var lastWanted = 0L; var missed = false }
     private val files = HashMap<String, PcmFile>()
     private val voices = HashMap<String, Voice>()
     private val pair = FloatArray(2)
@@ -174,7 +191,7 @@ class Mixer(private val context: Context, private val waitMs: Long) {
     fun mix(timeline: NativeTimeline, startFrame: Long, out: FloatArray) {
         out.fill(0f)
         val n = out.size / 2
-        val items = timeline.frameAt(startFrame * 1000000 / RATE).getJSONArray("audio")
+        val items = timeline.soundAt(startFrame * 1000000 / RATE).getJSONArray("audio")
         val alive = HashSet<String>()
         val music = FloatArray(out.size)        // clips that step back while others speak
         for (k in 0 until items.length()) {
@@ -189,7 +206,10 @@ class Mixer(private val context: Context, private val waitMs: Long) {
             val gain = a.getDouble("gain").toFloat()
             var g = if (v.fresh) gain else v.gain
             v.fresh = false
-            if (!v.pcm.ready(v.position + n, waitMs)) { v.position += (n * step).toLong(); v.gain = gain; continue }
+            // While playing it waits once at most. Waiting again and again would hold up the clock, and with it the picture.
+            val there = v.pcm.ready(v.position + n, if (v.missed && waitMs < 1000) 0 else waitMs)
+            v.missed = !there
+            if (!there) { v.position += (n * step).toLong(); v.gain = gain; continue }
             val slope = (gain - g) / n
             val sound = a.optJSONObject("sound")
             val recipe = sound?.toString() ?: "{}"

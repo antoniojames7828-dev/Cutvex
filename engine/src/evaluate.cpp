@@ -6,7 +6,7 @@ namespace cutvex {
 // Ears hear loudness in steps of ratio, so an even-sounding fade follows a logarithmic curve.
 static double loud(double fade) { return (std::pow(100., fade) - 1) / 99; }
 
-json evaluateFrame(const Project& p, Us t) {
+json evaluateFrame(const Project& p, Us t, Part part) {
   json layers = json::array(), audio = json::array();
   const double canvas = ratioValue(p.ratio);
   for (size_t ti = 0; ti < p.tracks.size(); ++ti) {
@@ -30,7 +30,7 @@ json evaluateFrame(const Project& p, Us t) {
         xfade = std::sin(pr * M_PI_2);
       }
 
-      if (!tr.hidden && c.type != "audio") {
+      if (part != Part::Sound && !tr.hidden && c.type != "audio") {
         json l{{"clipId", c.id}, {"trackIndex", ti}, {"type", c.type}, {"source", c.source},
                {"sourceTimeUs", c.sourceTimeAt(local)}, {"reversed", c.reversed && c.freezeAtUs < 0}, {"blendMode", c.blendMode},
                {"opacity", std::clamp(c.valueAt("opacity", local) * fade, 0., 1.)},
@@ -56,7 +56,7 @@ json evaluateFrame(const Project& p, Us t) {
         if (!seam.is_null()) l["transition"] = seam;
         layers.push_back(l);
       }
-      if (c.hasAudio && !c.muted && !tr.muted && c.freezeAtUs < 0)
+      if (part != Part::Picture && c.hasAudio && !c.muted && !tr.muted && c.freezeAtUs < 0)
         audio.push_back({{"clipId", c.id}, {"source", c.source}, {"sourceTimeUs", c.sourceTimeAt(local)},
                          {"speed", c.speed}, {"reversed", c.reversed},
                          {"sound", c.sound}, {"curved", !c.curve.empty()},

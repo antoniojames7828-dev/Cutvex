@@ -314,7 +314,7 @@ String describe(EditorController c, Step s) {
     'trimClip' => 'Trim ${which()}${p['sourceInSec'] == null ? '' : ', from ${sec('sourceInSec')}'}${p['sourceOutSec'] == null ? '' : ', to ${sec('sourceOutSec')}'} of its file',
     'moveClip' => p['index'] != null ? 'Move ${which()} to place ${(p['index'] as num) + 1}' : 'Move ${which()} to ${at('startSec')}',
     'closeGaps' => 'Close the gaps on layer ${p['trackIndex']}',
-    'duplicateClip' => 'Duplicate ${which()}',
+    'duplicateClip' => 'Copy ${which()}',
     'copyClips' => 'Copy ${[for (final i in p['clipIds'] as List? ?? const []) which(i)].join(', ')}${p['timeSec'] == null ? '' : ' to ${at('timeSec')}'}',
     'cutRanges' => 'Cut ${(p['ranges'] as List? ?? const []).length} parts out of ${which()}',
     'freezeFrame' => 'Freeze the picture at ${at('timeSec')}',

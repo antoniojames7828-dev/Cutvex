@@ -55,23 +55,25 @@ if PART == "templates":
     line_up("^(Clip|Layer) "); time.sleep(6); tap("^Export$"); time.sleep(.6); view("export-at-once", (0, int(size[1] * .12), size[0], int(size[1] * .4))); wait("Frame rate"); tap("^Back to editor$"); time.sleep(1)
     tap("^Close project$"); wait("Recent projects"); time.sleep(1)
 
-# 3 --- copy, paste, duplicate, several at once
+# 3 --- copy, touch to stop, several at once
 if PART == "editing":
     tap("New Video"); choose("walk.mp4", "cars.mp4"); line_up("^Clip 2"); time.sleep(4); go(3)
     def clips(): return [t for t, _ in nodes() if re.match("Clip|Layer", t)]
     hit = [b for t, b in nodes() if t.startswith("Clip 1")][0]; cx, cy = (max(hit[0], size[0] * .2) + size[0] * .5) / 2, (hit[1] + hit[3]) // 2
     adb("shell", f"input swipe {int(cx)} {cy} {int(cx)} {cy} 900"); time.sleep(1.5); shot("held")
-    wait("^Select clips$"); tap("^Duplicate$"); time.sleep(3); a = where(); shot("duplicated"); tap("^Undo$"); time.sleep(2)
-    tool("Speed"); tap("^2x$"); time.sleep(2); tap("^Done$"); time.sleep(1); tool("Filters"); pick("noir"); tap("^Done$"); time.sleep(1)
-    tap("^Copy$"); time.sleep(1); none(); total = wait(r"^\d\d:\d\d / ")[0][0][-5:]; scroll(-size[0] * .4); at = where(); before = view("before-paste"); tool("Paste"); time.sleep(4); settle(12); after = view("pasted")
-    longer = wait(r"^\d\d:\d\d / ")[0][0][-5:]; print("gap paste at", at, "s: length", total, "->", longer, clips())
-    if longer <= total or far(before, after) < 3: failures.append("paste did not add the clip at the playhead")
-    adb("shell", "input keyevent 111", check=False); tap("^Undo$"); time.sleep(2)
-    if wait(r"^\d\d:\d\d / ")[0][0][-5:] != total: failures.append("one undo does not take the paste back")
+    wait("^Select clips$"); total = wait(r"^\d\d:\d\d / ")[0][0][-5:]; tap("^Copy$"); time.sleep(3); shot("copied")
+    longer = wait(r"^\d\d:\d\d / ")[0][0][-5:]; print("gap copy: length", total, "->", longer, clips())
+    if longer <= total: failures.append("no copy was made")
+    tap("^Undo$"); time.sleep(2)
+    if wait(r"^\d\d:\d\d / ")[0][0][-5:] != total: failures.append("one undo does not take the copy back")
+    # A touch on the timeline while it plays stops it at once.
+    none(); go(1); tap("^Play$"); time.sleep(3); adb("shell", f"input tap {int(size[0]*.8)} {cy}"); time.sleep(1.5); a = where(); shot("touched"); time.sleep(3); print("gap after a touch while playing:", a, where(), have("^Play$|^Pause$"))
+    if where() != a or not have("^Play$"): failures.append("a touch does not stop the video")
+    tap("^Undo$") if len(clips()) > 2 else None
     go(1); tool("Stickers"); tap("🔥|😀"); time.sleep(3); none(); tool("Overlay"); choose("person.jpg"); time.sleep(6); tap("^Select clips$"); time.sleep(1); tap("^Layer 1 clip 1"); time.sleep(1); shot("several"); wait("^2 chosen$")
-    tap("^Copy$"); time.sleep(1); tap("^Back to all tools$"); time.sleep(1); scroll(-size[0] * .4); tool("Paste"); time.sleep(4); shot("several-pasted")
-    n = len([t for t in clips() if t.startswith("Layer")]); print("gap layers after pasting two:", n)
-    if n < 4: failures.append("two layers were not pasted together")
+    tap("^Copy$"); time.sleep(4); shot("several-copied")
+    n = len([t for t in clips() if t.startswith("Layer")]); print("gap layers after copying two:", n)
+    if n < 4: failures.append("two layers were not copied together")
     tap("^Back to all tools$"); time.sleep(1); shot("many-rows")
 
 # 4 --- the server and the agent

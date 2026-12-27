@@ -60,16 +60,17 @@ if total != "00:14": failures.append(f"9 + 9 - 4 seconds should be 14, not {tota
 
 def clips(kind): return len({t for t, _ in nodes() if t.startswith(kind)})
 def copied(name, press_):
-    """Copies a clip and pastes it at another place: one more of it, or a longer film."""
-    before = json.loads(adb("shell", f"cat $(ls -t /data/data/{APP}/app_flutter/projects/*/draft.json | head -1)")); press_(); time.sleep(1.5); tap("^Copy$"); time.sleep(1.5); none(); scroll(-size[0] * .25); tool("Paste"); time.sleep(4); shot(f"pasted-{name}")
+    """A copy of every kind goes right after its original."""
+    before = json.loads(adb("shell", f"cat $(ls -t /data/data/{APP}/app_flutter/projects/*/draft.json | head -1)")); press_(); time.sleep(1.5); tap("^Copy$"); time.sleep(4); shot(f"copied-{name}")
     after = json.loads(adb("shell", f"cat $(ls -t /data/data/{APP}/app_flutter/projects/*/draft.json | head -1)")); count = lambda j: sum(c["type"] == name for t in j["tracks"] for c in t["clips"])
-    print("gap", name, "clips before and after pasting", count(before), count(after)); none()
-    if count(after) <= count(before): failures.append(f"a copied {name} was not pasted")
+    print("gap", name, "clips before and after copying", count(before), count(after)); none()
+    if count(after) <= count(before): failures.append(f"{name}: no copy was made")
 
 
 adb("root"); time.sleep(4)
 go(2); tool("Overlay"); choose("person.jpg"); time.sleep(5); copied("image", lambda: None)
 go(1); tool("Audio"); time.sleep(1); tap("^Sunny walk$"); time.sleep(5); copied("audio", lambda: None)
+go(1); tool("Stickers"); time.sleep(1); tap("🔥|😀"); time.sleep(4); copied("sticker", lambda: None)
 go(1); copied("video", lambda: tool("Split") or tool("Edit"))
 crashed = crashes(); print("crashes:", crashed)
 if crashed: failures.append("a crash")

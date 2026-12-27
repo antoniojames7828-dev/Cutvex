@@ -14,9 +14,9 @@ JNIEXPORT jlong JNICALL Java_com_example_kineo_1studio_NativeTimeline_load(JNIEn
 JNIEXPORT void JNICALL Java_com_example_kineo_1studio_NativeTimeline_free(JNIEnv*, jobject, jlong h) {
   delete reinterpret_cast<Project*>(h);
 }
-JNIEXPORT jstring JNICALL Java_com_example_kineo_1studio_NativeTimeline_frame(JNIEnv* env, jobject, jlong h, jlong us) {
+JNIEXPORT jstring JNICALL Java_com_example_kineo_1studio_NativeTimeline_frame(JNIEnv* env, jobject, jlong h, jlong us, jint part) {
   // ASCII output: JNI strings are not plain UTF-8, so emoji must be escaped.
-  try { return env->NewStringUTF(evaluateFrame(*reinterpret_cast<Project*>(h), us).dump(-1, ' ', true).c_str()); }
+  try { return env->NewStringUTF(evaluateFrame(*reinterpret_cast<Project*>(h), us, static_cast<Part>(part)).dump(-1, ' ', true).c_str()); }
   catch (...) { return env->NewStringUTF("{\"layers\":[],\"audio\":[]}"); }
 }
 }
