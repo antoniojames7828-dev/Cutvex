@@ -92,7 +92,7 @@ tap("^Undo$", 5) if [1 for t, _ in nodes() if t == "Undo"] else None; time.sleep
 none(); tap("^Close project$"); time.sleep(4); tap(r"03:0\d|3:0\d"); wait("^Clip ", 60); time.sleep(8); aim()
 for _ in range(5): swipe(.3, .85, 300)
 for _ in range(9):
-    if [1 for t, _ in nodes() if t.startswith("Seam 1")]: break
+    if [1 for t, b in nodes() if t.startswith("Seam 1") and b[2] < size[0] * .82]: break   # clear of the button for more clips
     swipe(.75, .35, 700); time.sleep(1.5)
 tap("^Seam 1"); time.sleep(4); shot("transitions")
 def mark(s): adb("shell", f"log -p i -t CutvexMark {s}")
