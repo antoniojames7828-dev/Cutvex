@@ -467,7 +467,7 @@ class Compositor(private val context: Context, private val exporting: Boolean = 
         val us = l.getLong("sourceTimeUs"); val back = l.optBoolean("reversed")
         val look = l.optJSONObject("look")
         val smooth = look?.optBoolean("smoothSlow") ?: false; val blur = (look?.optDouble("motionBlur", 0.0) ?: 0.0).toFloat()
-        if (hurry && p is VideoPicture && !back) return p.near(us).also { l.put("frameTimeUs", p.time) }
+        if (hurry && p is VideoPicture && !back) return busy.with("finding a picture while the timeline moves") { p.near(us) }.also { l.put("frameTimeUs", p.time) }
         // Working out movement is too slow for playback on many phones: paused pictures and exports have it.
         if (p !is VideoPicture) return if (p is SlowPicture) busy.with("reading a video the slow way") { p.at(us, back) } else p.at(us, back)
         if (live && !back) {

@@ -104,7 +104,7 @@ def shown(part):
     all_ = [tuple(map(int, m)) for m in re.findall(r"played (\d+) frames, (\d+) left out, (\d+) us each, \d+ stops, the longest (\d+) ms", log)]
     f = sum(a[0] for a in all_); out = sum(a[1] for a in all_)
     print("gap SHOWN", part, "pictures", f, "of", f + out, f"= {30 * f / max(1, f + out):.1f} a second; longest wait", max([a[3] for a in all_] or [0]), "ms;", len(all_), "starts")
-pick("whip", "Whip pan") if [1 for t, _ in nodes() if t.startswith("FIELD")] else None
+pick("whip", "Whip pan")
 tap("^Clear search$", 5); time.sleep(4)
 mark("panel-begin"); time.sleep(20); mark("panel-still")
 grid = int(size[1] * .8)

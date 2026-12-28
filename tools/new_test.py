@@ -104,7 +104,7 @@ if PART == "agent":
         shot("agent-typing"); tap("^Send$")
     before = clips(); ask("Put the last clip first"); tap("^I agree$"); wait("^Undo this$", 120); time.sleep(1); shot("agent-done"); bad = [t for t, _ in nodes() if "command" in t or "{" in t]; failures.extend(["code is shown"] if bad else [])
     ask("Do something impossible"); wait("nothing was changed", 60); shot("agent-honest"); time.sleep(1)
-    before_fx = view("agent-before-effect"); ask("add effects to the timeline"); wait("^Effect ", 90); time.sleep(4); after_fx = view("agent-effect"); print("gap the effect changes the picture by", round(far(before_fx, after_fx), 1))
+    before_fx = view("agent-before-effect"); ask("add effects to the timeline"); wait(r"[\s\S]*Effect \"", 90); time.sleep(4); after_fx = view("agent-effect"); print("gap the effect changes the picture by", round(far(before_fx, after_fx), 1))
     if [t for t, _ in nodes() if "command" in t or "{" in t]: failures.append("code is shown")
     if far(before_fx, after_fx) < 1: failures.append("the effect of the AI does not show")
     tap("^Undo this$"); time.sleep(3); tap("^Done$"); time.sleep(3); view("agent-result"); now = clips(); print("gap agent: before", before, "after", now, [t for t, _ in nodes() if t.startswith("Seam")])

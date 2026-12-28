@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -203,12 +204,14 @@ class _ChatState extends State<_Chat> {
   String? _polishing;
   List<String>? _polished;
   (int, bool) _seen = (0, false);
+  Timer? _later;
 
   EditorController get c => widget.c;
   AgentChat get chat => widget.chat;
 
   @override
   void dispose() {
+    _later?.cancel();
     _wish.dispose();
     _scroll.dispose();
     super.dispose();
@@ -348,6 +351,13 @@ class _ChatState extends State<_Chat> {
                   maxLines: 3,
                   textInputAction: TextInputAction.send,
                   onSubmitted: (_) => _send(),
+                  // The keyboard takes room: the newest line stays in sight.
+                  onTap: () {
+                    _later?.cancel();
+                    _later = Timer(const Duration(milliseconds: 450), () {
+                    if (mounted && chat.lines.isNotEmpty && _scroll.hasClients) _scroll.jumpTo(_scroll.position.maxScrollExtent);
+                    });
+                  },
                   inputFormatters: [LengthLimitingTextInputFormatter(2000)],
                   decoration: InputDecoration(
                       isDense: true, hintText: 'What should I change?', filled: true, fillColor: Look.black.line,
