@@ -513,7 +513,7 @@ class Compositor(private val context: Context, private val exporting: Boolean = 
             if (hurry && !p.settled) { late = true; why = "the video was still being opened"; return null }
             if (hurry && !back) return busy.with("finding a picture while the timeline moves") { p.near(us) }.also { l.put("frameTimeUs", p.time) }
             if (live && !back) {
-                val t = p.live(us)
+                val t = p.live(us, if (piece != null) { at, tex -> keep(key, at, tex) } else null)
                 if (t != null) { since.remove(key); l.put("frameTimeUs", p.time) } else { late = true; why = "the video was still being opened" }
                 return t
             }

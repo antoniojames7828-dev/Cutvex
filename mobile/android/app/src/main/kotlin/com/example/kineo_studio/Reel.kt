@@ -80,15 +80,16 @@ class Reel(context: Context, uri: Uri, private val copy: LightCopy?, private val
     }
     private var idle = false
 
-    /** The newest frame that is due, or the one before while there is no newer one. Null only when there was never any. Never waits. */
-    fun live(sourceUs: Long): Tex? = synchronized(lock) {
+    /** The newest frame that is due, or the one before while there is no newer one. Null only when there was never any. Never waits.
+     * [over] gets the frames that were ready but came too late for the screen. */
+    fun live(sourceUs: Long, over: ((Long, Tex) -> Unit)? = null): Tex? = synchronized(lock) {
         failed()
         val us = sourceUs - shift + 500
         if (!running || us < asked - 100000 || us > asked + 1500000) begin(us)
         asked = us; target = us
         var due: Frame? = null
         while (row.isNotEmpty() && (row.first().us <= us || fresh)) {
-            due?.let { free.add(it.tex) }
+            due?.let { over?.invoke(it.us + shift, it.tex); free.add(it.tex) }
             due = row.removeFirst(); fresh = false
         }
         if (due != null) {

@@ -70,7 +70,7 @@ if PART == "editing":
     tap("^Undo$"); time.sleep(2)
     if wait(r"^\d\d:\d\d / ")[0][0][-5:] != total: failures.append("one undo does not take the copy back")
     # A touch on the timeline while it plays stops it at once.
-    none(); go(1); tap("^Play$"); time.sleep(3); adb("shell", f"input tap {int(size[0]*.8)} {cy}"); time.sleep(1.5); a = where(); shot("touched"); time.sleep(3); print("gap after a touch while playing:", a, where(), have("^Play$|^Pause$"))
+    none(); go(1); tap("^Play$"); time.sleep(3); adb("shell", f"input tap {int(size[0]*.8)} {cy - 85}"); time.sleep(1.5); a = where(); shot("touched"); time.sleep(3); print("gap after a touch while playing:", a, where(), have("^Play$|^Pause$"))
     if where() != a or not have("^Play$"): failures.append("a touch does not stop the video")
     tap("^Undo$") if len(clips()) > 2 else None
     go(1); tool("Stickers"); tap("🔥|😀"); time.sleep(3); none(); tool("Overlay"); choose("person.jpg"); time.sleep(6); tap("^Select clips$"); time.sleep(1); tap("^Layer 1 clip 1"); time.sleep(1); shot("several"); wait("^2 chosen$")
