@@ -149,7 +149,7 @@ class PreviewPlayer(activity: Activity, messenger: BinaryMessenger, private val 
                 }
                 if (System.nanoTime() - told > 100000000L) send()
                 // A picture that took long is followed by a breath, so that buttons and fingers get their turn on a slow phone.
-                if (rest > 45) screen.postFrameCallbackDelayed(this, minOf(rest / 2, 120L)) else screen.postFrameCallback(this)
+                if (rest > 60) screen.postFrameCallbackDelayed(this, minOf(rest / 3, 50L)) else screen.postFrameCallback(this)
             }
         }
 

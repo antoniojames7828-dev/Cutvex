@@ -286,20 +286,21 @@ class VideoPicture(context: Context, uri: Uri, private val blit: Program, maxSid
         else if (sourceUs > maxOf(passed, shown, base) + 1500000 && sourceUs > tried + 700000) {
             tried = sourceUs
             val at = extractor.sampleTime; val key = keyBefore(sourceUs)
-            if (key > maxOf(at, passed) + 300000) jump(sourceUs)
+            if (key > maxOf(at, passed) + 300000) { jump(sourceUs); jumped = 0 }   // all from there on is newer than what is shown
             else if (at >= 0) { extractor.seekTo(at, MediaExtractor.SEEK_TO_PREVIOUS_SYNC); while (extractor.sampleTime.let { t -> t >= 0 && t != at } && extractor.advance()) {} }
         }
         reached = -1
         val there = reach(sourceUs, if (patience > 0) System.nanoTime() + patience else 0)
-        // Out of time: a late picture still moves. Just after a jump there is only a rush of old ones, and the picture from before stays.
-        if (held >= 0 && (there || shown >= 0)) {
+        // Out of time: a late picture still moves. Just after a jump there is only a rush of old ones, and the picture from before stays;
+        // but a slow decoder that needs long shows them all the same, because a video that moves late is better than one that stands still.
+        if (held >= 0 && (there || shown >= 0 || System.nanoTime() - jumped > 450000000L)) {
             val t = current ?: Tex(width, height)
             val h = held; held = -1
             if (show(t, h, heldUs)) current = t else if (t !== current) t.release()
         }
         return if (shown < 0 && patience > 0) null else current
     }
-    private var asked = 0L; private var tried = Long.MIN_VALUE / 2
+    private var asked = 0L; private var jumped = 0L; private var tried = Long.MIN_VALUE / 2
 
     /** The picture from before a jump, while the new one is on its way. */
     val last get() = current
@@ -330,7 +331,7 @@ class VideoPicture(context: Context, uri: Uri, private val blit: Program, maxSid
         if (waiting >= 0) drop()
         if (held >= 0) { codec.releaseOutputBuffer(held, false); held = -1 }
         extractor.seekTo(us, MediaExtractor.SEEK_TO_PREVIOUS_SYNC)
-        base = maxOf(0L, extractor.sampleTime); asked = us; passed = -1; tried = Long.MIN_VALUE / 2
+        base = maxOf(0L, extractor.sampleTime); asked = us; jumped = System.nanoTime(); passed = -1; tried = Long.MIN_VALUE / 2
         if (fed) {
             codec.flush()
             // A reset before the first answer also throws away the set-up data: send it again.

@@ -389,3 +389,14 @@ All in one run, without waiting: 1 timeline freezing first; 2 bigger timeline wi
 **Now:** 248 effects, 92 transitions, 91 filters and 45 templates have photos. The 15 effects for a person keep their drawing until portraits arrive; `tools/scenes` stays for them and for the checks. The 28 drawn samples of the templates are gone.
 
 **Photos still needed from the user:** city skylines at dusk (now one evening lake stands in), portraits of people who agreed.
+
+### 10.12. Order of 28 December, 00:20 (after a 9-minute recording; the recording itself did not arrive, only its times)
+Where this order differs from an earlier one, this one counts.
+1. **Playback first.** While playing, the drawing thread never waits: a clip, a style or a sound that is not ready is prepared on another thread and the picture from before stays. Weak phones (`Phone.weak` in `Gl.kt`) start with a 540p preview, fewer open files and slower cards; exports stay the same. `Speed.stall` notes every stop over 0.2 s with its cause; All 100 tools, Speed report shows the list.
+2. **Any touch on the timeline pauses** the video at once.
+3. **One Copy button** (the former Duplicate): the copy goes right after the clip, on another row when there is no room. No Copy with Paste any more.
+4. **One volume for a clip.** No volume keys, line or points; the diamond is grey for sounds. Old projects get the average of their points when they are opened (`clipFromJson`).
+5. **Captions** find the speech by themselves: a voice detector (Silero, MIT, `speech/vad.bin`) looks at the videos and at added voices first; only parts with speech are written down, progress goes by the steps of the model, Cancel works at once.
+6. **AI:** one chat with a text box and large examples. Server, password and models are behind the settings icon. Changes are made at once, told in plain words, with Undo. Code in an answer is carried out or left out, never shown (`plainly` in `agent.dart`). A busy model (503) is passed over without a word.
+7. **Effects, Filters, Transitions:** four in a row, about three rows, the panel can be pulled up. Only cards on the screen move.
+
