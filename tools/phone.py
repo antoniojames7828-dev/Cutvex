@@ -197,7 +197,10 @@ def pick(word, name=None):
     if [n for n in nodes() if n[0] == "Clear search"]: tap("^Clear search$"); time.sleep(1)
     if not [1 for t, _ in nodes() if t.startswith("FIELD")]: tap("^Search "); time.sleep(1.5)
     tap("^FIELD"); time.sleep(1.5)
-    adb("shell", f"input text {word}"); time.sleep(2.5)
+    for _ in range(4):   # a slow emulator can swallow letters
+        adb("shell", f"input text {word}"); time.sleep(2.5)
+        if [1 for t, _ in nodes() if t.startswith("FIELD") and t[6:].strip().lower().startswith(word.lower())]: break
+        adb("shell", "input keyevent KEYCODE_MOVE_END " + " ".join(["67"] * 24)); time.sleep(1)
     hit = [b for t, b in wait(f"^{name or word.capitalize()}$") if b[3] - b[1] > 60]
     press(hit[0] if hit else wait(f"^{name or word.capitalize()}$")[0][1]); time.sleep(3)
 
