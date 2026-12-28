@@ -64,7 +64,7 @@ class Speed {
     WidgetsBinding.instance.removeTimingsCallback(_timed);
     final f = _file, r = report();
     if (f == null || r.isEmpty) return;
-    debugPrint('Cutvex speed ${jsonEncode(r)}');
+    debugPrint('Cutvex speed ${jsonEncode({...r}..remove('stalls'))}'); // one line of the log holds no long list
     f.writeAsString(jsonEncode(r)).ignore();
   }
 
