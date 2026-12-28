@@ -621,6 +621,12 @@ class Compositor(private val context: Context, private val exporting: Boolean = 
         return if (c.optString("type") == "video") "video ${c.getString("id")} ${c.getString("source")}" to c.optLong("startUs") else null
     }
 
+    private fun before(timeline: NativeTimeline, us: Long): String? {
+        val clips = timeline.project.getJSONArray("tracks").getJSONObject(0).getJSONArray("clips")
+        val c = (0 until clips.length()).map { clips.getJSONObject(it) }.filter { it.optLong("startUs") + it.optLong("durationUs") <= us }.maxByOrNull { it.optLong("startUs") } ?: return null
+        return "video ${c.getString("id")} ${c.getString("source")}"
+    }
+
     /**
      * While the video stands still: the frames that follow are laid ready, and the next clip is opened with its first frames, however
      * far away it is. Pressing play then finds everything there, and no decoder has to be opened in the middle of it.
@@ -662,6 +668,8 @@ class Compositor(private val context: Context, private val exporting: Boolean = 
                 }
             }
             if (piece == null) next(timeline, us)?.let { used.add(it.first) }
+            // The clip before stays open as well when it is a light copy: whoever taps on a seam or plays again from a little earlier needs it.
+            before(timeline, us)?.let { if ((pictures[it] as? Reel)?.original == false) used.add(it) }
             for (k in pictures.keys.filter { it !in used }) {
                 val p = pictures.remove(k)!!
                 if (p is VideoPicture) leaving.add(p to closer.submit { p.end() }) else p.release()

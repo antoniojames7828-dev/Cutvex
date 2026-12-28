@@ -198,7 +198,7 @@ class PreviewPlayer(activity: Activity, messenger: BinaryMessenger, private val 
                     OneChip.look(context)
                     c.reels = e; c.copies = light
                     c.onProblem = { send(error = it) }; c.weak = weak
-                    c.maker = Maker(e) { onDrawing { if (speaker == null) draw() } }
+                    c.maker = Maker(e) { onDrawing { if (speaker == null && !waiting) draw() } }
                 }
                 resize(next)
                 compositor?.nudge = null
@@ -216,20 +216,20 @@ class PreviewPlayer(activity: Activity, messenger: BinaryMessenger, private val 
 
         /** The picture as it is, however long it takes. */
         private val exact = Runnable {
-            gl.removeCallbacks(ahead); gl.postDelayed(ahead, 150)
-            if (!closed && speaker == null) try { val t = System.nanoTime(); compositor?.busy?.clear(); draw(); stall("still", System.nanoTime() - t) }
+            gl.removeCallbacks(ahead); gl.postDelayed(ahead, 20)
+            if (!closed && speaker == null && !waiting) try { val t = System.nanoTime(); compositor?.busy?.clear(); draw(); stall("still", System.nanoTime() - t) }
             catch (e: Exception) { Log.e("Cutvex", "preview", e); send(error = e.message ?: e.javaClass.simpleName) }
         }
 
         /** Everything for pressing play is laid ready while the video stands still. */
         private val ahead = Runnable {
             val t = timeline
-            if (!closed && speaker == null && t != null && egl?.attached == true) try { compositor?.preroll(t, position.coerceIn(0, maxOf(0, t.durationUs - 1000)), maxOf(width, height)) } catch (e: Exception) { Log.w("Cutvex", "preparing", e) }
+            if (!closed && speaker == null && !waiting && t != null && egl?.attached == true) try { compositor?.preroll(t, position.coerceIn(0, maxOf(0, t.durationUs - 1000)), maxOf(width, height)) } catch (e: Exception) { Log.w("Cutvex", "preparing", e) }
         }
 
         private val weak = Phone.weak(context)
         /** A new light copy: the video that stands still is read from it from now on. */
-        private val light = LightCopies(context, if (weak) 540 else 720) { gl.post { if (!closed && speaker == null) { gl.removeCallbacks(exact); gl.postDelayed(exact, 30) } } }
+        private val light = LightCopies(context, if (weak) 540 else 720) { gl.post { if (!closed && speaker == null && !waiting) { gl.removeCallbacks(exact); gl.postDelayed(exact, 30) } } }
         private var want = 720     // as many pixels as the picture has on the screen, so that it is sharp there
         // What this phone can draw in time while playing, remembered from last time.
         private val memory = context.getSharedPreferences("preview", Context.MODE_PRIVATE)
@@ -261,13 +261,13 @@ class PreviewPlayer(activity: Activity, messenger: BinaryMessenger, private val 
                 compositor?.hurry = hurry; compositor?.live = hurry
                 try { draw() } finally { compositor?.hurry = false; compositor?.live = false }
                 stall(if (hurry) "scroll" else "still", System.nanoTime() - began)
-                if (!hurry) { send(); gl.postDelayed(ahead, 150) }
+                if (!hurry) { send(); gl.postDelayed(ahead, 20) }
             }
             gl.post { main.post(done) }
         }
 
         /** Shows the picture again after the app comes back to the front. */
-        fun refresh() = onDrawing { if (speaker == null) draw() }
+        fun refresh() = onDrawing { if (speaker == null && !waiting) draw() }
 
         private val moved = java.util.concurrent.atomic.AtomicBoolean(false)
         @Volatile private var newest: String? = null
@@ -276,10 +276,34 @@ class PreviewPlayer(activity: Activity, messenger: BinaryMessenger, private val 
         fun nudge(json: String?) {
             newest = json
             if (moved.getAndSet(true)) return
-            onDrawing { moved.set(false); compositor?.nudge = newest?.let { JSONObject(it) }; if (speaker == null) draw() }
+            onDrawing { moved.set(false); compositor?.nudge = newest?.let { JSONObject(it) }; if (speaker == null && !waiting) draw() }
         }
 
-        fun play(us: Long, range: Pair<Long, Long>?) = onDrawing { loop = range?.takeIf { it.second - it.first > 60000 }; drawn = -1; gl.removeCallbacks(exact); val now = System.nanoTime(); compositor?.busy?.clear(); restart(us); before = now; freshAt = now; ticked = System.nanoTime(); screen.removeFrameCallback(step); screen.postFrameCallback(step) }
+        private var pressed = 0L
+        /** Sound and picture begin together: as long as the first frame is not there, the sound waits as well, but not for long. */
+        private val begin = object : Runnable {
+            override fun run() {
+                if (closed) return
+                try {
+                    val us = position
+                    compositor?.live = true
+                    val there = draw() && compositor?.fresh != false
+                    if (!there && System.nanoTime() - pressed < 700000000L) { gl.postDelayed(this, 8); return }
+                    waiting = false; drawn = -1
+                    restart(us); before = pressed; freshAt = pressed; ticked = System.nanoTime()
+                    screen.removeFrameCallback(step); screen.postFrameCallback(step)
+                } catch (e: Exception) { Log.e("Cutvex", "preview", e); stopSound(); send(error = e.message ?: e.javaClass.simpleName) }
+            }
+        }
+        private var waiting = false
+
+        fun play(us: Long, range: Pair<Long, Long>?) = onDrawing {
+            stopSound()
+            loop = range?.takeIf { it.second - it.first > 60000 }; gl.removeCallbacks(exact); gl.removeCallbacks(ahead); light.plays(true)
+            pressed = System.nanoTime(); compositor?.busy?.clear(); position = us; waiting = true
+            compositor?.repeat(loop, forget = loop == null)
+            begin.run()
+        }
 
         private fun restart(us: Long) {
             stopSound()
@@ -289,7 +313,7 @@ class PreviewPlayer(activity: Activity, messenger: BinaryMessenger, private val 
             compositor?.live = true
         }
 
-        fun pause() = onDrawing { val was = speaker != null; loop = null; stopSound(); compositor?.repeat(null); if (was) { send(); gl.removeCallbacks(exact); gl.postDelayed(exact, 60) } }
+        fun pause() = onDrawing { val was = speaker != null || waiting; loop = null; stopSound(); compositor?.repeat(null); if (was) { send(); gl.removeCallbacks(exact); gl.postDelayed(exact, 60) } }
 
         private fun stopSound() {
             // Everything in time and with ease: a larger preview may be tried next time, but not one that was too much in the last days.
@@ -306,8 +330,9 @@ class PreviewPlayer(activity: Activity, messenger: BinaryMessenger, private val 
             freshFrames = 0; still = 0; shownFrames = 0; lateFrames = 0; drawNs = 0; before = 0; stalls = 0; longest = 0
             screen.removeFrameCallback(step)
             speaker?.stop()
-            if (speaker != null) { light.plays(false); gl.removeCallbacks(ahead); gl.postDelayed(ahead, 250) }
-            speaker = null
+            gl.removeCallbacks(begin)
+            if (speaker != null || waiting) { light.plays(false); gl.removeCallbacks(ahead); gl.postDelayed(ahead, 250) }
+            waiting = false; speaker = null
             compositor?.live = false
         }
 

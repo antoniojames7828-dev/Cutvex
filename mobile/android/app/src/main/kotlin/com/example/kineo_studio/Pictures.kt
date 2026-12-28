@@ -215,7 +215,11 @@ class VideoPicture(context: Context, uri: Uri, private val blit: Program, maxSid
     private var lastNs = 0L
 
     /** The frames from a moment on are wanted, one after the other. */
-    fun go(us: Long) { jump(us); lastNs = System.nanoTime() + 350000000L }
+    fun go(us: Long) {
+        // The decoder stands just before that place: it only has to go on.
+        if (shown < 0 || us < shown || us > shown + 700000 || reached >= 0 || outputDone && waiting < 0) jump(us)
+        lastNs = System.nanoTime() + 350000000L
+    }
 
     /**
      * The next frame that is not over at [from], drawn into a picture of the caller. Null when there is none before [until], or at the end.
