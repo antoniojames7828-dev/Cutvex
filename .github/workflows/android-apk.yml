@@ -168,6 +168,16 @@ jobs:
           github-token: ${{ github.token }}
           path: before
           skip-decompress: true
+      # The same app as cutvex-167, with the measuring of new frames and the switch for one small video chip.
+      - uses: actions/download-artifact@v8
+        if: matrix.test == 'seam_test'
+        continue-on-error: true
+        with:
+          name: cutvex-169-emulator.apk
+          run-id: 52301782736
+          github-token: ${{ github.token }}
+          path: before
+          skip-decompress: true
       - name: Allow the emulator to use KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
@@ -186,6 +196,7 @@ jobs:
           script: |
             command -v ffmpeg || (sudo apt-get update -q && sudo apt-get install -yq ffmpeg)
             test ${{ matrix.test }} != speed_test || { echo "SPEED BEFORE"; python3 tools/speed_test.py before/cutvex-167-emulator.apk; echo "SPEED AFTER"; adb uninstall com.example.kineo_studio; rm -rf phone-test files; } || true
+            test ${{ matrix.test }} != seam_test || { KIND=before python3 tools/seam_test.py before/cutvex-169-emulator.apk; adb uninstall com.example.kineo_studio; rm -rf phone-test files; } || true
             python3 tools/${{ matrix.test }}.py cutvex-${{ github.run_number }}-emulator.apk ${{ matrix.part }}
       - name: Show screenshots in the log
         if: always()
