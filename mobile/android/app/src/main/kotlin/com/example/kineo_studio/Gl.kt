@@ -155,6 +155,18 @@ class Maker(egl: Egl, private val done: () -> Unit) {
     fun release() { work.execute { own?.release() }; work.shutdown() }
 }
 
+/**
+ * Only for tests, switched on by a file that nothing in the app writes: the emulator then behaves like a phone with one small
+ * video chip. While a decoder is opened, which takes the time written in the file, all other decoders wait.
+ */
+object OneChip {
+    @Volatile var openMs = 0L; private set
+    val lock = Any()
+    fun look(context: Context) { openMs = try { java.io.File(context.filesDir, "one-chip").readText().trim().toLong() } catch (_: Exception) { 0L } }
+    inline fun <T> use(work: () -> T): T = if (openMs == 0L) work() else synchronized(lock) { work() }
+    inline fun <T> open(work: () -> T): T = if (openMs == 0L) work() else synchronized(lock) { Thread.sleep(openMs); work() }
+}
+
 /** What the drawing thread spent its time on since the last picture, so that a stop can be explained. */
 class Busy {
     private val spent = LinkedHashMap<String, Long>()

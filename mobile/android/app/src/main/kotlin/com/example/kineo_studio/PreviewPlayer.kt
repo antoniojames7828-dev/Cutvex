@@ -99,6 +99,7 @@ class PreviewPlayer(activity: Activity, messenger: BinaryMessenger, private val 
 
         private val screen by lazy { android.view.Choreographer.getInstance() }   // asked for on the drawing thread only
         private var drawn = -1L; private var told = 0L
+        private var freshAt = 0L; private var still = 0L; private var stillAt = 0L; private var freshFrames = 0
         private var before = 0L; private var stalls = 0; private var longest = 0L
         private var shownFrames = 0; private var lateFrames = 0L; private var drawNs = 0L
 
@@ -123,6 +124,17 @@ class PreviewPlayer(activity: Activity, messenger: BinaryMessenger, private val 
                 try { tick() } catch (e: Exception) { Log.e("Cutvex", "preview", e); stopSound(); send(error = e.message ?: e.javaClass.simpleName) }
             }
 
+            /** The longest time in which no new frame of a video came, even when the picture was drawn again. */
+            private fun count() {
+                val n = System.nanoTime()
+                if (compositor?.fresh != false) {
+                    val ms = (n - freshAt) / 1000000
+                    if (ms > 200) Log.i("Cutvex", "no new frame for $ms ms at ${position / 1000}")
+                    if (ms > still) { still = ms; stillAt = position / 1000 }
+                    freshAt = n; freshFrames++
+                }
+            }
+
             private fun tick() {
                 val s = speaker ?: return
                 val t = timeline ?: return
@@ -142,7 +154,7 @@ class PreviewPlayer(activity: Activity, messenger: BinaryMessenger, private val 
                     val began = System.nanoTime(); val skipped = if (drawn >= 0) maxOf(0L, frame - drawn - 1) else 0L
                     
                     if (!draw()) { compositor?.let { it.busy.add(it.why, gone) }; if (System.nanoTime() - told > 100000000L) send(); screen.postFrameCallback(this); return }
-                    drawn = frame
+                    drawn = frame; count()
                     val end = System.nanoTime()
                     if (before > 0) { stall(if (shownFrames == 0) "start" else "play", end - before); longest = maxOf(longest, end - before); if (end - before > 100000000L) stalls++ }
                     before = end; shownFrames++; lateFrames += skipped; drawNs += System.nanoTime() - began; rest = (end - began) / 1000000
@@ -178,6 +190,7 @@ class PreviewPlayer(activity: Activity, messenger: BinaryMessenger, private val 
                 if (egl == null) egl = Egl()
                 val e = egl!!
                 if (compositor == null) compositor = Compositor(context).also { c ->
+                    OneChip.look(context)
                     c.onProblem = { send(error = it) }; c.weak = weak
                     c.maker = Maker(e) { onDrawing { if (speaker == null) draw() } }
                 }
@@ -251,7 +264,7 @@ class PreviewPlayer(activity: Activity, messenger: BinaryMessenger, private val 
             onDrawing { moved.set(false); compositor?.nudge = newest?.let { JSONObject(it) }; if (speaker == null) draw() }
         }
 
-        fun play(us: Long, range: Pair<Long, Long>?) = onDrawing { loop = range?.takeIf { it.second - it.first > 60000 }; drawn = -1; gl.removeCallbacks(exact); val now = System.nanoTime(); compositor?.busy?.clear(); restart(us); before = now; ticked = System.nanoTime(); screen.removeFrameCallback(step); screen.postFrameCallback(step) }
+        fun play(us: Long, range: Pair<Long, Long>?) = onDrawing { loop = range?.takeIf { it.second - it.first > 60000 }; drawn = -1; gl.removeCallbacks(exact); val now = System.nanoTime(); compositor?.busy?.clear(); restart(us); before = now; freshAt = now; ticked = System.nanoTime(); screen.removeFrameCallback(step); screen.postFrameCallback(step) }
 
         private fun restart(us: Long) {
             stopSound()
@@ -274,7 +287,8 @@ class PreviewPlayer(activity: Activity, messenger: BinaryMessenger, private val 
                 main.post { if (!closed) sink?.success(m) }
             }
             if (shownFrames > 0) Log.i("Cutvex", "played $shownFrames frames, $lateFrames left out, ${drawNs / shownFrames / 1000} us each, $stalls stops, the longest ${longest / 1000000} ms, at ${width}x$height")
-            shownFrames = 0; lateFrames = 0; drawNs = 0; before = 0; stalls = 0; longest = 0
+            if (freshFrames > 0) Log.i("Cutvex", "new frames $freshFrames, longest without one $still ms at $stillAt")
+            freshFrames = 0; still = 0; shownFrames = 0; lateFrames = 0; drawNs = 0; before = 0; stalls = 0; longest = 0
             screen.removeFrameCallback(step)
             speaker?.stop()
             speaker = null

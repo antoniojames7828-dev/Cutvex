@@ -164,10 +164,12 @@ class VideoPicture(context: Context, uri: Uri, private val blit: Program, maxSid
         setup = (0..2).mapNotNull { i -> f.getByteBuffer("csd-$i")?.duplicate()?.let { b -> b.rewind(); ByteArray(b.remaining()).also { b.get(it) } } }
 
         input.setOnFrameAvailableListener({ arrived.release() }, listener)
-        codec = MediaCodec.createDecoderByType(f.getString(MediaFormat.KEY_MIME)!!)
+        val opening = System.nanoTime()
+        codec = OneChip.open { MediaCodec.createDecoderByType(f.getString(MediaFormat.KEY_MIME)!!) }
         try {
             codec.configure(f, surface, null, 0)
             codec.start()
+            android.util.Log.i("Cutvex", "opened ${codec.name} for ${w}x$h in ${(System.nanoTime() - opening) / 1000000} ms")
         } catch (e: Exception) {
             codec.release(); extractor.release()
             throw e
@@ -369,7 +371,7 @@ class VideoPicture(context: Context, uri: Uri, private val blit: Program, maxSid
                     }
                 } while (false)
             }
-            val o = codec.dequeueOutputBuffer(info, 2000)
+            val o = OneChip.use { codec.dequeueOutputBuffer(info, 2000) }
             if (o == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED || o >= 0) answered = true
             if (o < 0) continue
             val last = info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0

@@ -29,6 +29,9 @@ class Compositor(private val context: Context, private val exporting: Boolean = 
     private val failed = HashSet<String>()        // could not be opened ahead
     private val since = HashMap<String, Long>()   // since when a clip is waited for
     private var late = false
+    /** A frame of a video was shown that was not shown before. Always so without a video. */
+    var fresh = true; private set
+    private val seenUs = HashMap<String, Long>()
 
     /** What took the time, for the speed report. */
     val busy = Busy()
@@ -70,7 +73,7 @@ class Compositor(private val context: Context, private val exporting: Boolean = 
         val all = film[key] ?: return null
         val a = all.floorEntry(us + 4000); val b = all.higherEntry(us + 4000)
         val near = if (a == null) b else if (b == null || us - a.key <= b.key - us) a else b
-        return near?.takeIf { kotlin.math.abs(it.key - us) < (if (again) 350000 else 12000) }?.value
+        keptUs = near?.key ?: 0; return near?.takeIf { kotlin.math.abs(it.key - us) < (if (again) 350000 else 12000) }?.value
     }
 
     private fun keep(key: String, us: Long, t: Tex) {
@@ -105,13 +108,14 @@ class Compositor(private val context: Context, private val exporting: Boolean = 
     /** Draws into the current window (or [into]) at [w] x [h]. */
     /** False when a clip is not ready yet while playing: the picture from before then stays on the screen and nothing waits. */
     fun draw(timeline: NativeTimeline, us: Long, w: Int, h: Int, into: Tex? = null): Boolean {
-        late = false
+        late = false; fresh = false
         val frame = timeline.frameAt(us)
         val layers = frame.getJSONArray("layers")
         val used = HashSet<String>()
         val canvas = pool.take(w, h)
         val bg = frame.optJSONObject("canvas")?.optJSONObject("background")
 
+        if ((0 until layers.length()).none { layers.getJSONObject(it).getString("type") == "video" }) fresh = true
         val main = (0 until layers.length()).map { layers.getJSONObject(it) }.filter { it.getInt("trackIndex") == 0 }
         val upper = (0 until layers.length()).map { layers.getJSONObject(it) }.filter { it.getInt("trackIndex") > 0 }
         val seam = main.firstOrNull { it.has("transition") }?.getJSONObject("transition")
@@ -436,11 +440,11 @@ class Compositor(private val context: Context, private val exporting: Boolean = 
         val key = key(l) ?: return null
         used.add(key)
         val lasting = piece != null && (live || again) && l.getString("type") == "video" && !l.optBoolean("reversed")
-        if (lasting) kept(key, l.getLong("sourceTimeUs"))?.let { l.put("frameTimeUs", l.getLong("sourceTimeUs")); return it }
+        if (lasting) kept(key, l.getLong("sourceTimeUs"))?.let { new(key, keptUs); l.put("frameTimeUs", l.getLong("sourceTimeUs")); return it }
         // A decoder can fail or be taken away by Android: try once more, then read the video in a simpler way.
         for (attempt in 0..1) {
             val p = open(l, key, maxSide) ?: if (late) return null else break
-            try { shown(p, key, l)?.let { if (lasting) keep(key, l.getLong("sourceTimeUs"), it); return it }; if (late) return null } catch (e: Exception) { Log.e("Cutvex", "reading ${l.getString("source")}", e) }
+            try { shown(p, key, l)?.let { new(key, (p as? VideoPicture)?.time ?: l.getLong("sourceTimeUs")); if (lasting) keep(key, l.getLong("sourceTimeUs"), it); return it }; if (late) return null } catch (e: Exception) { Log.e("Cutvex", "reading ${l.getString("source")}", e) }
             pictures.remove(key)?.release()
             if (p is SlowPicture) break
         }
@@ -462,6 +466,9 @@ class Compositor(private val context: Context, private val exporting: Boolean = 
         c.drawText("This file cannot be read", 320f, 334f, p)
         Tex.of(b)
     }
+
+    private var keptUs = 0L
+    private fun new(key: String, us: Long) { if (seenUs.put(key, us) != us) fresh = true }
 
     private fun shown(p: Picture, key: String, l: JSONObject): Tex? {
         val us = l.getLong("sourceTimeUs"); val back = l.optBoolean("reversed")
