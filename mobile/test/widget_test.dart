@@ -64,7 +64,7 @@ void main() {
           };
       }
       if (c.method == 'captions') {
-        heard = jsonDecode((c.arguments as Map)['json'] as String) as Map<String, dynamic>;
+        heard = jsonDecode((((c.arguments as Map)['choices'] as List).first as Map)['json'] as String) as Map<String, dynamic>;
         return '{"language":"it","error":"","words":[["Ciao",0.4,0.7],["a",0.7,0.8],["tutti,",0.8,1.2],["oggi",2.0,2.4],["andiamo",2.4,2.9],["al",2.9,3.0],["mare.",3.0,3.5]]}';
       }
       if (c.method == 'colors') return <double>[.4, .4, .4, .2, .2];
@@ -529,7 +529,7 @@ void main() {
     await choose(t);
     await settle(t);
     expect(find.text('Connect your server first'), findsOneWidget);
-    await t.tap(find.text('Polish the whole video'));
+    await t.tap(find.textContaining('Polish the whole video'));
     await settle(t);
     expect(saved().clips.first.transition, isNotNull);
     expect(saved().all.where((c) => c.isAudio), hasLength(1));
@@ -609,7 +609,7 @@ void main() {
     expect((ai.left < 40, ai.width >= 48), (true, true));
     await t.tap(find.bySemanticsLabel('AI Agent'));
     await settle(t);
-    expect(find.text('Polish the whole video'), findsOneWidget);
+    expect(find.textContaining('Polish the whole video'), findsOneWidget);
     await t.tap(find.bySemanticsLabel('Done'));
     await settle(t);
     await t.tap(find.bySemanticsLabel('Full screen'));

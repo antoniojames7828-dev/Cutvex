@@ -46,17 +46,19 @@ class _CaptionPanelState extends State<CaptionPanel> with TickerProviderStateMix
   double _done = 0;
   int _run = 0;
   String? _note;
-  late final _tabs = TabController(length: 4, vsync: this, initialIndex: widget.start);
+  late final TabController _tabs;
   final _style = Object();
 
   // The part of Style that is open, whether every line changes, and the clock of the moving previews.
   int _part = 0, _kind = 0;
   bool _every = true;
-  late final _beat = Beat(c);
+  late final Beat _beat;
 
   @override
   void initState() {
     super.initState();
+    _tabs = TabController(length: 4, vsync: this, initialIndex: widget.start);
+    _beat = Beat(c);
     if (widget.line != null) _every = false;
     if (widget.start == 0 && widget.line != null) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
