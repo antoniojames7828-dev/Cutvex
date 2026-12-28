@@ -143,7 +143,10 @@ for i, g in enumerate(gif):
 print("gap GIF frames that differ from the video:", wrong, "of", len(gif))
 if wrong: failures.append(f"GIF shows other pictures than the video: {wrong}")
 tap("^Export$"); wait("^Cover$"); tap("^Cover$"); time.sleep(8); shot("cover"); tap("^Save cover$"); time.sleep(6); shot("cover-saved")
-if not adb("shell", "find /sdcard/ -name 'Cutvex_cover_*.jpg'", check=False).strip(): failures.append("the cover was not saved")
+for _ in range(20):   # the emulator has no graphics chip
+    if adb("shell", "find /sdcard/ -name 'Cutvex_cover_*.jpg'", check=False).strip(): break
+    time.sleep(3)
+else: failures.append("the cover was not saved")
 else:
     adb("pull", adb("shell", "find /sdcard/ -name 'Cutvex_cover_*.jpg'").split()[-1], f"{OUT}/cover.jpg")
     d = min(far(small(f"{OUT}/cover.jpg")[0], f) for f in film); print("gap cover against the video:", round(d, 1))

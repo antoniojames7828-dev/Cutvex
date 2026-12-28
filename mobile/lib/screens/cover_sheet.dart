@@ -34,7 +34,7 @@ class _CoverScreenState extends State<CoverScreen> {
   String _look = 'Bold';
   double _y = .25;
   File? _shown;
-  bool _busy = false, _again = false;
+  bool _busy = false, _again = false, _saving = false;
 
   @override
   void initState() {
@@ -101,6 +101,7 @@ class _CoverScreenState extends State<CoverScreen> {
   }
 
   Future<void> _save() async {
+    setState(() => _saving = true);
     try {
       final f = await _render(1080, 'Cutvex_cover_${DateTime.now().millisecondsSinceEpoch}.jpg');
       await Media.publish(f.path, 'image/jpeg');
@@ -112,6 +113,8 @@ class _CoverScreenState extends State<CoverScreen> {
       Navigator.pop(context);
     } on PlatformException catch (e) {
       if (mounted) toast(context, e.message ?? 'The cover could not be saved');
+    } finally {
+      if (mounted) setState(() => _saving = false);
     }
   }
 
@@ -122,7 +125,7 @@ class _CoverScreenState extends State<CoverScreen> {
           backgroundColor: Colors.black,
           title: const Text('Cover'),
           actions: [
-            Padding(padding: const EdgeInsets.only(right: 12), child: FilledButton(onPressed: _save, child: const Text('Save cover')))
+            Padding(padding: const EdgeInsets.only(right: 12), child: FilledButton(onPressed: _saving ? null : _save, child: Text(_saving ? 'Saving…' : 'Save cover')))
           ],
         ),
         body: SafeArea(

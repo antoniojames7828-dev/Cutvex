@@ -90,13 +90,15 @@ def seam(i):
         scroll(size[0] * .3 if where() > i * 5 else -size[0] * .3)
     raise SystemExit(f"FAILED: seam {i} cannot be reached")
 ruler(); seam(1); time.sleep(12)
-seen("transitions-1"); time.sleep(.9); shot("transitions-2")
+# Every card rests on its first and last picture for a moment, longer while the phone is busy: more than two looks.
+seen("transitions-1")
+for i in range(2, 6): time.sleep(.9); shot(f"transitions-{i}")
 grid = [b for t, b in nodes() if t in ("Mix", "Fade black", "Fade white", "Slide")]
 x0, y0 = min(b[0] for b in grid), min(b[1] for b in grid); x1, y1 = max(b[2] for b in grid), max(b[3] for b in grid)
 tiles = [sh("ffmpeg", "-v", "error", "-i", f"{OUT}/{f}", "-vf", f"crop={x1-x0}:{y1-y0}:{x0}:{y0},scale=80:40,format=gray", "-f", "rawvideo", "-", binary=True)
          for f in sorted(os.listdir(OUT)) if "-transitions-" in f]
-print("gap transition previews move by", round(far(*tiles), 1), "contrast", max(tiles[0]) - min(tiles[0]))
-if far(*tiles) < .7: failures.append("the transition previews stand still")
+moved = max(far(tiles[0], t) for t in tiles[1:]); print("gap transition previews move by", round(moved, 1), "contrast", max(tiles[0]) - min(tiles[0]))
+if moved < .7: failures.append("the transition previews stand still")
 if [t for t, _ in nodes() if t == "None"] == []: failures.append("no None tile")
 tap("^Mix$"); time.sleep(4); seen("mix"); tap("^Done$"); time.sleep(2)
 seam(2); pick("iris"); time.sleep(3); seen("iris"); tap("^Done$"); time.sleep(2)
