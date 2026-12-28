@@ -390,9 +390,9 @@ class VideoPicture(context: Context, uri: Uri, private val blit: Program, maxSid
         arrived.drainPermits()
         codec.releaseOutputBuffer(buffer, true)
         shown = us
-        val t = System.nanoTime()
+        val asked = System.nanoTime()
         val there = arrived.tryAcquire(if (patience > 0) 150 else 3000, TimeUnit.MILLISECONDS)
-        busy?.add("of that, waiting for the picture of the decoder", System.nanoTime() - t)
+        busy?.add("of that, waiting for the picture of the decoder", System.nanoTime() - asked)
         if (!there) return false
         input.updateTexImage()
         input.getTransformMatrix(matrix)
