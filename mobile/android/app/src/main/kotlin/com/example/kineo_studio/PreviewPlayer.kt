@@ -127,6 +127,7 @@ class PreviewPlayer(activity: Activity, messenger: BinaryMessenger, private val 
 
             /** The longest time in which no new frame of a video came, even when the picture was drawn again. */
             private fun count() {
+                if (!moving && compositor?.fresh != false && position != startedAt) { moving = true; Log.i("Cutvex", "moving after ${(System.nanoTime() - pressed) / 1000000} ms") }
                 val n = System.nanoTime()
                 if (compositor?.fresh != false) {
                     val ms = (n - freshAt) / 1000000
@@ -280,6 +281,7 @@ class PreviewPlayer(activity: Activity, messenger: BinaryMessenger, private val 
         }
 
         private var pressed = 0L
+        private var moving = true; private var startedAt = 0L; private var said = false
         /** Sound and picture begin together: as long as the first frame is not there, the sound waits as well, but not for long. */
         private val begin = object : Runnable {
             override fun run() {
@@ -300,7 +302,7 @@ class PreviewPlayer(activity: Activity, messenger: BinaryMessenger, private val 
         fun play(us: Long, range: Pair<Long, Long>?) = onDrawing {
             stopSound()
             loop = range?.takeIf { it.second - it.first > 60000 }; gl.removeCallbacks(exact); gl.removeCallbacks(ahead); light.plays(true)
-            pressed = System.nanoTime(); compositor?.busy?.clear(); position = us; waiting = true
+            pressed = System.nanoTime(); compositor?.busy?.clear(); position = us; waiting = true; moving = false; startedAt = us
             compositor?.repeat(loop, forget = loop == null)
             begin.run()
         }
@@ -370,6 +372,7 @@ class PreviewPlayer(activity: Activity, messenger: BinaryMessenger, private val 
 
         private fun send(ended: Boolean = false, error: String? = null) {
             told = System.nanoTime()
+            if (said != (speaker != null)) { said = !said; Log.i("Cutvex", "button says ${if (said) "playing" else "still"}") }
             // The place that can be heard now, not the one that was drawn: drawing takes a different time for every frame.
             val s = speaker; val now = if (s != null && loop == null) minOf(maxOf(s.positionUs(), position), timeline?.durationUs ?: position) else position
             val m = mapOf("posUs" to now, "playing" to (speaker != null), "ended" to ended, "error" to error, "heavy" to (speaker != null && effort > 22f),
