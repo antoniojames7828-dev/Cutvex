@@ -144,9 +144,9 @@ class PreviewPlayer(activity: Activity, messenger: BinaryMessenger, private val 
                 val s = speaker ?: return
                 val t = timeline ?: return
                 val now = s.positionUs(); var rest = 0L
-                if (s.rounds() > 0) { compositor?.again = true; compositor?.widen(t) }
+                if (s.rounds() > 0) { compositor?.again = true; compositor?.fill(t) }
                 // The frames of the piece are all kept by now, and the video chip has nothing to do.
-                if (s.rounds() >= 3 && !lent && compositor?.widened != false) { lent = true; light.plays(false) }
+                if (s.rounds() >= 3 && !lent && compositor?.complete != false) { lent = true; light.plays(false) }
                 if (loop == null && now >= t.durationUs) {
                     position = t.durationUs
                     stopSound()
@@ -228,20 +228,23 @@ class PreviewPlayer(activity: Activity, messenger: BinaryMessenger, private val 
                 val there = try { draw() && compositor?.fresh != false } catch (e: Exception) { true } finally { compositor?.live = false }
                 if (!there) { gl.postDelayed(again, 12); return@Runnable }
             }
-            gl.removeCallbacks(ahead); gl.postDelayed(ahead, 5)
+            rest(); gl.postDelayed(ahead, 5)
             if (!closed && speaker == null && !waiting) try { val t = System.nanoTime(); compositor?.busy?.clear(); draw(); stall("still", System.nanoTime() - t) }
             catch (e: Exception) { Log.e("Cutvex", "preview", e); send(error = e.message ?: e.javaClass.simpleName) }
         }
 
-        private val again = Runnable { exact.run() }
+        private val again = Runnable { exact.run() }; private val more = Runnable { ahead.run() }
         private var patient = 0L
+        private fun rest() { gl.removeCallbacks(ahead); gl.removeCallbacks(more) }
         private fun soon(ms: Long) { calm(); patient = System.nanoTime() + 1500000000L; gl.postDelayed(exact, ms) }
         private fun calm() { gl.removeCallbacks(exact); gl.removeCallbacks(again) }
 
         /** Everything for pressing play is laid ready while the video stands still. */
-        private val ahead = Runnable {
+        private val ahead: Runnable = Runnable {
             val t = timeline
-            if (!closed && speaker == null && !waiting && t != null && egl?.attached == true) try { compositor?.preroll(t, position.coerceIn(0, maxOf(0, t.durationUs - 1000)), maxOf(width, height)) } catch (e: Exception) { Log.w("Cutvex", "preparing", e) }
+            if (!closed && speaker == null && !waiting && t != null && egl?.attached == true) try {
+                if (compositor?.preroll(t, position.coerceIn(0, maxOf(0, t.durationUs - 1000)), maxOf(width, height), System.nanoTime() < patient) == false) gl.postDelayed(more, 15)
+            } catch (e: Exception) { Log.w("Cutvex", "preparing", e) }
         }
 
         private val weak = Phone.weak(context)
@@ -274,7 +277,7 @@ class PreviewPlayer(activity: Activity, messenger: BinaryMessenger, private val 
         fun seek(us: Long, hurry: Boolean, number: Long?, done: () -> Unit) {
             onDrawing {
                 turn = number ?: turn
-                stopSound(); position = us; compositor?.repeat(null); calm(); gl.removeCallbacks(ahead); light.rest(900)
+                stopSound(); position = us; compositor?.repeat(null); calm(); rest(); light.rest(900)
                 val began = System.nanoTime(); compositor?.busy?.clear()
                 compositor?.hurry = hurry; compositor?.live = true
                 try { draw() } finally { compositor?.hurry = false; compositor?.live = false }
@@ -321,7 +324,7 @@ class PreviewPlayer(activity: Activity, messenger: BinaryMessenger, private val 
 
         private fun start(us: Long, range: Pair<Long, Long>?) {
             stopSound()
-            loop = range?.takeIf { it.second - it.first > 60000 }; calm(); gl.removeCallbacks(ahead); light.plays(true)
+            loop = range?.takeIf { it.second - it.first > 60000 }; calm(); rest(); light.plays(true)
             pressed = System.nanoTime(); compositor?.busy?.clear(); waiting = true; moving = false
             compositor?.repeat(loop, forget = loop == null)
             position = loop?.let { l -> timeline?.let { compositor?.soonest(it, l) } } ?: us; startedAt = position
@@ -332,7 +335,7 @@ class PreviewPlayer(activity: Activity, messenger: BinaryMessenger, private val 
             stopSound()
             position = us
             speaker = timeline?.let { t -> compositor?.busy?.with("starting the sound") { Speaker(mixer, t, us, loop) } ?: Speaker(mixer, t, us, loop) }
-            compositor?.repeat(loop, forget = loop == null); light.plays(true); lent = false; gl.removeCallbacks(ahead)
+            compositor?.repeat(loop, forget = loop == null); light.plays(true); lent = false; rest()
             compositor?.live = true
         }
 
@@ -354,7 +357,7 @@ class PreviewPlayer(activity: Activity, messenger: BinaryMessenger, private val 
             screen.removeFrameCallback(step)
             speaker?.stop()
             gl.removeCallbacks(begin)
-            if (speaker != null || waiting) { light.plays(false); gl.removeCallbacks(ahead); gl.postDelayed(ahead, 250) }
+            if (speaker != null || waiting) { light.plays(false); rest(); gl.postDelayed(ahead, 250) }
             waiting = false; speaker = null
             compositor?.live = false
         }

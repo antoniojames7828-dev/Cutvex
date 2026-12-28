@@ -78,12 +78,11 @@ class Compositor(private val context: Context, private val exporting: Boolean = 
     var again = false
     private var apart = 30000L
     private var turn = 0L          // counts looks into the film, so that the frame nobody used for longest makes room
-    private var gapAt = 0L         // when a frame was missing the last time
 
     /** The frames are kept when the piece stops or changes, because the next style is mostly tried on the same ones. [forget] lets go of them. */
     fun repeat(range: Pair<Long, Long>?, forget: Boolean = false) {
         val fits = range?.takeIf { it.second - it.first <= 7000000 }
-        if (fits != piece) { piece = fits; again = false; wide.clear(); widened = false }
+        if (fits != piece) { piece = fits; again = false; walks = null; complete = false }
         // Both videos of a long transition must fit.
         if (fits != null) apart = maxOf(30000L, (fits.second - fits.first) * 2 / FILM)
         if (forget) { film.values.forEach { all -> all.values.forEach { it.tex.release() } }; film.clear() }
@@ -106,7 +105,8 @@ class Compositor(private val context: Context, private val exporting: Boolean = 
     /** The kept frame for a moment, or null when it must be decoded. */
     private fun kept(key: String, us: Long): Tex? {
         val (at, k) = nearest(key, us) ?: return null
-        if (!covered(key, us) && !(again && kotlin.math.abs(at - us) < maxOf(110000L, apart))) { if (again) gapAt = System.nanoTime(); return null }
+        // From the second round on the decoders fill the gaps in their own order, see [fill].
+        if (!covered(key, us) && !(again && kotlin.math.abs(at - us) < 700000L)) return null
         keptUs = at; k.used = ++turn; return k.tex
     }
 
@@ -143,38 +143,41 @@ class Compositor(private val context: Context, private val exporting: Boolean = 
         return (0 until layers.length()).map { layers.getJSONObject(it) }.filter { it.getInt("trackIndex") == 0 }
     }
 
-    private class Wide(val key: String, var at: Long, val to: Long)
-    private val wide = ArrayList<Wide>()
-    var widened = false; private set
-    private var widerNs = 0L
+    private class Walk(val key: String, var at: Long, val to: Long) { var time = -1L; var since = System.nanoTime(); var there = false }
+    private var walks: ArrayList<Walk>? = null
+    /** Everything is kept: the decoders have nothing more to do for this piece. */
+    var complete = false; private set
 
     /**
-     * While a piece repeats from its kept frames, the decoders have time: the half second before and after it is kept too. A
-     * transition or a longer one chosen next moves the clips closer together and then finds its frames there.
+     * While a piece repeats from its kept frames, the decoders have time. They go through it once more at their own speed, so that
+     * frames for which the first round was too fast are there as well, and half a second before and after it: a transition or a
+     * longer one chosen next moves the clips closer together and then finds its frames ready.
      */
-    fun widen(timeline: NativeTimeline) {
+    fun fill(timeline: NativeTimeline) {
         val p = piece ?: return
-        if (widened || !again) return
+        if (complete || !again) return
         val now = System.nanoTime()
-        if (now - gapAt < 700000000L) return   // the decoders still fill a gap
-        if (wide.isEmpty()) {
-            val a = main(timeline, p.first).firstOrNull(); val b = main(timeline, p.second - 1000).lastOrNull()
-            fun video(l: JSONObject?) = l?.takeIf { it.getString("type") == "video" && !it.optBoolean("reversed") }?.let { key(it) }?.takeIf { pictures[it] is Reel && !film[it].isNullOrEmpty() }
-            if (film.values.sumOf { it.size } + 40 <= FILM) {
-                video(b)?.let { k -> film[k]!!.lastKey().let { wide.add(Wide(k, it, it + 550000)) } }
-                video(a)?.let { k -> film[k]!!.firstKey().let { if (it > 40000) wide.add(Wide(k, maxOf(0, it - 550000), it)) } }
+        val all = walks ?: ArrayList<Walk>().also { list ->
+            walks = list
+            fun video(l: JSONObject?) = l?.takeIf { it.getString("type") == "video" && !it.optBoolean("reversed") }?.takeIf { l -> key(l)?.let { pictures[it] is Reel && !film[it].isNullOrEmpty() } == true }
+            val a = video(main(timeline, p.first).firstOrNull()); val b = video(main(timeline, p.second - 1000).lastOrNull())
+            val more = if ((p.second - p.first) * 2 / apart + 40 <= FILM) 550000L else 0L
+            // The later clip first: its decoder stands nearest to where it has to go.
+            for (l in listOfNotNull(b, a)) { val k = key(l)!!
+                if (list.any { it.key == k }) continue
+                val ks = film[k]!!
+                list.add(Walk(k, maxOf(0, (if (l === a) minOf(ks.firstKey(), l.getLong("sourceTimeUs")) - more else ks.firstKey())), ks.lastKey() + if (l === b) more else 0L))
             }
-            if (wide.isEmpty()) { widened = true; return }
-            widerNs = now
         }
-        val w = wide.first(); val r = pictures[w.key] as? Reel
-        val t = r?.live(w.at) { at, tex -> keep(w.key, at, tex) }
-        val there = t != null && kotlin.math.abs(r.time - w.at) < 200000
-        if (there) keep(w.key, r!!.time, t!!)
-        // Time goes on as soon as the video has arrived there, or when it does not come at all.
-        if (there || now - widerNs > 1500000000L) w.at += minOf(50000L, (now - widerNs) / 1000)
-        if (there) widerNs = now
-        if (r == null || w.at >= w.to) { wide.removeAt(0); widerNs = now; if (wide.isEmpty()) widened = true }
+        val w = all.firstOrNull() ?: run { complete = true; return }
+        val r = pictures[w.key] as? Reel ?: run { all.remove(w); return }
+        if (w.time < 0) { w.time = r.time; w.since = now }
+        val t = r.live(w.at) { at, tex -> keep(w.key, at, tex) }
+        if (t != null && r.time != w.time && kotlin.math.abs(r.time - w.at) < 300000) {
+            keep(w.key, r.time, t)
+            w.time = r.time; w.since = now; w.there = true; w.at = maxOf(w.at, r.time) + 34000
+        } else if (now - w.since > if (w.there) 500000000L else 3000000000L) w.at = Long.MAX_VALUE   // the end of the video, or it does not come
+        if (w.at > w.to) all.remove(w)
     }
 
     /** A clip cannot be read at all. */
@@ -698,23 +701,27 @@ class Compositor(private val context: Context, private val exporting: Boolean = 
      * While the video stands still: the frames that follow are laid ready, and the next clip is opened with its first frames, however
      * far away it is. Pressing play then finds everything there, and no decoder has to be opened in the middle of it.
      */
-    fun preroll(timeline: NativeTimeline, us: Long, side: Int) {
-        if (reels == null) return
+    fun preroll(timeline: NativeTimeline, us: Long, side: Int, patient: Boolean): Boolean {
+        if (reels == null) return true
         val layers = timeline.frameAt(us).getJSONArray("layers")
+        var short = false
         for (i in 0 until layers.length()) {
             val l = layers.getJSONObject(i)
-            if (l.getString("type") == "video" && !l.optBoolean("reversed")) (pictures[key(l)] as? Reel)?.warm(l.getLong("sourceTimeUs"))
+            if (l.getString("type") == "video" && !l.optBoolean("reversed")) (pictures[key(l)] as? Reel)?.let { it.warm(l.getLong("sourceTimeUs")); if (it.ahead < 4) short = true }
         }
-        val (k, at) = next(timeline, us) ?: return
+        // First what is needed first: some phones can do nothing else while another decoder opens.
+        if (short && patient) return false
+        val (k, at) = next(timeline, us) ?: return true
         val r = pictures[k]
-        if (k in broken || k in failed || r != null && r !is Reel || (0 until layers.length()).any { key(layers.getJSONObject(it)) == k }) return
+        if (k in broken || k in failed || r != null && r !is Reel || (0 until layers.length()).any { key(layers.getJSONObject(it)) == k }) return true
         val soon = timeline.frameAt(at).getJSONArray("layers")
-        val l = (0 until soon.length()).map { soon.getJSONObject(it) }.firstOrNull { key(it) == k } ?: return
+        val l = (0 until soon.length()).map { soon.getJSONObject(it) }.firstOrNull { key(it) == k } ?: return true
         if (r is Reel) {
-            if (!r.original || copies?.of(l.getString("source")) == null) { if (!l.optBoolean("reversed")) r.warm(l.getLong("sourceTimeUs")); return }
+            if (!r.original || copies?.of(l.getString("source")) == null) { if (!l.optBoolean("reversed")) r.warm(l.getLong("sourceTimeUs")); return true }
             pictures.remove(k)!!.release()
         }
         begin(timeline, l, k, at, at, side)
+        return true
     }
 
     /** Closes decoders that are no longer needed and opens the ones needed within the next seconds, without holding up the picture. */

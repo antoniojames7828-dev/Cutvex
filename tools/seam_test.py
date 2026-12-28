@@ -41,6 +41,10 @@ def told(name):
     worst = max(new, key=lambda x: x[1]) if new else (0, -1, 0)
     starts = [int(x) for x in re.findall(r"moving after (\d+) ms", log)]; flicker = len(re.findall("button says still", log))
     print(f"gap SEAM {part} {name}: moving {starts} ms after play; the button said Play {flicker} times; {sum(n[0] for n in new)} new frames, longest stop {worst[1]} ms at {worst[2] / 1000:.1f} s; stops over 0.2 s: {len(stops)}, together {sum(s[0] for s in stops)} ms", stops[:12], flush=True)
+    why = {}
+    for l in re.findall(r"stall \{stall=\{kind=play.*?why=\[(.*?)\], size", log):
+        for w, ms in re.findall(r"\[?\[([^\[\],]+), (\d+)\]", l): why[w] = why.get(w, 0) + int(ms)
+    print("gap WHY", part, name, sorted(why.items(), key=lambda x: -x[1])[:5], flush=True)
     return worst[1]
 
 
