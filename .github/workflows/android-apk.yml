@@ -25,6 +25,7 @@ jobs:
       - uses: actions/setup-java@v5
         with:
           distribution: temurin
+          cache: gradle
           java-version: '17'
       - uses: subosito/flutter-action@v2
         with:
@@ -73,6 +74,7 @@ jobs:
       - uses: actions/setup-java@v5
         with:
           distribution: temurin
+          cache: gradle
           java-version: '17'
       - uses: subosito/flutter-action@v2
         with:
