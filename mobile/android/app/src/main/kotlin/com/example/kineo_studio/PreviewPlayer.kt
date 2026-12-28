@@ -104,6 +104,7 @@ class PreviewPlayer(activity: Activity, messenger: BinaryMessenger, private val 
         private var shownFrames = 0; private var lateFrames = 0L; private var drawNs = 0L
 
         /** Called with every refresh of the screen, so that each frame stays on it for the same time. */
+        private var lent = false
         private var ticked = 0L; private var stood = 0
 
         /** Tells the speed report about a stop and what it was spent on. */
@@ -111,11 +112,11 @@ class PreviewPlayer(activity: Activity, messenger: BinaryMessenger, private val 
             val b = compositor?.busy ?: return
             if (ns > 200000000L && stood < 60) {
                 stood++
-                val m = mapOf("stall" to mapOf("kind" to kind, "ms" to (ns / 1000000).toInt(), "posUs" to position, "why" to b.told(ns), "size" to "${width}x$height"))
+                val m = mapOf("stall" to mapOf("kind" to kind, "ms" to (ns / 1000000).toInt(), "posUs" to position, "why" to b.told(ns), "size" to "${width}x$height", "videos" to compositor!!.videos()))
                 Log.i("Cutvex", "stall $m")
                 main.post { if (!closed) sink?.success(m) }
             }
-            b.clear()
+            b.clear(); compositor?.calm()
         }
 
         private val step = object : android.view.Choreographer.FrameCallback {
@@ -129,6 +130,7 @@ class PreviewPlayer(activity: Activity, messenger: BinaryMessenger, private val 
                 val n = System.nanoTime()
                 if (compositor?.fresh != false) {
                     val ms = (n - freshAt) / 1000000
+                    if (shownFrames > 0 || ms > 200) stall(if (freshFrames == 0) "start" else "play", n - freshAt)
                     if (ms > 200) Log.i("Cutvex", "no new frame for $ms ms at ${position / 1000}")
                     if (ms > still) { still = ms; stillAt = position / 1000 }
                     freshAt = n; freshFrames++
@@ -140,6 +142,8 @@ class PreviewPlayer(activity: Activity, messenger: BinaryMessenger, private val 
                 val t = timeline ?: return
                 val now = s.positionUs(); var rest = 0L
                 if (s.rounds() > 0) compositor?.again = true
+                // The frames of the piece are all kept by now, and the video chip has nothing to do.
+                if (s.rounds() >= 3 && !lent) { lent = true; light.plays(false) }
                 if (loop == null && now >= t.durationUs) {
                     position = t.durationUs
                     stopSound()
@@ -156,7 +160,7 @@ class PreviewPlayer(activity: Activity, messenger: BinaryMessenger, private val 
                     if (!draw()) { compositor?.let { it.busy.add(it.why, gone) }; if (System.nanoTime() - told > 100000000L) send(); screen.postFrameCallback(this); return }
                     drawn = frame; count()
                     val end = System.nanoTime()
-                    if (before > 0) { stall(if (shownFrames == 0) "start" else "play", end - before); longest = maxOf(longest, end - before); if (end - before > 100000000L) stalls++ }
+                    if (before > 0) { longest = maxOf(longest, end - before); if (end - before > 100000000L) stalls++ }
                     before = end; shownFrames++; lateFrames += skipped; drawNs += System.nanoTime() - began; rest = (end - began) / 1000000
                 }
                 if (System.nanoTime() - told > 100000000L) send()
@@ -187,10 +191,12 @@ class PreviewPlayer(activity: Activity, messenger: BinaryMessenger, private val 
                 val next = NativeTimeline(json)
                 timeline?.release()
                 timeline = next
+                light.want(next.project)
                 if (egl == null) egl = Egl()
                 val e = egl!!
                 if (compositor == null) compositor = Compositor(context).also { c ->
                     OneChip.look(context)
+                    c.reels = e; c.copies = light
                     c.onProblem = { send(error = it) }; c.weak = weak
                     c.maker = Maker(e) { onDrawing { if (speaker == null) draw() } }
                 }
@@ -210,11 +216,20 @@ class PreviewPlayer(activity: Activity, messenger: BinaryMessenger, private val 
 
         /** The picture as it is, however long it takes. */
         private val exact = Runnable {
+            gl.removeCallbacks(ahead); gl.postDelayed(ahead, 150)
             if (!closed && speaker == null) try { val t = System.nanoTime(); compositor?.busy?.clear(); draw(); stall("still", System.nanoTime() - t) }
             catch (e: Exception) { Log.e("Cutvex", "preview", e); send(error = e.message ?: e.javaClass.simpleName) }
         }
 
+        /** Everything for pressing play is laid ready while the video stands still. */
+        private val ahead = Runnable {
+            val t = timeline
+            if (!closed && speaker == null && t != null && egl?.attached == true) try { compositor?.preroll(t, position.coerceIn(0, maxOf(0, t.durationUs - 1000)), maxOf(width, height)) } catch (e: Exception) { Log.w("Cutvex", "preparing", e) }
+        }
+
         private val weak = Phone.weak(context)
+        /** A new light copy: the video that stands still is read from it from now on. */
+        private val light = LightCopies(context, if (weak) 540 else 720) { gl.post { if (!closed && speaker == null) { gl.removeCallbacks(exact); gl.postDelayed(exact, 30) } } }
         private var want = 720     // as many pixels as the picture has on the screen, so that it is sharp there
         // What this phone can draw in time while playing, remembered from last time.
         private val memory = context.getSharedPreferences("preview", Context.MODE_PRIVATE)
@@ -241,12 +256,12 @@ class PreviewPlayer(activity: Activity, messenger: BinaryMessenger, private val 
 
         fun seek(us: Long, hurry: Boolean, done: () -> Unit) {
             onDrawing {
-                stopSound(); position = us; compositor?.repeat(null); gl.removeCallbacks(exact)
+                stopSound(); position = us; compositor?.repeat(null); gl.removeCallbacks(exact); gl.removeCallbacks(ahead); light.rest(900)
                 val began = System.nanoTime(); compositor?.busy?.clear()
                 compositor?.hurry = hurry; compositor?.live = hurry
                 try { draw() } finally { compositor?.hurry = false; compositor?.live = false }
                 stall(if (hurry) "scroll" else "still", System.nanoTime() - began)
-                if (!hurry) send()
+                if (!hurry) { send(); gl.postDelayed(ahead, 150) }
             }
             gl.post { main.post(done) }
         }
@@ -270,7 +285,7 @@ class PreviewPlayer(activity: Activity, messenger: BinaryMessenger, private val 
             stopSound()
             position = us
             speaker = timeline?.let { t -> compositor?.busy?.with("starting the sound") { Speaker(mixer, t, us, loop) } ?: Speaker(mixer, t, us, loop) }
-            compositor?.repeat(loop)
+            compositor?.repeat(loop, forget = loop == null); light.plays(true); lent = false; gl.removeCallbacks(ahead)
             compositor?.live = true
         }
 
@@ -291,6 +306,7 @@ class PreviewPlayer(activity: Activity, messenger: BinaryMessenger, private val 
             freshFrames = 0; still = 0; shownFrames = 0; lateFrames = 0; drawNs = 0; before = 0; stalls = 0; longest = 0
             screen.removeFrameCallback(step)
             speaker?.stop()
+            if (speaker != null) { light.plays(false); gl.removeCallbacks(ahead); gl.postDelayed(ahead, 250) }
             speaker = null
             compositor?.live = false
         }
@@ -339,6 +355,7 @@ class PreviewPlayer(activity: Activity, messenger: BinaryMessenger, private val 
         fun close() {
             if (closed) return
             closed = true
+            light.release()
             producer.setCallback(null)
             gl.post {
                 stopSound()

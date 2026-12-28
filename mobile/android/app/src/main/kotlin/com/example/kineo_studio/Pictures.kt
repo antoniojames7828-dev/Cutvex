@@ -113,6 +113,8 @@ class VideoPicture(context: Context, uri: Uri, private val blit: Program, maxSid
     private val matrix = FloatArray(16)
     private val upright: FloatArray
     val frameUs: Long
+    /** The size of the file, in words. */
+    val size: String
     private val width: Int
     private val height: Int
     override val limit = maxSide
@@ -147,6 +149,7 @@ class VideoPicture(context: Context, uri: Uri, private val blit: Program, maxSid
             if (f.containsKey(a) && f.containsKey(b)) f.getInteger(b) - f.getInteger(a) + 1 else f.getInteger(k)
         val w = edge("crop-left", "crop-right", MediaFormat.KEY_WIDTH)
         val h = edge("crop-top", "crop-bottom", MediaFormat.KEY_HEIGHT)
+        size = "${w}x$h"
         val scale = minOf(1f, maxSide.toFloat() / maxOf(w, h))
         reduced = scale < 1f
         spread = if (scale < .67f) .25f else 0f
@@ -201,6 +204,53 @@ class VideoPicture(context: Context, uri: Uri, private val blit: Program, maxSid
             if (held >= 0) codec.releaseOutputBuffer(held, false)
             held = waiting; heldUs = waitingUs; waiting = -1
         }
+    }
+
+    // ---- for a thread that works ahead and lays the frames in a row ----
+
+    val wide get() = width
+    val high get() = height
+    /** All frames up to the end of the file were given. */
+    val over get() = outputDone && waiting < 0 && held < 0
+    private var lastNs = 0L
+
+    /** The frames from a moment on are wanted, one after the other. */
+    fun go(us: Long) { jump(us); lastNs = System.nanoTime() + 350000000L }
+
+    /**
+     * The next frame that is not over at [from], drawn into a picture of the caller. Null when there is none before [until], or at the end.
+     * A decoder that is too slow gives a late frame now and then, unless [late] is false: late pictures still move.
+     */
+    fun following(from: () -> Long, until: Long, late: Boolean = true, into: () -> Tex): Pair<Long, Tex>? {
+        shown = -1; base = -1; aheadUs = -1   // whoever asks for a single frame afterwards begins with a jump
+        while (next(until)) {
+            val want = from()
+            if (waitingUs + frameUs * 9 / 10 <= want && !(late && System.nanoTime() - lastNs > 100000000L)) {
+                if (held >= 0) codec.releaseOutputBuffer(held, false)
+                held = waiting; heldUs = waitingUs; waiting = -1
+                if (late && want > passed + 700000) skip(want)
+                continue
+            }
+            if (held >= 0) { codec.releaseOutputBuffer(held, false); held = -1 }
+            val t = into(); val us = waitingUs
+            lastNs = System.nanoTime()
+            if (show(t)) return us to t
+            check(late) { "a frame did not come" }
+            t.release(); return null
+        }
+        if (!outputDone || held < 0) return null
+        // The last frame stays to the end, however long that is.
+        val t = into(); val h = held; held = -1
+        return if (show(t, h, heldUs)) heldUs to t else { t.release(); null }
+    }
+
+    /** Goes on from a later key frame when there is one between what was decoded and [us]. */
+    private fun skip(us: Long) {
+        if (us < tried + 500000) return
+        tried = us
+        val at = extractor.sampleTime; val key = keyBefore(us)
+        if (key > maxOf(at, passed) + 200000) { val n = lastNs; jump(us); tried = us; lastNs = n }
+        else if (at >= 0) { extractor.seekTo(at, MediaExtractor.SEEK_TO_PREVIOUS_SYNC); while (extractor.sampleTime.let { t -> t >= 0 && t != at } && extractor.advance()) {} }
     }
 
     /** The key frame from which a moment can be decoded. */

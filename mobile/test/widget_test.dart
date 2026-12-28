@@ -1197,10 +1197,10 @@ Object? fx(Clip c) => (c.look['effect'] as Map?)?['id'];
 
   test('the speed report names every stop with its cause', () {
     final f = File('${Directory.systemTemp.createTempSync().path}/speed.json')
-      ..writeAsStringSync('{"stalls":[{"kind":"play","ms":2500,"posUs":210000000,"why":[["decoding the video",1900],["drawing a text or sticker",300]],"doing":"play","panel":"transition"},{"kind":"screen","ms":310,"why":[["drawing the screen",300]],"doing":"scroll"}]}');
+      ..writeAsStringSync('{"stalls":[{"kind":"play","ms":2500,"posUs":210000000,"why":[["decoding the video",1900],["drawing a text or sticker",300]],"videos":["light copy, 5 frames ready"],"doing":"play","panel":"transition"},{"kind":"screen","ms":310,"why":[["drawing the screen",300]],"doing":"scroll"}]}');
     final told = Speed.told(f)!;
     expect(told, contains('Stops over 0.2 s: 2'));
-    expect(told, contains('at 3:30 video stopped while playing, 2500 ms, panel transition (decoding the video 1900 ms, drawing a text or sticker 300 ms)'));
+    expect(told, contains('at 3:30 video stopped while playing, 2500 ms, panel transition, video from light copy, 5 frames ready (decoding the video 1900 ms, drawing a text or sticker 300 ms)'));
     expect(told, contains('app stood still, 310 ms, while: Scrolling'));
   });
 

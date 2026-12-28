@@ -68,6 +68,7 @@ class Exporter(activity: Activity, messenger: BinaryMessenger) {
         private val file = File(call.argument<String>("path")!!)
 
         override fun run() {
+            LightCopies.exporting = true
             var event: Map<String, Any?>? = null
             val raw = File(file.path + ".raw")
             try {
@@ -81,7 +82,7 @@ class Exporter(activity: Activity, messenger: BinaryMessenger) {
                 Log.e("Cutvex", "export", e)
                 file.delete()
                 event = mapOf("state" to "error", "message" to (e.message ?: e.javaClass.simpleName))
-            } finally { raw.delete() }
+            } finally { raw.delete(); LightCopies.exporting = false }
             main.post {
                 job = null
                 activity.window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)

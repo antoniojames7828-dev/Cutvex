@@ -171,10 +171,12 @@ object OneChip {
 class Busy {
     private val spent = LinkedHashMap<String, Long>()
     inline fun <T> with(what: String, work: () -> T): T { val t = System.nanoTime(); try { return work() } finally { add(what, System.nanoTime() - t) } }
-    fun add(what: String, ns: Long) { spent[what] = (spent[what] ?: 0L) + ns }
-    fun clear() = spent.clear()
+    @Synchronized fun add(what: String, ns: Long) { spent[what] = (spent[what] ?: 0L) + ns }
+    @Synchronized fun clear() = spent.clear()
+    /** The longest one, in ms. */
+    @Synchronized fun most(): Pair<String, Int>? = spent.entries.maxByOrNull { it.value }?.let { it.key to (it.value / 1000000).toInt() }
     /** The longest three, in ms, and what is left of the whole time. */
-    fun told(wholeNs: Long): List<List<Any>> {
+    @Synchronized fun told(wholeNs: Long): List<List<Any>> {
         val top = spent.entries.sortedByDescending { it.value }.take(3).filter { it.value > 20000000 }.map { listOf<Any>(it.key, (it.value / 1000000).toInt()) }
         val rest = (wholeNs - spent.values.sum()) / 1000000
         return if (rest > 50) top + listOf(listOf<Any>("the phone was busy with something else", rest.toInt())) else top

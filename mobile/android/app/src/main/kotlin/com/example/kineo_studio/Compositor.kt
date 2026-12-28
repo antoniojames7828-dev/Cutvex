@@ -42,6 +42,21 @@ class Compositor(private val context: Context, private val exporting: Boolean = 
     /** Prepares styles beside the drawing. Without it each is made when it is first used. */
     var maker: Maker? = null
         set(v) { field = v; effects.maker = v }
+    /** Given for the preview: videos are then read on threads of their own, from light copies where there are some. */
+    var reels: Egl? = null
+    var copies: LightCopies? = null
+    private val rooms = ArrayList<Room>(); private val empty = ArrayList<Room>()
+
+    private fun reel(l: JSONObject, maxSide: Int): Reel {
+        val source = l.getString("source")
+        val room = synchronized(empty) { empty.removeLastOrNull() } ?: Room(context, reels!!).also { rooms.add(it) }
+        return Reel(context, Uri.parse(source), copies?.of(source), room, maxSide) { synchronized(empty) { empty.add(it) } }
+    }
+
+    /** What the videos are read from and what kept their threads busy, for the speed report. */
+    fun videos(): List<String> = pictures.values.filterIsInstance<Reel>().map { r -> r.about + (r.busy.most()?.takeIf { it.second > 40 }?.let { ", ${it.first} ${it.second} ms" } ?: "") + ", ${r.ahead} frames ready" }
+    fun calm() = pictures.values.forEach { (it as? Reel)?.busy?.clear() }
+
     private var tidied = Long.MIN_VALUE / 2
     private var background: Pair<String, Tex>? = null
 
@@ -60,29 +75,40 @@ class Compositor(private val context: Context, private val exporting: Boolean = 
     private var piece: Pair<Long, Long>? = null
     /** Set from the second round on. */
     var again = false
+    private var apart = 30000L
 
-    fun repeat(range: Pair<Long, Long>?) {
+    /** The frames are kept when the piece stops, because the next style is mostly tried on the same one. [forget] lets go of them. */
+    fun repeat(range: Pair<Long, Long>?, forget: Boolean = false) {
         val fits = range?.takeIf { it.second - it.first <= 7000000 }
-        if (fits == piece) return
-        piece = fits; again = false
-        film.values.forEach { all -> all.values.forEach { it.release() } }; film.clear()
+        if (fits != piece) { piece = fits; again = false; filming.clear() }
+        if (fits != null) apart = maxOf(30000L, (fits.second - fits.first) / 80)
+        if (forget) { film.values.forEach { all -> all.values.forEach { it.release() } }; film.clear() }
     }
+
+    /** Another piece needs the room of frames it does not use itself. */
+    private fun room(key: String, us: Long): Boolean {
+        if (film.values.sumOf { it.size } < 96) return true
+        val other = film.entries.firstOrNull { it.key != key && it.key !in filming && it.value.isNotEmpty() }?.value ?: film[key]?.takeIf { kotlin.math.abs(it.lastKey() - us) > 5000000 || kotlin.math.abs(it.firstKey() - us) > 5000000 } ?: return false
+        val k = if (kotlin.math.abs(other.lastKey() - us) > kotlin.math.abs(other.firstKey() - us)) other.lastKey() else other.firstKey()
+        other.remove(k)?.release(); return true
+    }
+    private val filming = HashSet<String>()
 
     /** The kept frame for a moment, or null when it must be decoded. */
     private fun kept(key: String, us: Long): Tex? {
         val all = film[key] ?: return null
         val a = all.floorEntry(us + 4000); val b = all.higherEntry(us + 4000)
         val near = if (a == null) b else if (b == null || us - a.key <= b.key - us) a else b
-        keptUs = near?.key ?: 0; return near?.takeIf { kotlin.math.abs(it.key - us) < (if (again) 350000 else 12000) }?.value
+        keptUs = near?.key ?: 0; return near?.takeIf { kotlin.math.abs(it.key - us) < (if (again) maxOf(110000L, apart) else 12000L) }?.value
     }
 
     private fun keep(key: String, us: Long, t: Tex) {
-        val range = piece ?: return
+        if (piece == null) return
+        filming.add(key)
         val all = film.getOrPut(key) { java.util.TreeMap() }
         // At most about 90 pictures of 360 by 640 with 2 bytes for each dot: some 40 MB.
-        val apart = maxOf(30000L, (range.second - range.first) / 80)
         all.floorKey(us)?.let { if (us - it < apart - 5000) return }; all.ceilingKey(us)?.let { if (it - us < apart - 5000) return }
-        if (film.values.sumOf { it.size } >= 96) return
+        if (!room(key, us)) return
         val k = minOf(1f, 360f / minOf(t.width, t.height))
         val copy = Tex(maxOf(2, (t.width * k).toInt()), maxOf(2, (t.height * k).toInt()), small = true)
         copy.target(); glDisable(GL_BLEND); simple(t.id).draw()
@@ -121,9 +147,14 @@ class Compositor(private val context: Context, private val exporting: Boolean = 
         val seam = main.firstOrNull { it.has("transition") }?.getJSONObject("transition")
         if (seam != null && main.size == 2) {
             val a = pool.take(w, h); val b = pool.take(w, h)
-            scene(main[0], bg, a, used); scene(main[1], bg, b, used)
+            scene(main[0], bg, a, used); val noA = late; late = false
+            scene(main[1], bg, b, used); val noB = late; late = false
             canvas.target()
             glDisable(GL_BLEND)
+            // One of the two is not there yet: the other one goes on alone. Only without both the picture from before stays.
+            if (noA && noB) late = true
+            else if (noA || noB) simple(if (noA) b.id else a.id).draw()
+            else {
             val style = transition(seam.getString("type"))
             if (style == null) {   // still being prepared: a plain fade until then
                 simple(a.id).draw(); glEnable(GL_BLEND); glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA)
@@ -131,6 +162,7 @@ class Compositor(private val context: Context, private val exporting: Boolean = 
             } else style.use().bind("a", 0, a.id).bind("b", 1, b.id)
                 .set("p", seam.getDouble("progress").toFloat()).set("aspect", w.toFloat() / h)
                 .set("power", seam.optDouble("strength", 1.0).toFloat()).draw()
+            }
             pool.give(a); pool.give(b)
         } else scene(main.lastOrNull(), bg, canvas, used)
         if (late) { pool.give(canvas); return false }
@@ -440,12 +472,13 @@ class Compositor(private val context: Context, private val exporting: Boolean = 
         val key = key(l) ?: return null
         used.add(key)
         val lasting = piece != null && (live || again) && l.getString("type") == "video" && !l.optBoolean("reversed")
-        if (lasting) kept(key, l.getLong("sourceTimeUs"))?.let { new(key, keptUs); l.put("frameTimeUs", l.getLong("sourceTimeUs")); return it }
+        if (lasting) kept(key, l.getLong("sourceTimeUs"))?.let { new(key, keptUs, l.getLong("sourceTimeUs")); l.put("frameTimeUs", l.getLong("sourceTimeUs")); return it }
         // A decoder can fail or be taken away by Android: try once more, then read the video in a simpler way.
         for (attempt in 0..1) {
             val p = open(l, key, maxSide) ?: if (late) return null else break
-            try { shown(p, key, l)?.let { new(key, (p as? VideoPicture)?.time ?: l.getLong("sourceTimeUs")); if (lasting) keep(key, l.getLong("sourceTimeUs"), it); return it }; if (late) return null } catch (e: Exception) { Log.e("Cutvex", "reading ${l.getString("source")}", e) }
+            try { shown(p, key, l)?.let { new(key, (p as? VideoPicture)?.time ?: (p as? Reel)?.time ?: l.getLong("sourceTimeUs"), l.getLong("sourceTimeUs")); if (lasting) keep(key, l.getLong("sourceTimeUs"), it); return it }; if (late) return null } catch (e: Exception) { Log.e("Cutvex", "reading ${l.getString("source")}", e) }
             pictures.remove(key)?.release()
+            if (p is Reel) failed.add(key)   // from now on in the ordinary way
             if (p is SlowPicture) break
         }
         if (key in broken) return card
@@ -468,13 +501,25 @@ class Compositor(private val context: Context, private val exporting: Boolean = 
     }
 
     private var keptUs = 0L
-    private fun new(key: String, us: Long) { if (seenUs.put(key, us) != us) fresh = true }
+    /** The right frame is no stop, even when it was there before: a frozen clip, or a very slow one. */
+    private fun new(key: String, us: Long, wanted: Long) { if (seenUs.put(key, us) != us || kotlin.math.abs(wanted - us) < 40000) fresh = true }
 
     private fun shown(p: Picture, key: String, l: JSONObject): Tex? {
         val us = l.getLong("sourceTimeUs"); val back = l.optBoolean("reversed")
         val look = l.optJSONObject("look")
         val smooth = look?.optBoolean("smoothSlow") ?: false; val blur = (look?.optDouble("motionBlur", 0.0) ?: 0.0).toFloat()
         if (hurry && p is VideoPicture && !back) return busy.with("finding a picture while the timeline moves") { p.near(us) }.also { l.put("frameTimeUs", p.time) }
+        if (p is Reel) {
+            if (hurry && !p.settled) { late = true; why = "the video was still being opened"; return null }
+            if (hurry && !back) return busy.with("finding a picture while the timeline moves") { p.near(us) }.also { l.put("frameTimeUs", p.time) }
+            if (live && !back) {
+                val t = p.live(us)
+                if (t != null) { since.remove(key); l.put("frameTimeUs", p.time) } else { late = true; why = "the video was still being opened" }
+                return t
+            }
+            if (live || !smooth && blur <= 0f) return busy.with(if (back) "reading a reversed clip" else "decoding the video") { p.at(us, back) }.also { l.put("frameTimeUs", p.time) }
+            return p.between(us, back)?.let { motion.apply(key, us, it, smooth, blur * 1.5f) }
+        }
         // Working out movement is too slow for playback on many phones: paused pictures and exports have it.
         if (p !is VideoPicture) return if (p is SlowPicture) busy.with("reading a video the slow way") { p.at(us, back) } else p.at(us, back)
         if (live && !back) {
@@ -527,11 +572,14 @@ class Compositor(private val context: Context, private val exporting: Boolean = 
 
     private fun open(l: JSONObject, key: String, maxSide: Int): Picture? {
         pictures[key]?.let {
+            // A light copy was made in the meantime.
+            if (it is Reel && it.original && !live && !hurry && copies?.of(l.getString("source")) != null) { pictures.remove(key)!!.release(); return@let }
             // The preview has grown since: read the file again in the size it needs now.
             if (it.limit >= maxSide * .8f || !it.reduced || live || hurry) return it
             pictures.remove(key)!!.release()
         }
         if (key in broken) return null
+        if (reels != null && l.getString("type") == "video" && key !in failed) return reel(l, maxSide).also { pictures[key] = it; if (live && !l.optBoolean("reversed")) it.warm(l.getLong("sourceTimeUs")) }
         if (live && !exporting && key !in failed) {
             if (key !in coming) ask(l, key, maxSide)
             if (!coming[key]!!.task.isDone && wait(key, "a clip was still being opened")) return null
@@ -551,9 +599,55 @@ class Compositor(private val context: Context, private val exporting: Boolean = 
         onProblem(e.message ?: e.javaClass.simpleName)
     }
 
+    /** Opens a video that will be needed soon and lays its first frames ready. */
+    private fun begin(timeline: NativeTimeline, l: JSONObject, k: String, at: Long, notBefore: Long, maxSide: Int) {
+        if ((lost[k] ?: 0) > 1) return   // no decoder left for it now: opened when it is needed
+        // What it shows first, not what it shows at the moment of looking.
+        val there = timeline.frameAt(maxOf(notBefore, at - l.optLong("localUs"))).getJSONArray("layers")
+        val first = (0 until there.length()).map { there.getJSONObject(it) }.firstOrNull { key(it) == k } ?: l
+        pictures[k] = reel(first, maxSide).also { if (!first.optBoolean("reversed")) it.warm(first.getLong("sourceTimeUs")) }
+    }
+
+    private val lost = HashMap<String, Int>()
+    /** Videos that could not be opened ahead are tried again later: the phone may only be short of decoders. */
+    private fun drop(used: Set<String>) {
+        for (k in pictures.keys.filter { it !in used && (pictures[it] as? Reel)?.bad == true }) { pictures.remove(k)!!.release(); lost[k] = (lost[k] ?: 0) + 1 }
+    }
+
+    /** The clip that follows on the main track, and when it begins to be seen. */
+    private fun next(timeline: NativeTimeline, us: Long): Pair<String, Long>? {
+        val clips = timeline.project.getJSONArray("tracks").getJSONObject(0).getJSONArray("clips")
+        val c = (0 until clips.length()).map { clips.getJSONObject(it) }.let { all -> all.filter { it.optLong("startUs") > us }.minByOrNull { it.optLong("startUs") } ?: all.minByOrNull { it.optLong("startUs") } } ?: return null   // after the last one it begins again
+        return if (c.optString("type") == "video") "video ${c.getString("id")} ${c.getString("source")}" to c.optLong("startUs") else null
+    }
+
+    /**
+     * While the video stands still: the frames that follow are laid ready, and the next clip is opened with its first frames, however
+     * far away it is. Pressing play then finds everything there, and no decoder has to be opened in the middle of it.
+     */
+    fun preroll(timeline: NativeTimeline, us: Long, side: Int) {
+        if (reels == null) return
+        val layers = timeline.frameAt(us).getJSONArray("layers")
+        for (i in 0 until layers.length()) {
+            val l = layers.getJSONObject(i)
+            if (l.getString("type") == "video" && !l.optBoolean("reversed")) (pictures[key(l)] as? Reel)?.warm(l.getLong("sourceTimeUs"))
+        }
+        val (k, at) = next(timeline, us) ?: return
+        val r = pictures[k]
+        if (k in broken || k in failed || r != null && r !is Reel || (0 until layers.length()).any { key(layers.getJSONObject(it)) == k }) return
+        val soon = timeline.frameAt(at).getJSONArray("layers")
+        val l = (0 until soon.length()).map { soon.getJSONObject(it) }.firstOrNull { key(it) == k } ?: return
+        if (r is Reel) {
+            if (!r.original || copies?.of(l.getString("source")) == null) { if (!l.optBoolean("reversed")) r.warm(l.getLong("sourceTimeUs")); return }
+            pictures.remove(k)!!.release()
+        }
+        begin(timeline, l, k, at, at, side)
+    }
+
     /** Closes decoders that are no longer needed and opens the ones needed within the next seconds, without holding up the picture. */
     private fun tidy(timeline: NativeTimeline, us: Long, used: MutableSet<String>, maxSide: Int) {
         if (!exporting) {
+            drop(used)
             for (later in if (weak) longArrayOf(500000, 1100000, 1700000) else longArrayOf(500000, 1000000, 1600000, 2300000)) {
                 if (us + later >= minOf(timeline.durationUs, piece?.second ?: Long.MAX_VALUE)) break
                 val soon = timeline.frameAt(us + later).getJSONArray("layers")
@@ -561,11 +655,13 @@ class Compositor(private val context: Context, private val exporting: Boolean = 
                     val l = soon.getJSONObject(i); val k = key(l) ?: continue
                     used.add(k)
                     if (k in pictures || k in coming || k in broken || coming.size >= 2) continue
+                    if (reels != null && l.getString("type") == "video" && k !in failed) { begin(timeline, l, k, us + later, us, maxSide); continue }
                     // What it shows first, not what it shows at the moment of looking.
                     val there = timeline.frameAt(maxOf(us, us + later - l.optLong("localUs"))).getJSONArray("layers")
                     ask((0 until there.length()).map { there.getJSONObject(it) }.firstOrNull { key(it) == k } ?: l, k, maxSide)
                 }
             }
+            if (piece == null) next(timeline, us)?.let { used.add(it.first) }
             for (k in pictures.keys.filter { it !in used }) {
                 val p = pictures.remove(k)!!
                 if (p is VideoPicture) leaving.add(p to closer.submit { p.end() }) else p.release()
@@ -585,12 +681,12 @@ class Compositor(private val context: Context, private val exporting: Boolean = 
     }
 
     fun release() {
-        repeat(null)
+        repeat(null, forget = true)
         coming.keys.toList().forEach { arrived(it, 1080)?.release() }
         leaving.forEach { it.first.release() }; leaving.clear()
         opener.shutdown(); closer.shutdown(); maker?.release()
         pictures.values.forEach { it.release() }
-        pictures.clear(); drawn.values.forEach { it.release() }; drawn.clear(); looks.release(); effects.release(); smart.release(); motion.release(); pool.release(); background?.second?.release(); background = null
+        pictures.clear(); rooms.forEach { it.release() }; rooms.clear(); drawn.values.forEach { it.release() }; drawn.clear(); looks.release(); effects.release(); smart.release(); motion.release(); pool.release(); background?.second?.release(); background = null
     }
 
     private fun color(s: String) = try { Color.parseColor(s) } catch (_: Exception) { Color.BLACK }

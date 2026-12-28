@@ -120,6 +120,7 @@ class Speed {
         for (final s in stops.cast<Map<String, dynamic>>())
           '${s['posUs'] == null ? '' : 'at ${time(s['posUs'] as num)} '}${kinds[s['kind']] ?? s['kind']}, ${s['ms']} ms'
               '${s['panel'] == null ? '' : ', panel ${s['panel']}'}${s['kind'] == 'screen' ? ', while: ${names[s['doing']] ?? s['doing']}' : ''}'
+              '${s['videos'] == null || (s['videos'] as List).isEmpty ? '' : ', video from ${(s['videos'] as List).join(' and ')}'}'
               ' (${[for (final w in (s['why'] as List? ?? const [])) '${(w as List)[0]} ${w[1]} ms'].join(', ')})',
         for (final e in m.entries)
           if (e.key == 'stalls') ...const <String>[]

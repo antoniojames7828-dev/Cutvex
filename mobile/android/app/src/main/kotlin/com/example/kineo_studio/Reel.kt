@@ -1,0 +1,180 @@
+package com.example.kineo_studio
+
+import android.content.Context
+import android.net.Uri
+import android.opengl.GLES30.*
+import android.os.Handler
+import android.os.HandlerThread
+import android.util.Log
+import java.util.concurrent.FutureTask
+
+/** A thread with a share of the graphics memory, on which one video at a time is read. It is used again for the next one. */
+class Room(context: Context, egl: Egl) {
+    private val thread = HandlerThread("cutvex-reel", android.os.Process.THREAD_PRIORITY_DISPLAY).apply { start() }
+    val work = Handler(thread.looper)
+    lateinit var blit: Program; private set
+    private var own: Egl? = null
+    @Volatile var problem: Exception? = null; private set
+    init { work.post { try { own = Egl(egl); blit = Program(context, "video.frag") } catch (e: Exception) { Log.e("Cutvex", "a thread for videos", e); problem = e } } }
+    fun release() { work.post { own?.release(); thread.quitSafely() } }
+}
+
+/**
+ * One video of the preview, read on a thread of its own. While playing, that thread works ahead and lays the next frames in a row;
+ * the drawing thread only takes what is there and never waits. A phone with one small video chip stops all decoders while it opens
+ * another one: the row is there for exactly that time.
+ */
+class Reel(context: Context, uri: Uri, private val copy: LightCopy?, private val room: Room, maxSide: Int, private val done: (Room) -> Unit) : Picture {
+    private class Frame(val us: Long, val tex: Tex)
+
+    override val limit = maxSide
+    override val reduced get() = copy == null && video?.reduced == true
+    /** The full file is read, not a light copy of it. */
+    val original get() = copy == null
+    /** What was read, for the speed report. */
+    val about get() = if (copy != null) "light copy" else "original ${video?.size ?: ""}"
+    val busy = Busy()
+
+    @Volatile private var video: VideoPicture? = null
+    @Volatile private var problem: Exception? = null
+    @Volatile private var closed = false
+    private val shift = copy?.shiftUs ?: 0L
+
+    // Everything below belongs to both threads and is only touched under the lock.
+    private val lock = Any()
+    private val row = ArrayDeque<Frame>()
+    private val free = ArrayList<Tex>()
+    private var on: Frame? = null            // on the screen
+    private var off: Frame? = null           // was on the screen just before: the graphics chip may still read it
+    private var running = false
+    private var jumpTo = -1L                 // begin again from there
+    private var fresh = false                // the first frame after a jump counts whatever its time is
+    private var ended = false
+    private var asked = -1L
+    private var still: Tex? = null           // the exact picture of the paused video, owned by the decoder
+    private var stillUs = -1L
+    @Volatile private var target = 0L
+
+    init {
+        room.work.post {
+            try { room.problem?.let { throw it }; busy.with("opening the video") { video = if (copy != null) VideoPicture(context, Uri.fromFile(copy.file), room.blit, maxSide * 2) else VideoPicture(context, uri, room.blit, maxSide) } }
+            catch (e: Exception) { Log.w("Cutvex", "opening a video", e); problem = e }
+        }
+    }
+
+    private fun failed() { problem?.let { throw IllegalStateException("the video cannot be read", it) } }
+
+    // ---- while playing ----
+
+    /** Begins to lay frames in the row, from a moment that will be needed soon. */
+    fun warm(sourceUs: Long) = synchronized(lock) {
+        val us = sourceUs - shift
+        if (running && kotlin.math.abs(us - asked) < 100000) return
+        begin(us)
+    }
+
+    private fun begin(us: Long) {
+        free.addAll(row.map { it.tex }); row.clear()
+        asked = us; target = us; jumpTo = us; fresh = true; ended = false
+        if (!running) { running = true; room.work.post(fill) } else if (idle) { idle = false; room.work.post(fill) }
+    }
+    private var idle = false
+
+    /** The newest frame that is due, or the one before while there is no newer one. Null only when there was never any. Never waits. */
+    fun live(sourceUs: Long): Tex? = synchronized(lock) {
+        failed()
+        val us = sourceUs - shift + 500
+        if (!running || us < asked - 100000 || us > asked + 1500000) begin(us)
+        asked = us; target = us
+        var due: Frame? = null
+        while (row.isNotEmpty() && (row.first().us <= us || fresh)) {
+            due?.let { free.add(it.tex) }
+            due = row.removeFirst(); fresh = false
+        }
+        if (due != null) {
+            off?.let { free.add(it.tex) }
+            off = on; on = due
+            time = due.us + shift; still = null; stillUs = -1
+        }
+        if (idle && !ended && row.size < depth) { idle = false; room.work.post(fill) }
+        return on?.tex ?: still
+    }
+
+    /** How many frames are ready. */
+    val ahead get() = synchronized(lock) { row.size }
+
+    private var depth = 6
+    private var made = 0
+
+    private val fill = object : Runnable {
+        override fun run() {
+            val v = video
+            if (closed || problem != null || v == null) return
+            var from = -1L
+            synchronized(lock) {
+                if (!running) return
+                if (jumpTo >= 0) { from = jumpTo; jumpTo = -1 }
+                else if (ended || row.size >= depth) { idle = true; return }
+            }
+            try {
+                if (from >= 0) {
+                    // As many as fit in some 45 MB: two thirds of a second of a light copy.
+                    synchronized(lock) { depth = (45000000 / (v.wide * v.high * 4)).coerceIn(4, 24) }
+                    busy.with("going to another place in the file") { v.go(from) }
+                }
+                val r = busy.with("decoding the video") { v.following({ target }, System.nanoTime() + 30000000L) { synchronized(lock) { free.removeLastOrNull() } ?: Tex(v.wide, v.high).also { made++ } } }
+                if (r != null) glFinish()
+                synchronized(lock) {
+                    if (r == null) { if (v.over && jumpTo < 0) ended = true }
+                    else if (jumpTo >= 0 || !running) free.add(r.second) else row.addLast(Frame(r.first, r.second))
+                    Unit
+                }
+            } catch (e: Exception) { Log.w("Cutvex", "reading a video", e); problem = e; return }
+            room.work.post(this)
+        }
+    }
+
+    // ---- while paused: the exact frame, however long it takes ----
+
+    /** Runs on the thread of the video; whoever asks waits for it. */
+    private fun <T> now(what: (VideoPicture) -> T): T {
+        synchronized(lock) { running = false; idle = false; jumpTo = -1; free.addAll(row.map { it.tex }); row.clear() }
+        val task = FutureTask { room.work.removeCallbacks(fill); failed(); what(video!!).also { glFinish() } }
+        room.work.post(task)
+        try { return task.get() } catch (e: java.util.concurrent.ExecutionException) { throw (e.cause as? Exception ?: e) }
+    }
+
+    override fun at(sourceUs: Long, reversed: Boolean): Tex? {
+        val us = sourceUs - shift
+        if (!reversed) synchronized(lock) {
+            val step = video?.frameUs ?: 0L
+            if (still != null && us + 500 >= stillUs && us + 500 < stillUs + step) return still
+            on?.let { if (stillUs < 0 && us + 500 >= it.us && us + 500 < it.us + step) return it.tex }
+        }
+        val t = now { v -> v.at(us, reversed).also { time = v.time + shift } }
+        synchronized(lock) { still = t; stillUs = if (reversed) -1 else time - shift; asked = -1000000000L; letGo() }
+        return t
+    }
+
+    fun near(sourceUs: Long): Tex? = now { v -> v.near(sourceUs - shift).also { time = v.time + shift } }.also { t -> synchronized(lock) { still = t; stillUs = -1; asked = -1000000000L; letGo() } }
+    fun between(sourceUs: Long, reversed: Boolean) = now { v -> v.between(sourceUs - shift, reversed) }.also { synchronized(lock) { still = null; stillUs = -1; asked = -1000000000L } }
+
+    private fun letGo() { on?.let { free.add(it.tex) }; off?.let { free.add(it.tex) }; on = null; off = null }
+
+    /** The time of the frame that was given last, in the full file. */
+    @Volatile var time = -1L; private set
+
+    override fun release() {
+        closed = true
+        room.work.post {
+            synchronized(lock) { running = false; letGo(); free.addAll(row.map { it.tex }); row.clear(); free.forEach { it.release() }; free.clear() }
+            try { video?.release() } catch (e: Exception) { Log.w("Cutvex", "closing a video", e) }
+            video = null
+            done(room)
+        }
+    }
+
+    /** Opened, or known to be unreadable. */
+    val settled get() = video != null || problem != null
+    val bad get() = problem != null
+}
