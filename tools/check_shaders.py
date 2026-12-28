@@ -57,6 +57,7 @@ if not glslang: sys.exit("glslangValidator is missing")
 def versions(p):
     """The file as the app compiles it: transitions once for every style."""
     code = p.read_text()
+    if "= MODE;" in code: return [(f" mode {n}", code.replace("\n", f"\n#define MODE {n}\n", 1)) for n in range(6)]
     styles = [int(n) for n in re.findall(r"STYLE == (\d+)", code)]
     if not styles: return [("", code)]
     return [(f" style {n}", code.replace("\n", f"\n#define STYLE {n}\n", 1)) for n in range(max(styles) + 2 if '#else' in code.split('STYLE ==')[-1] else max(styles) + 1)]

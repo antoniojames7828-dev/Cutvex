@@ -3,21 +3,25 @@ import sys, moderngl, numpy as np, pathlib, subprocess
 from PIL import Image, ImageDraw, ImageFilter
 R=pathlib.Path(__file__).resolve().parent.parent/'mobile/android/app/src/main/assets/shaders'
 c=moderngl.create_standalone_context(backend='egl')
-p=c.program(vertex_shader=(R/'quad.vert').read_text(),fragment_shader=(R/'motion.frag').read_text())
 pl=np.eye(4,dtype='f4');pl[0,0]=pl[1,1]=2
-p['place'].write(pl.tobytes());p['texMatrix'].write(np.eye(4,dtype='f4').tobytes())
-vao=c.vertex_array(p,[(c.buffer(np.array([0,0,1,0,0,1,1,1],'f4').tobytes()),'2f','corner')])
+PS=[c.program(vertex_shader=(R/'quad.vert').read_text(),fragment_shader=(R/'motion.frag').read_text().replace('#version 300 es','#version 300 es\n#define MODE %d'%m)) for m in range(6)]
+for p in PS:
+    for n,v in (('place',pl),('texMatrix',np.eye(4,dtype='f4'))):
+        if n in p: p[n].write(v.tobytes())
+VS=[c.vertex_array(p,[(c.buffer(np.array([0,0,1,0,0,1,1,1],'f4').tobytes()),'2f','corner')]) for p in PS]
 def S(k,v):
     if k in p: p[k].value=v
 def tex(w,h,d=None):
     t=c.texture((w,h),4,d);t.repeat_x=t.repeat_y=False;return t
-def run(out,**k):
+def run(out,mode,**k):
+    global p
+    p=PS[mode]
     c.framebuffer([out]).use()
     for n,v in k.items():
         if v is None: v=CUT
         if n in('a','b','prior','cut'): v.use({'a':0,'b':1,'prior':2,'cut':3}[n]);S(n,{'a':0,'b':1,'prior':2,'cut':3}[n])
         else:S(n,v)
-    vao.render(moderngl.TRIANGLE_STRIP)
+    VS[mode].render(moderngl.TRIANGLE_STRIP)
 def flow(A,B,f):
     W,H=A.size;L=max(W,H);prev=None
     for side in SIDES:

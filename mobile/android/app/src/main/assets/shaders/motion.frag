@@ -4,7 +4,8 @@ precision highp float;
 uniform sampler2D a, b;       // the frames before and after
 uniform sampler2D prior;      // movement found at half the size
 uniform sampler2D cut;        // one point: bright when the two frames show different scenes
-uniform int mode;             // 0 shrink, 1 find movement, 2 frame in between, 3 blur along the movement, 4 is this a cut, 5 copy
+// MODE is set by the app, so that each task is a small program of its own: one large one kept a graphics chip busy for seconds.
+const int mode = MODE;        // 0 shrink, 1 find movement, 2 frame in between, 3 blur along the movement, 4 is this a cut, 5 copy
 uniform vec2 texel;           // one point of the pictures being compared
 uniform float f;              // where between the two frames, 0 to 1
 uniform float first;          // 1 at the smallest size, where nothing is known yet
@@ -40,30 +41,27 @@ void main() {
     for (int y = 0; y < 4; y++) for (int x = 0; x < 4; x++) s += texture(a, uv + (vec2(float(x), float(y)) - 1.5) * 0.25 * texel);
     color = s / 16.0;
   } else if (mode == 1) {
-    vec2 best = vec2(0.0); float least = misfit(best) - 0.002;
-    vec2 middle = vec2(0.0);
-    if (first > 0.5) {
-      for (int y = -4; y <= 4; y++) for (int x = -4; x <= 4; x++) {
-        vec2 v = vec2(float(x), float(y)) * texel; float m = misfit(v) + 0.0006 * length(vec2(float(x), float(y)));
-        if (m < least) { least = m; best = v; }
+    // One loop for all tries keeps the program small: no movement, then what is known (or all places around), then two finer rounds.
+    vec2 best = vec2(0.0), middle = vec2(0.0); float least = 1e9;
+    int wide = first > 0.5 ? 81 : 5;
+    ivec2 size = textureSize(prior, 0), here = ivec2(uv * vec2(size));
+    for (int i = 0; i < wide + 17; i++) {
+      vec2 v = vec2(0.0); float more = -0.002;
+      if (i > wide) {
+        int k = i - wide - 1, j = k % 8; float r = k < 8 ? 1.0 : 0.5;
+        if (j == 0) middle = best;
+        if (j > 3) j++;
+        v = middle + vec2(float(j % 3 - 1), float(j / 3 - 1)) * texel * r; more = 0.0004 * r;
+      } else if (i > 0 && first > 0.5) {
+        vec2 o = vec2(float((i - 1) % 9 - 4), float((i - 1) / 9 - 4));
+        v = o * texel; more = 0.0006 * length(o);
+      } else if (i > 0) {
+        // Neighbours may know better: at the edge of a moving thing one of them is right.
+        ivec2 o = i == 1 ? ivec2(0, -1) : i == 5 ? ivec2(0, 1) : ivec2(i - 3, 0);
+        v = unpack(texelFetch(prior, clamp(here + o, ivec2(0), size - 1), 0)); more = i == 3 ? 0.0 : 0.001;
       }
-    } else {
-      ivec2 size = textureSize(prior, 0);
-      ivec2 here = ivec2(uv * vec2(size));
-      // Neighbours may know better: at the edge of a moving thing one of them is right.
-      for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) {
-        if (x != 0 && y != 0) continue;
-        vec2 v = unpack(texelFetch(prior, clamp(here + ivec2(x, y), ivec2(0), size - 1), 0)); float m = misfit(v) + (x == 0 && y == 0 ? 0.0 : 0.001);
-        if (m < least) { least = m; best = v; }
-      }
-    }
-    for (float r = 1.0; r > 0.4; r *= 0.5) {
-      middle = best;
-      for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) {
-        if (x == 0 && y == 0) continue;
-        vec2 v = middle + vec2(float(x), float(y)) * texel * r; float m = misfit(v) + 0.0004 * r;
-        if (m < least) { least = m; best = v; }
-      }
+      float m = misfit(v) + more;
+      if (m < least) { least = m; best = v; }
     }
     color = pack(best);
   } else if (mode == 4) {
