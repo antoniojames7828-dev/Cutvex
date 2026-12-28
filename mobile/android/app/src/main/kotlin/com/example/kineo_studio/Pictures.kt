@@ -176,6 +176,8 @@ class VideoPicture(context: Context, uri: Uri, private val blit: Program, maxSid
 
     /** While playing: how long, in ns, one picture may keep the drawing waiting. 0 waits until it is there. */
     var patience = 0L
+    /** Keeps the times for the speed report. */
+    var busy: Busy? = null
 
     // The newest frame that is due. It is let go only when a newer one is there, so the last frame of a file is never lost.
     private var held = -1; private var heldUs = 0L
@@ -321,7 +323,9 @@ class VideoPicture(context: Context, uri: Uri, private val blit: Program, maxSid
         return pick()?.also { time = it.first }?.second
     }
 
-    private fun jump(us: Long) {
+    private fun jump(us: Long) { val b = busy; if (b == null) jumpTo(us) else b.with("of that, going to another place in the file") { jumpTo(us) } }
+
+    private fun jumpTo(us: Long) {
         reached = -1
         if (waiting >= 0) drop()
         if (held >= 0) { codec.releaseOutputBuffer(held, false); held = -1 }
@@ -386,7 +390,10 @@ class VideoPicture(context: Context, uri: Uri, private val blit: Program, maxSid
         arrived.drainPermits()
         codec.releaseOutputBuffer(buffer, true)
         shown = us
-        if (!arrived.tryAcquire(if (patience > 0) 150 else 3000, TimeUnit.MILLISECONDS)) return false
+        val t = System.nanoTime()
+        val there = arrived.tryAcquire(if (patience > 0) 150 else 3000, TimeUnit.MILLISECONDS)
+        busy?.add("of that, waiting for the picture of the decoder", System.nanoTime() - t)
+        if (!there) return false
         input.updateTexImage()
         input.getTransformMatrix(matrix)
         val m = FloatArray(16)

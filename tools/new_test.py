@@ -55,6 +55,9 @@ if PART == "templates":
     line_up("^(Clip|Layer) "); time.sleep(6); tap("^Export$"); time.sleep(.6); view("export-at-once", (0, int(size[1] * .12), size[0], int(size[1] * .4))); wait("Frame rate"); tap("^Back to editor$"); time.sleep(1)
     tap("^Close project$"); wait("Recent projects"); time.sleep(1)
 
+def have(what): return [t for t, _ in nodes() if re.match(what, t)]
+
+
 # 3 --- copy, touch to stop, several at once
 if PART == "editing":
     tap("New Video"); choose("walk.mp4", "cars.mp4"); line_up("^Clip 2"); time.sleep(4); go(3)

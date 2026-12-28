@@ -471,8 +471,8 @@ class Compositor(private val context: Context, private val exporting: Boolean = 
         // Working out movement is too slow for playback on many phones: paused pictures and exports have it.
         if (p !is VideoPicture) return if (p is SlowPicture) busy.with("reading a video the slow way") { p.at(us, back) } else p.at(us, back)
         if (live && !back) {
-            p.patience = PATIENCE
-            val t = try { busy.with("decoding the video") { p.at(us, false) } } finally { p.patience = 0 }
+            p.patience = PATIENCE; p.busy = busy
+            val t = try { busy.with("decoding the video") { p.at(us, false) } } finally { p.patience = 0; p.busy = null }
             if (t != null) { since.remove(key); l.put("frameTimeUs", p.time); return t }
             if (wait(key, "the decoder was behind")) return null
         }

@@ -126,7 +126,7 @@ class PreviewPlayer(activity: Activity, messenger: BinaryMessenger, private val 
             private fun tick() {
                 val s = speaker ?: return
                 val t = timeline ?: return
-                val now = s.positionUs()
+                val now = s.positionUs(); var rest = 0L
                 if (s.rounds() > 0) compositor?.again = true
                 if (loop == null && now >= t.durationUs) {
                     position = t.durationUs
@@ -145,10 +145,11 @@ class PreviewPlayer(activity: Activity, messenger: BinaryMessenger, private val 
                     drawn = frame
                     val end = System.nanoTime()
                     if (before > 0) { stall(if (shownFrames == 0) "start" else "play", end - before); longest = maxOf(longest, end - before); if (end - before > 100000000L) stalls++ }
-                    before = end; shownFrames++; lateFrames += skipped; drawNs += System.nanoTime() - began
+                    before = end; shownFrames++; lateFrames += skipped; drawNs += System.nanoTime() - began; rest = (end - began) / 1000000
                 }
                 if (System.nanoTime() - told > 100000000L) send()
-                screen.postFrameCallback(this)
+                // A picture that took long is followed by a breath, so that buttons and fingers get their turn on a slow phone.
+                if (rest > 45) screen.postFrameCallbackDelayed(this, minOf(rest / 2, 120L)) else screen.postFrameCallback(this)
             }
         }
 

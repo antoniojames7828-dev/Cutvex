@@ -202,7 +202,7 @@ class _ChatState extends State<_Chat> {
   final _wish = TextEditingController(), _scroll = ScrollController();
   String? _polishing;
   List<String>? _polished;
-  int _seen = 0;
+  (int, bool) _seen = (0, false);
 
   EditorController get c => widget.c;
   AgentChat get chat => widget.chat;
@@ -296,7 +296,7 @@ class _ChatState extends State<_Chat> {
   @override
   Widget build(BuildContext context) {
     final set = c.app.studio.isSet, model = c.app.model('text'), ready = set && c.app.models != null && model.ready;
-    final has = c.project.clips.isNotEmpty, count = chat.lines.length + (chat.busy == null ? 0 : 1);
+    final has = c.project.clips.isNotEmpty, count = (chat.lines.length, chat.busy == null);
     if (_seen != count) {
       _seen = count;
       WidgetsBinding.instance.addPostFrameCallback((_) {
