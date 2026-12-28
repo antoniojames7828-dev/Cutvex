@@ -400,3 +400,10 @@ Where this order differs from an earlier one, this one counts.
 6. **AI:** one chat with a text box and large examples. Server, password and models are behind the settings icon. Changes are made at once, told in plain words, with Undo. Code in an answer is carried out or left out, never shown (`plainly` in `agent.dart`). A busy model (503) is passed over without a word.
 7. **Effects, Filters, Transitions:** four in a row, about three rows, the panel can be pulled up. Only cards on the screen move.
 
+### 10.13. Order of 28 December, 14:07 (still freezes at 0:04 to 0:08 and in Transitions; the text of his speed report did not arrive)
+1. **Cause.** All videos were decoded on the drawing thread. The second decoder opened about two seconds before the seam and two ran during it; whenever one waited, the picture stood still. Now every preview video has a thread of its own that works ahead (`Reel.kt`); while playing, the drawing thread only takes frames that are ready.
+2. **Light copies** (`LightCopies.kt`): 540p on weak phones, 720p on others, a key frame every half second, made in the background in pieces, never while playing, at most 700 MB in the cache, not for videos over 20 minutes. Exports read the original.
+3. **Seams.** The next clip is opened and its first frames are laid ready before play gets there. When one of two clips is late the other is shown alone; the preview never waits for it.
+4. **Transitions panel.** Frames of the first round are kept and used for the next ones.
+5. **Smooth slow motion** built one very large graphics program that kept everything else from drawing; now several small ones, same pictures.
+6. **Test:** `tools/seam_test.py` rebuilds his project and compares with cutvex-167, also with a simulated phone whose video chip stops while another video opens.
