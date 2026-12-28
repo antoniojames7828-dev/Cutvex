@@ -61,7 +61,10 @@ for video, second, chip in (("camera", "camera", 0), ("camera", "other", 0), ("e
     if not wait(r"^\d\d:\d\d / ")[0][0].endswith("00:16"): failures.append("the project is not 16 seconds long")
     if video == second:   # a fresh copy, and play at once
         at = [b for t, b in nodes() if t.startswith("Clip ")]
-        if at: press(at[0]); time.sleep(1); tap("^Copy$"); mark(f"{name}-copied"); tap("^Play$"); time.sleep(6); told(f"{name}-copied"); tap("^Pause$"); time.sleep(1); tap("^Undo$"); time.sleep(1)
+        if at:
+            press(at[0]); time.sleep(1); tap("^Copy$"); mark(f"{name}-copied"); tap("^Play$"); time.sleep(6); told(f"{name}-copied")
+            for b in [b for t, b in nodes() if t == "Pause"]: press(b); time.sleep(1)
+            tap("^Undo$"); time.sleep(1)
     time.sleep(30); mark(f"{name}-play"); play(); play(); told(f"{name}-play")
     for _ in range(10):
         seam = [b for t, b in nodes() if t.startswith("Seam 1") and 0 < b[0] < size[0] * .82]

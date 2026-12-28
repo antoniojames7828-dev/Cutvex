@@ -959,6 +959,9 @@ class EditorController extends ChangeNotifier {
     unawaited(_player.invokeMethod('pause', {'turn': _turn}));
   }
 
+  /// Where the piece that repeats begins, or null while none does.
+  int? get repeatsFrom => _loop?.start;
+
   void _repeat() {
     // A change on its way to the player takes the piece with it.
     if (_showing || _queued) return;

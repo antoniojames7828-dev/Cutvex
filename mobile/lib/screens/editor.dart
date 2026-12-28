@@ -695,6 +695,8 @@ class _EditorScreenState extends State<EditorScreen>
                 TextSpan(text: p.clock(us)),
                 TextSpan(text: ' / ${p.clock(c.project.durationUs)}', style: TextStyle(color: Look.black.dim)),
               ]),
+              // Read out as one place while a short piece repeats, not twice a second.
+              semanticsLabel: '${p.clock(c.repeatsFrom ?? us)} / ${p.clock(c.project.durationUs)}',
               maxLines: 1,
               style: const TextStyle(fontSize: 12.5, fontFeatures: [FontFeature.tabularFigures()]),
             ),
