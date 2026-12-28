@@ -223,21 +223,23 @@ class PreviewPlayer(activity: Activity, messenger: BinaryMessenger, private val 
         /** The picture as it is, however long it takes. */
         private val exact: Runnable = Runnable {
             // The thread of the video finds it. Until then this one stays free, so that pressing play is never held up.
-            if (!closed && speaker == null && !waiting && timeline != null && System.nanoTime() < patient) {
-                compositor?.live = true
-                val there = try { draw() && compositor?.fresh != false } catch (e: Exception) { true } finally { compositor?.live = false }
-                if (!there) { gl.postDelayed(again, 12); return@Runnable }
-            }
+            val t = timeline
+            if (!closed && speaker == null && !waiting && t != null && System.nanoTime() < patient &&
+                try { compositor?.ready(t, position.coerceIn(0, maxOf(0, t.durationUs - 1000))) == false } catch (e: Exception) { false }) { gl.postDelayed(again, 10); return@Runnable }
             rest(); gl.postDelayed(ahead, 5)
             if (!closed && speaker == null && !waiting) try { val t = System.nanoTime(); compositor?.busy?.clear(); draw(); stall("still", System.nanoTime() - t) }
             catch (e: Exception) { Log.e("Cutvex", "preview", e); send(error = e.message ?: e.javaClass.simpleName) }
+            tell()
         }
+        /** Who asked for the exact picture is told when it is there, or when something newer took its place. */
+        private val asked = ArrayList<() -> Unit>()
+        private fun tell() { val all = asked.toList(); asked.clear(); main.post { all.forEach { it() } } }
 
         private val again = Runnable { exact.run() }; private val more = Runnable { ahead.run() }
         private var patient = 0L
         private fun rest() { gl.removeCallbacks(ahead); gl.removeCallbacks(more) }
-        private fun soon(ms: Long) { calm(); patient = System.nanoTime() + 1500000000L; gl.postDelayed(exact, ms) }
-        private fun calm() { gl.removeCallbacks(exact); gl.removeCallbacks(again) }
+        private fun soon(ms: Long) { calm(); patient = System.nanoTime() + 800000000L; gl.postDelayed(exact, ms) }
+        private fun calm() { gl.removeCallbacks(exact); gl.removeCallbacks(again); if (asked.isNotEmpty()) tell() }
 
         /** Everything for pressing play is laid ready while the video stands still. */
         private val ahead: Runnable = Runnable {
@@ -279,12 +281,11 @@ class PreviewPlayer(activity: Activity, messenger: BinaryMessenger, private val 
                 turn = number ?: turn
                 stopSound(); position = us; compositor?.repeat(null); calm(); rest(); light.rest(900)
                 val began = System.nanoTime(); compositor?.busy?.clear()
-                compositor?.hurry = hurry; compositor?.live = true
-                try { draw() } finally { compositor?.hurry = false; compositor?.live = false }
+                if (!hurry && timeline != null) { send(); soon(0); asked.add(done); return@onDrawing }
+                compositor?.hurry = hurry; compositor?.live = hurry
+                try { draw() } finally { compositor?.hurry = false; compositor?.live = false; main.post(done) }
                 stall(if (hurry) "scroll" else "still", System.nanoTime() - began)
-                if (!hurry) { send(); soon(1) }
             }
-            gl.post { main.post(done) }
         }
 
         /** Shows the picture again after the app comes back to the front. */
@@ -362,6 +363,7 @@ class PreviewPlayer(activity: Activity, messenger: BinaryMessenger, private val 
             compositor?.live = false
         }
 
+        private var seen = false   // the first picture is on the screen
         private var effort = 0f   // how long a picture takes, in ms, on average
 
         /** False when a clip was not ready and the picture from before stays. */
@@ -380,6 +382,7 @@ class PreviewPlayer(activity: Activity, messenger: BinaryMessenger, private val 
                 compositor?.draw(t, position.coerceIn(0, maxOf(0, t.durationUs - 1000)), width, height)
                 e.present()
             }
+            if (!seen) { seen = true; send() }
             val ms = (System.nanoTime() - began) / 1000000
             effort += (ms - effort) / 8f
             if (ms > 500) Log.i("Cutvex", "slow frame $ms ms at $position us, ${width}x$height")
@@ -400,7 +403,7 @@ class PreviewPlayer(activity: Activity, messenger: BinaryMessenger, private val 
             if (said != on) { said = on; Log.i("Cutvex", "button says ${if (on) "playing" else "still"}") }
             // The place that can be heard now, not the one that was drawn: drawing takes a different time for every frame.
             val s = speaker; val now = if (s != null && loop == null) minOf(maxOf(s.positionUs(), position), timeline?.durationUs ?: position) else position
-            val m = mapOf("posUs" to now, "playing" to on, "waiting" to waiting, "turn" to turn, "ended" to ended, "error" to error, "heavy" to (speaker != null && effort > 22f),
+            val m = mapOf("posUs" to now, "playing" to on, "waiting" to waiting, "turn" to turn, "seen" to seen, "ended" to ended, "error" to error, "heavy" to (speaker != null && effort > 22f),
                 "missing" to Program.missing.toList())
             main.post { if (!closed) sink?.success(m) }
         }

@@ -98,7 +98,23 @@ class Reel(context: Context, uri: Uri, private val copy: LightCopy?, private val
             time = due.us + shift; still = null; stillUs = -1
         }
         if (idle && !ended && row.size < depth) { idle = false; room.work.post(fill) }
+        // After a jump the frame from before is not the right one: better none, so that whoever asks can decide.
+        if (fresh) return still?.takeIf { stillUs >= 0 && kotlin.math.abs(stillUs - us) < 100000 }
         return on?.tex ?: still
+    }
+
+    /** True when the exact frame for a moment is there. If not, it is asked for, without waiting. */
+    fun holds(sourceUs: Long): Boolean = synchronized(lock) {
+        val us = sourceUs - shift + 500; val step = video?.frameUs ?: return problem != null
+        if (problem != null || still != null && stillUs >= 0 && us >= stillUs && us < stillUs + step) return true
+        if (on.let { it != null && us >= it.us && us < it.us + step } || row.any { us >= it.us && us < it.us + step }) return true
+        if (!running || us < asked - 1000 || us > asked + 1500000 || row.isNotEmpty() && row.first().us > us) begin(us)
+        else {
+            asked = us; target = us
+            while (row.isNotEmpty() && row.first().us + step <= us) free.add(row.removeFirst().tex)
+            if (idle && !ended && row.size < depth) { idle = false; room.work.post(fill) }
+        }
+        false
     }
 
     /** How many frames are ready. */
@@ -149,8 +165,16 @@ class Reel(context: Context, uri: Uri, private val copy: LightCopy?, private val
         val us = sourceUs - shift
         if (!reversed) synchronized(lock) {
             val step = video?.frameUs ?: 0L
-            if (still != null && us + 500 >= stillUs && us + 500 < stillUs + step) return still
+            if (still != null && stillUs >= 0 && us + 500 >= stillUs && us + 500 < stillUs + step) return still
             on?.let { if (stillUs < 0 && us + 500 >= it.us && us + 500 < it.us + step) return it.tex }
+            // It may lie in the row already.
+            if (running && row.any { us + 500 >= it.us && us + 500 < it.us + step }) {
+                while (us + 500 >= row.first().us + step) free.add(row.removeFirst().tex)
+                off?.let { free.add(it.tex) }
+                off = on; on = row.removeFirst(); fresh = false; still = null; stillUs = -1
+                time = on!!.us + shift
+                return on!!.tex
+            }
         }
         val t = now { v -> v.at(us, reversed).also { time = v.time + shift } }
         synchronized(lock) { still = t; stillUs = if (reversed) -1 else time - shift; asked = -1000000000L; letGo() }

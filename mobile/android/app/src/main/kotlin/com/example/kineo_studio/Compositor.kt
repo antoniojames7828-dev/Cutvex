@@ -166,7 +166,13 @@ class Compositor(private val context: Context, private val exporting: Boolean = 
             for (l in listOfNotNull(b, a)) { val k = key(l)!!
                 if (list.any { it.key == k }) continue
                 val ks = film[k]!!
-                list.add(Walk(k, maxOf(0, (if (l === a) minOf(ks.firstKey(), l.getLong("sourceTimeUs")) - more else ks.firstKey())), ks.lastKey() + if (l === b) more else 0L))
+                var from = if (l === a) l.getLong("sourceTimeUs") else ks.firstKey(); var to = if (l === b) l.getLong("sourceTimeUs") else ks.lastKey()
+                // Only what is missing. Some room at the outer side is enough.
+                if (l === a && more > 0 && !(0L..200000L step 40000L).all { covered(k, maxOf(0, from - it)) }) from = maxOf(0, from - more)
+                if (l === b && more > 0 && !(0L..200000L step 40000L).all { covered(k, to + it) }) to += more
+                while (from < to && covered(k, from)) from += 33000
+                while (to > from && covered(k, to)) to -= 33000
+                if (from < to) list.add(Walk(k, from, to))
             }
         }
         val w = all.firstOrNull() ?: run { complete = true; return }
@@ -722,6 +728,18 @@ class Compositor(private val context: Context, private val exporting: Boolean = 
         }
         begin(timeline, l, k, at, at, side)
         return true
+    }
+
+    /** True when the exact frames of all videos at a moment are there, or when they can only be found the slow way. Never waits. */
+    fun ready(timeline: NativeTimeline, us: Long): Boolean {
+        val layers = timeline.frameAt(us).getJSONArray("layers"); var all = true
+        for (i in 0 until layers.length()) {
+            val l = layers.getJSONObject(i); val look = l.optJSONObject("look")
+            if (l.getString("type") != "video" || l.optBoolean("reversed") || look?.optBoolean("smoothSlow") == true || (look?.optDouble("motionBlur", 0.0) ?: 0.0) > 0) continue
+            val r = pictures[key(l)] as? Reel ?: continue
+            if (!(r.original && copies?.of(l.getString("source")) != null) && !r.holds(l.getLong("sourceTimeUs"))) all = false
+        }
+        return all
     }
 
     /** Closes decoders that are no longer needed and opens the ones needed within the next seconds, without holding up the picture. */

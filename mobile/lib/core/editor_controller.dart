@@ -823,6 +823,7 @@ class EditorController extends ChangeNotifier {
     }
   }
 
+  Timer? _unveil;
   bool _showing = false, _showAgain = false, _queued = false;
 
   /// Counts what the buttons asked for. News from the player about something older does not change them.
@@ -862,12 +863,8 @@ class EditorController extends ChangeNotifier {
     } finally {
       _showing = false; // or no later change would ever be shown
     }
-    if (!drawn.value && !_closed && project.clips.isNotEmpty && playerError == null) {
-      // The picture needs a moment from the player to the screen.
-      Timer(const Duration(milliseconds: 100), () {
-        if (!_closed) drawn.value = true;
-      });
-    }
+    // The player says when the first picture is there. This is only for one that never comes.
+    if (!drawn.value && !_closed && project.clips.isNotEmpty && playerError == null) _unveil ??= Timer(const Duration(seconds: 5), () => drawn.value = true);
     if (_loop != null && _loop != sent && !_closed) _repeat();
   }
 
@@ -1022,6 +1019,11 @@ class EditorController extends ChangeNotifier {
       Speed.preview((e['played'] as Map).cast<String, dynamic>());
       return;
     }
+    if (e['seen'] == true && !drawn.value && project.clips.isNotEmpty) {
+      _unveil?.cancel();
+      // The picture needs a moment from the player to the screen.
+      _unveil = Timer(const Duration(milliseconds: 100), () => drawn.value = true);
+    }
     if (((e['turn'] as int?) ?? _turn) < _turn && e['error'] == null) return; // from before the button was pressed
     final wasPlaying = playing;
     final lost = ((e['missing'] as List?) ?? const []).cast<String>();
@@ -1101,6 +1103,7 @@ class EditorController extends ChangeNotifier {
     _keepPoster();
     _closed = true;
     _settle?.cancel();
+    _unveil?.cancel();
     _faded?.cancel();
     _sizing?.cancel();
     _stopClock();

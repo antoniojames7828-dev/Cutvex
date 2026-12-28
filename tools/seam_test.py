@@ -85,6 +85,8 @@ for video, second, chip in (("camera", "camera", 0), ("camera", "other", 0), ("e
     if part == "after":
         if re.findall("button says still", since(f"{name}-panel")): failures.append(f"{name}: the play button flickers in the panel")
         if not re.search(r"\d\d:\d\d / 00:15", " ".join(t for t, _ in nodes())): failures.append(f"{name}: no transition was set")
+    if part == "after":
+        for l in [l for l in since(f"{name}-panel").splitlines() if re.search(r"Cutvex\s*:", l)][:28]: print("gap PANEL", l[6:18], l.split("Cutvex", 1)[1][:230])
     tap("^Done$"); time.sleep(3)
     for l in since(f"{name}-opened").splitlines():
         if re.search(r"Cutvex\s*: (light|opened)", l): print("gap", l.split("Cutvex", 1)[1][:200])
