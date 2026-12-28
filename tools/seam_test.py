@@ -26,7 +26,7 @@ def own(path): adb("shell", f"chown -R $(stat -c %u:%g {base}) {path}; restoreco
 def project(video):
     j = json.loads(json.dumps(first)); a = j["tracks"][0]["clips"][0]; a["source"] = f"file://{home}/{video}.mp4"
     b = json.loads(json.dumps(a)); b["id"] = "copy1"; a["transition"] = {"type": "dissolve", "durationUs": 2 * S, "nextId": "copy1", "strength": 1.0}
-    b.pop("transition", None); b["startUs"] = 6 * S; j["tracks"][0]["clips"] = [a, b]; j["playheadUs"] = 0
+    b.pop("transition", None); b["startUs"] = a["durationUs"] - 2 * S; j["tracks"][0]["clips"] = [a, b]; j["playheadUs"] = 0
     open("draft.json", "w").write(json.dumps(j)); adb("push", "draft.json", f"{home}/draft.json"); adb("shell", f"rm -f {home}/draft.json.bak"); own(home)
 
 
@@ -55,8 +55,8 @@ for chip in (0, 700):
         name = f"{video}{'-chip' if chip else ''}"
         project(video); adb("shell", f"am force-stop {APP}; rm -rf {data}/cache/light"); time.sleep(2)
         adb("shell", f"am start -W -n {APP}/.MainActivity"); time.sleep(6)
-        tap("^Open project", 60); wait("^Clip 1", 60)
-        if not wait(r"^\d\d:\d\d / ")[0][0].endswith("00:14"): failures.append("the project is not 14 seconds long"); time.sleep(3)
+        tap("^Open project", 60); wait("^Clip 2", 60)
+        if not wait(r"^\d\d:\d\d / ")[0][0].endswith("00:14"): failures.append("the project is not 14 seconds long")
         # At once, before anything could be prepared.
         mark(f"{name}-at-once"); play(); told(f"{name}-at-once")
         time.sleep(45); mark(f"{name}-play"); play(); play(); told(f"{name}-play")
