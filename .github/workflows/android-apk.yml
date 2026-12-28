@@ -170,13 +170,13 @@ jobs:
           github-token: ${{ github.token }}
           path: before
           skip-decompress: true
-      # The same app as cutvex-167, with the measuring of new frames and the switch for one small video chip.
+      # The same app as cutvex-179, with the measuring of how long play takes and what its button says.
       - uses: actions/download-artifact@v8
         if: matrix.test == 'seam_test'
         continue-on-error: true
         with:
-          name: cutvex-169-emulator.apk
-          run-id: 52301782736
+          name: cutvex-180-emulator.apk
+          run-id: 52384313694
           github-token: ${{ github.token }}
           path: before
           skip-decompress: true
@@ -198,7 +198,7 @@ jobs:
           script: |
             command -v ffmpeg || (sudo apt-get update -q && sudo apt-get install -yq ffmpeg)
             test ${{ matrix.test }} != speed_test || { echo "SPEED BEFORE"; python3 tools/speed_test.py before/cutvex-167-emulator.apk; echo "SPEED AFTER"; adb uninstall com.example.kineo_studio; rm -rf phone-test files; } || true
-            test ${{ matrix.test }} != seam_test || { KIND=before python3 tools/seam_test.py before/cutvex-169-emulator.apk; adb uninstall com.example.kineo_studio; rm -rf phone-test files; } || true
+            test ${{ matrix.test }} != seam_test || { KIND=before python3 tools/seam_test.py before/cutvex-180-emulator.apk; adb uninstall com.example.kineo_studio; rm -rf phone-test files; } || true
             python3 tools/${{ matrix.test }}.py cutvex-${{ github.run_number }}-emulator.apk ${{ matrix.part }}
       - name: Show screenshots in the log
         if: always()

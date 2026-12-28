@@ -343,6 +343,7 @@ class _EditorScreenState extends State<EditorScreen>
   void _seam(p.Clip before) {
     _glide.stop();
     _c!.select(null);
+    _c!.loopSeam(before); // at once: the panel needs a moment
     _show<void>('transition',
         () => TransitionPanel(key: ValueKey(before.id), controller: _c!, clipId: before.id, onDone: _closePanel), clip: before.id, share: .6);
   }

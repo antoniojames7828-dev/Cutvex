@@ -78,7 +78,7 @@ static void transitions() {
   CHECK(ok(e, "setTransition", {{"clipId", a}, {"type", "glitch"}, {"durationSec", 1}})["appliedDurationUs"] == 1000000);
   CHECK(clip(e, b).startUs == 3000000);
   auto pv = ok(e, "getSeamPreview", {{"clipId", a}});
-  CHECK(pv["seamUs"] == 3500000 && pv["loopStartUs"] == 2500000 && pv["loopEndUs"] == 4500000);
+  CHECK(pv["seamUs"] == 3500000 && pv["loopStartUs"] == 2750000 && pv["loopEndUs"] == 4250000);
   auto f = ok(e, "getFrame", {{"timeSec", 3.25}});
   CHECK(f["layers"].size() == 2 && near(f["layers"][0]["transition"]["progress"], .25) && near(f["layers"][1]["transition"]["progress"], .25));
   double g0 = f["audio"][0]["gain"], g1 = f["audio"][1]["gain"];
@@ -87,7 +87,7 @@ static void transitions() {
   CHECK(all["applied"] == 2 && clip(e, b).transition.durationUs == 500000 && clip(e, a).transition.durationUs == 2000000);
   { CutvexEngine v; auto x = video(v, 10); video(v, 10); ok(v, "setClipProperties", {{"clipId", x}, {"volume", 10}}); CHECK(!err(v, "setClipProperties", {{"clipId", x}, {"volume", 11}}).empty());
     CHECK(ok(v, "setTransition", {{"clipId", x}, {"type", "blur"}, {"durationSec", 4}})["appliedDurationUs"] == 4000000); CHECK(!err(v, "setTransition", {{"clipId", x}, {"type", "blur"}, {"durationSec", 4.5}}).empty());
-    auto l = ok(v, "getSeamPreview", {{"clipId", x}}); CHECK(l["loopEndUs"].get<int64_t>() - l["loopStartUs"].get<int64_t>() == 4800000); }  // all of a long transition can be seen
+    auto l = ok(v, "getSeamPreview", {{"clipId", x}}); CHECK(l["loopEndUs"].get<int64_t>() - l["loopStartUs"].get<int64_t>() == 4500000); }  // all of a long transition can be seen
   auto s = ok(e, "splitClip", {{"clipId", b}, {"timeSec", 4}});
   CHECK(!clip(e, a).transition.type.empty() && clip(e, b).transition.type.empty() && !clip(e, s["rightId"]).transition.type.empty());
   ok(e, "deleteClip", {{"clipId", b}});

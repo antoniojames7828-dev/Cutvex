@@ -257,8 +257,21 @@ class EditorController extends ChangeNotifier {
     _loop = null;
     _stopClock();
     playhead.value = math.min(playhead.value, project.durationUs);
-    unawaited(_show());
+    // Whoever made the change may still ask for a piece to be repeated. Both then reach the player as one step.
+    if (!_queued) {
+      _queued = true;
+      scheduleMicrotask(_flush);
+    }
     notifyListeners();
+  }
+
+  /// Sends a change that waits for its piece to the player.
+  void _flush() {
+    if (!_queued) return;
+    _queued = false;
+    if (_closed) return;
+    if (_loop == null) _says(false);
+    unawaited(_show());
   }
 
   Future<(List<Map<String, Object?>>, List<String>)> _probe(List<String> uris) async {
@@ -805,12 +818,28 @@ class EditorController extends ChangeNotifier {
 
   /// Waits until everything asked of the player so far has been drawn.
   Future<void> settled() async {
-    while ((_showing || _seeking) && !_closed) {
+    while ((_showing || _seeking || _queued) && !_closed) {
       await Future<void>.delayed(const Duration(milliseconds: 30));
     }
   }
 
-  bool _showing = false, _showAgain = false;
+  bool _showing = false, _showAgain = false, _queued = false;
+
+  /// Counts what the buttons asked for. News from the player about something older does not change them.
+  int _turn = 0;
+
+  /// The button shows at once what was asked for, without waiting for the player.
+  void _says(bool on) {
+    _turn++;
+    if (textureId == null || playing == on) return;
+    playing = on;
+    Speed.doing(on ? 'play' : 'still');
+    if (!on) {
+      _stopClock();
+      savePlayhead();
+    }
+    notifyListeners();
+  }
   Future<void> _show() async {
     if (textureId == null) return;
     if (_showing) {
@@ -819,10 +848,16 @@ class EditorController extends ChangeNotifier {
     }
     _showing = true;
     playerError = null;
+    ({int start, int end})? sent;
     try {
       do {
         _showAgain = false;
-        await _player.invokeMethod('setProject', {'json': _text, 'posUs': playhead.value});
+        sent = _loop;
+        if (sent != null) _says(true);
+        await _player.invokeMethod('setProject', {
+          'json': _text, 'posUs': playhead.value, 'turn': _turn,
+          if (sent != null) ...{'startUs': sent.start, 'endUs': sent.end},
+        });
       } while (_showAgain && !_closed);
     } finally {
       _showing = false; // or no later change would ever be shown
@@ -833,8 +868,7 @@ class EditorController extends ChangeNotifier {
         if (!_closed) drawn.value = true;
       });
     }
-    final l = _loop;
-    if (l != null && !_closed) await _player.invokeMethod('loop', {'startUs': l.start, 'endUs': l.end});
+    if (_loop != null && _loop != sent && !_closed) _repeat();
   }
 
   /// Moves the playhead. While a finger drags, only the newest position is drawn.
@@ -859,6 +893,7 @@ class EditorController extends ChangeNotifier {
     _loop = null;
     _hurry = hurry;
     _stopClock();
+    _says(false);
     unawaited(_sendSeek());
   }
 
@@ -887,7 +922,7 @@ class EditorController extends ChangeNotifier {
     try {
       do {
         _seekAgain = false;
-        await _player.invokeMethod('seek', {'posUs': playhead.value, 'hurry': _hurry});
+        await _player.invokeMethod('seek', {'posUs': playhead.value, 'hurry': _hurry, 'turn': _turn});
       } while (_seekAgain && !_closed);
     } finally {
       _seeking = false;
@@ -906,27 +941,40 @@ class EditorController extends ChangeNotifier {
 
   void togglePlay() {
     if (project.clips.isEmpty) return;
-    if (playing) {
+    final was = playing;
+    _flush(); // the change first, then play
+    if (was) {
       pause();
       return;
     }
     if (playhead.value >= project.durationUs - frameUs) playhead.value = 0;
     _loop = null;
-    unawaited(_player.invokeMethod('play', {'posUs': playhead.value}));
+    _says(true);
+    unawaited(_player.invokeMethod('play', {'posUs': playhead.value, 'turn': _turn}));
   }
 
   void pause() {
     _loop = null;
-    unawaited(_player.invokeMethod('pause'));
+    _says(false);
+    unawaited(_player.invokeMethod('pause', {'turn': _turn}));
   }
 
-  /// Repeats the two seconds around a seam until something else happens.
+  void _repeat() {
+    // A change on its way to the player takes the piece with it.
+    if (_showing || _queued) return;
+    _says(true);
+    unawaited(_player.invokeMethod('loop', {'startUs': _loop!.start, 'endUs': _loop!.end, 'turn': _turn}));
+  }
+
+  /// Repeats what is around a seam until something else happens: half a second before the cut to half a second after it, or all of a longer transition.
   void loopSeam(Clip before) {
     try {
       final r = engine.run('getSeamPreview', {'clipId': before.id});
-      _loop = (start: r['loopStartUs'] as int, end: r['loopEndUs'] as int);
-      playhead.value = _loop!.start;
-      if (!_showing) unawaited(_player.invokeMethod('loop', {'startUs': _loop!.start, 'endUs': _loop!.end}));
+      final piece = (start: r['loopStartUs'] as int, end: r['loopEndUs'] as int);
+      if (_loop == piece && playing) return; // it runs already
+      _loop = piece;
+      playhead.value = piece.start;
+      _repeat();
     } on EngineException {
       return;
     }
@@ -938,7 +986,7 @@ class EditorController extends ChangeNotifier {
   void loopPart(int from, int to) {
     _loop = (start: from, end: math.max(from + 400000, math.min(to, project.durationUs)));
     playhead.value = _loop!.start;
-    if (!_showing) unawaited(_player.invokeMethod('loop', {'startUs': _loop!.start, 'endUs': _loop!.end}));
+    _repeat();
   }
 
   /// While held, the video is shown without its filters and colours.
@@ -971,6 +1019,7 @@ class EditorController extends ChangeNotifier {
       Speed.preview((e['played'] as Map).cast<String, dynamic>());
       return;
     }
+    if (((e['turn'] as int?) ?? _turn) < _turn && e['error'] == null) return; // from before the button was pressed
     final wasPlaying = playing;
     final lost = ((e['missing'] as List?) ?? const []).cast<String>();
     final news = lost.length != missing.length;
@@ -979,7 +1028,9 @@ class EditorController extends ChangeNotifier {
     _heavy = e['heavy'] == true;
     if (playing != wasPlaying) Speed.doing(playing ? 'play' : 'still');
     if (e['error'] != null) playerError = 'A clip cannot be read: ${e['error']}';
-    if (playing) {
+    if (e['waiting'] == true) {
+      _stopClock(); // the first picture is on its way
+    } else if (playing) {
       // Reports arrive a little early or late. Small differences are taken in gently, so the timeline glides.
       final real = e['posUs'] as int;
       _heard

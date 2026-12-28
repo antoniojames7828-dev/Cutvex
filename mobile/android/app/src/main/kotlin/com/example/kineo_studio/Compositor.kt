@@ -70,49 +70,111 @@ class Compositor(private val context: Context, private val exporting: Boolean = 
         set(v) { smart.live = v }
     // ---- a short piece that repeats, such as a transition in its panel ----
 
+    private class Kept(val tex: Tex) { var used = 0L }
     /** The frames of the videos in it, as small copies: from the second round on nothing has to be decoded or searched for again. */
-    private val film = HashMap<String, java.util.TreeMap<Long, Tex>>()
+    private val film = HashMap<String, java.util.TreeMap<Long, Kept>>()
     private var piece: Pair<Long, Long>? = null
     /** Set from the second round on. */
     var again = false
     private var apart = 30000L
+    private var turn = 0L          // counts looks into the film, so that the frame nobody used for longest makes room
+    private var gapAt = 0L         // when a frame was missing the last time
 
-    /** The frames are kept when the piece stops, because the next style is mostly tried on the same one. [forget] lets go of them. */
+    /** The frames are kept when the piece stops or changes, because the next style is mostly tried on the same ones. [forget] lets go of them. */
     fun repeat(range: Pair<Long, Long>?, forget: Boolean = false) {
         val fits = range?.takeIf { it.second - it.first <= 7000000 }
-        if (fits != piece) { piece = fits; again = false; filming.clear() }
-        if (fits != null) apart = maxOf(30000L, (fits.second - fits.first) / 80)
-        if (forget) { film.values.forEach { all -> all.values.forEach { it.release() } }; film.clear() }
+        if (fits != piece) { piece = fits; again = false; wide.clear(); widened = false }
+        // Both videos of a long transition must fit.
+        if (fits != null) apart = maxOf(30000L, (fits.second - fits.first) * 2 / FILM)
+        if (forget) { film.values.forEach { all -> all.values.forEach { it.tex.release() } }; film.clear() }
     }
 
-    /** Another piece needs the room of frames it does not use itself. */
-    private fun room(key: String, us: Long): Boolean {
-        if (film.values.sumOf { it.size } < 96) return true
-        val other = film.entries.firstOrNull { it.key != key && it.key !in filming && it.value.isNotEmpty() }?.value ?: film[key]?.takeIf { kotlin.math.abs(it.lastKey() - us) > 5000000 || kotlin.math.abs(it.firstKey() - us) > 5000000 } ?: return false
-        val k = if (kotlin.math.abs(other.lastKey() - us) > kotlin.math.abs(other.firstKey() - us)) other.lastKey() else other.firstKey()
-        other.remove(k)?.release(); return true
+    /** The kept frame nearest to a moment, and how far away it is. */
+    private fun nearest(key: String, us: Long): Pair<Long, Kept>? {
+        val all = film[key] ?: return null
+        val a = all.floorEntry(us); val b = all.higherEntry(us)
+        return (if (a == null) b else if (b == null || us - a.key <= b.key - us) a else b)?.let { it.key to it.value }
     }
-    private val filming = HashSet<String>()
+
+    /** True when the right frame is kept: this one, or one of two close neighbours. */
+    private fun covered(key: String, us: Long): Boolean {
+        val all = film[key] ?: return false
+        val a = all.floorKey(us + 4000); val b = all.higherKey(us + 4000)
+        return a != null && us - a < apart + 5000 || b != null && b - us < 12000 || a != null && b != null && b - a <= apart * 5 / 2
+    }
 
     /** The kept frame for a moment, or null when it must be decoded. */
     private fun kept(key: String, us: Long): Tex? {
-        val all = film[key] ?: return null
-        val a = all.floorEntry(us + 4000); val b = all.higherEntry(us + 4000)
-        val near = if (a == null) b else if (b == null || us - a.key <= b.key - us) a else b
-        keptUs = near?.key ?: 0; return near?.takeIf { kotlin.math.abs(it.key - us) < (if (again) maxOf(110000L, apart) else 12000L) }?.value
+        val (at, k) = nearest(key, us) ?: return null
+        if (!covered(key, us) && !(again && kotlin.math.abs(at - us) < maxOf(110000L, apart))) { if (again) gapAt = System.nanoTime(); return null }
+        keptUs = at; k.used = ++turn; return k.tex
     }
 
     private fun keep(key: String, us: Long, t: Tex) {
         if (piece == null) return
-        filming.add(key)
         val all = film.getOrPut(key) { java.util.TreeMap() }
-        // At most about 90 pictures of 360 by 640 with 2 bytes for each dot: some 40 MB.
         all.floorKey(us)?.let { if (us - it < apart - 5000) return }; all.ceilingKey(us)?.let { if (it - us < apart - 5000) return }
-        if (!room(key, us)) return
+        // Pictures of 360 by 640 with 2 bytes for each dot: some 55 MB.
+        if (film.values.sumOf { it.size } >= FILM) {
+            val (from, oldest) = film.entries.flatMap { f -> f.value.entries.map { f.value to it } }.minBy { it.second.value.used }.let { it.first to it.second.key }
+            from.remove(oldest)?.tex?.release()
+        }
         val k = minOf(1f, 360f / minOf(t.width, t.height))
         val copy = Tex(maxOf(2, (t.width * k).toInt()), maxOf(2, (t.height * k).toInt()), small = true)
         copy.target(); glDisable(GL_BLEND); simple(t.id).draw()
-        all[us] = copy
+        all[us] = Kept(copy).also { it.used = ++turn }
+    }
+
+    /** Where a piece can begin at once: at its start, or up to where the transition begins when only that is kept. */
+    fun soonest(timeline: NativeTimeline, range: Pair<Long, Long>): Long {
+        if (film.isEmpty()) return range.first
+        for (i in 0..16) {
+            val us = range.first + i * 33333L
+            if (us >= range.second) break
+            val main = main(timeline, us)
+            if (main.isNotEmpty() && main.all { val k = key(it); it.getString("type") != "video" || k != null && !it.optBoolean("reversed") && covered(k, it.getLong("sourceTimeUs")) }) return us
+            if (main.size > 1) break
+        }
+        return range.first
+    }
+
+    private fun main(timeline: NativeTimeline, us: Long): List<JSONObject> {
+        val layers = timeline.frameAt(us).getJSONArray("layers")
+        return (0 until layers.length()).map { layers.getJSONObject(it) }.filter { it.getInt("trackIndex") == 0 }
+    }
+
+    private class Wide(val key: String, var at: Long, val to: Long)
+    private val wide = ArrayList<Wide>()
+    var widened = false; private set
+    private var widerNs = 0L
+
+    /**
+     * While a piece repeats from its kept frames, the decoders have time: the half second before and after it is kept too. A
+     * transition or a longer one chosen next moves the clips closer together and then finds its frames there.
+     */
+    fun widen(timeline: NativeTimeline) {
+        val p = piece ?: return
+        if (widened || !again) return
+        val now = System.nanoTime()
+        if (now - gapAt < 700000000L) return   // the decoders still fill a gap
+        if (wide.isEmpty()) {
+            val a = main(timeline, p.first).firstOrNull(); val b = main(timeline, p.second - 1000).lastOrNull()
+            fun video(l: JSONObject?) = l?.takeIf { it.getString("type") == "video" && !it.optBoolean("reversed") }?.let { key(it) }?.takeIf { pictures[it] is Reel && !film[it].isNullOrEmpty() }
+            if (film.values.sumOf { it.size } + 40 <= FILM) {
+                video(b)?.let { k -> film[k]!!.lastKey().let { wide.add(Wide(k, it, it + 550000)) } }
+                video(a)?.let { k -> film[k]!!.firstKey().let { if (it > 40000) wide.add(Wide(k, maxOf(0, it - 550000), it)) } }
+            }
+            if (wide.isEmpty()) { widened = true; return }
+            widerNs = now
+        }
+        val w = wide.first(); val r = pictures[w.key] as? Reel
+        val t = r?.live(w.at) { at, tex -> keep(w.key, at, tex) }
+        val there = t != null && kotlin.math.abs(r.time - w.at) < 200000
+        if (there) keep(w.key, r!!.time, t!!)
+        // Time goes on as soon as the video has arrived there, or when it does not come at all.
+        if (there || now - widerNs > 1500000000L) w.at += minOf(50000L, (now - widerNs) / 1000)
+        if (there) widerNs = now
+        if (r == null || w.at >= w.to) { wide.removeAt(0); widerNs = now; if (wide.isEmpty()) widened = true }
     }
 
     /** A clip cannot be read at all. */
@@ -476,7 +538,7 @@ class Compositor(private val context: Context, private val exporting: Boolean = 
         // A decoder can fail or be taken away by Android: try once more, then read the video in a simpler way.
         for (attempt in 0..1) {
             val p = open(l, key, maxSide) ?: if (late) return null else break
-            try { shown(p, key, l)?.let { new(key, (p as? VideoPicture)?.time ?: (p as? Reel)?.time ?: l.getLong("sourceTimeUs"), l.getLong("sourceTimeUs")); if (lasting) keep(key, l.getLong("sourceTimeUs"), it); return it }; if (late) return null } catch (e: Exception) { Log.e("Cutvex", "reading ${l.getString("source")}", e) }
+            try { near = false; shown(p, key, l)?.let { if (near) { new(key, keptUs, l.getLong("sourceTimeUs")); return it }; new(key, (p as? VideoPicture)?.time ?: (p as? Reel)?.time ?: l.getLong("sourceTimeUs"), l.getLong("sourceTimeUs")); if (lasting) keep(key, (p as? Reel)?.time ?: l.getLong("sourceTimeUs"), it); return it }; if (late) return null } catch (e: Exception) { Log.e("Cutvex", "reading ${l.getString("source")}", e) }
             pictures.remove(key)?.release()
             if (p is Reel) failed.add(key)   // from now on in the ordinary way
             if (p is SlowPicture) break
@@ -501,6 +563,7 @@ class Compositor(private val context: Context, private val exporting: Boolean = 
     }
 
     private var keptUs = 0L
+    private var near = false   // a kept frame stood in for one that is still being decoded
     /** The right frame is no stop, even when it was there before: a frozen clip, or a very slow one. */
     private fun new(key: String, us: Long, wanted: Long) { if (seenUs.put(key, us) != us || kotlin.math.abs(wanted - us) < 40000) fresh = true }
 
@@ -514,6 +577,10 @@ class Compositor(private val context: Context, private val exporting: Boolean = 
             if (hurry && !back) return busy.with("finding a picture while the timeline moves") { p.near(us) }.also { l.put("frameTimeUs", p.time) }
             if (live && !back) {
                 val t = p.live(us, if (piece != null) { at, tex -> keep(key, at, tex) } else null)
+                // While it goes to another place it still holds the frame from before. A kept one nearby is better than a jump there and back.
+                if (piece != null && (t == null || kotlin.math.abs(p.time - us) > 60000)) nearest(key, us)?.let { (at, k) ->
+                    if (kotlin.math.abs(at - us) < if (t == null) 700000L else kotlin.math.abs(p.time - us)) { k.used = ++turn; keptUs = at; near = true; return k.tex }
+                }
                 if (t != null) { since.remove(key); l.put("frameTimeUs", p.time) } else { late = true; why = "the video was still being opened" }
                 return t
             }
@@ -703,6 +770,8 @@ class Compositor(private val context: Context, private val exporting: Boolean = 
         private val EMPTY = JSONObject()
         /** How long one picture may keep the others waiting while playing, in ns. */
         private const val PATIENCE = 45000000L
+        /** How many frames of a repeating piece are kept. */
+        private const val FILM = 120
         private val BLENDS = listOf("normal", "overlay", "screen", "multiply", "lighten", "darken", "softLight")
         private val MASKS = listOf("none", "circle", "rect", "line", "band", "heart", "star", "paint")
     }

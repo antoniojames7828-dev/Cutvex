@@ -681,11 +681,11 @@ const std::vector<Command>& commands() {
     {"getProject", "Read the whole project.", Kind::Query, {}, [](Ctx& c) -> json { return toJson(c.p); }},
     {"getFrame", "Read every visible layer and sound at a time.", Kind::Query, {time}, [](Ctx& c) -> json {
        return evaluateFrame(c.p, c.a.contains("timeSec") ? toUs(c.a["timeSec"]) : c.p.playheadUs); }},
-    {"getSeamPreview", "Read the loop to play when a seam is tapped: 2 seconds, or longer around a long transition.", Kind::Query, {id}, [](Ctx& c) -> json {
+    {"getSeamPreview", "Read the loop to play when a seam is tapped: from half a second before the cut to half a second after it, or longer around a long transition.", Kind::Query, {id}, [](Ctx& c) -> json {
        auto r = clipArg(c); auto& m = c.p.tracks[0].clips;
        if (r.track || r.index + 1 >= m.size()) fail("NO_SEAM", "there is no seam after this clip");
        const Us seam = r.clip.endUs() - r.clip.transition.durationUs / 2;
-       const Us side = std::max(Us(1000000), r.clip.transition.durationUs / 2 + 400000);
+       const Us side = std::max(Us(500000), r.clip.transition.durationUs / 2 + 250000);
        return {{"seamUs", seam}, {"playheadUs", std::max(Us(0), seam - side)},
                {"loopStartUs", std::max(Us(0), seam - side)}, {"loopEndUs", std::min(c.p.durationUs(), seam + side)}}; }},
     {"getExportPlan", "Work out export size, bitrate and estimated file size.", Kind::Query,
