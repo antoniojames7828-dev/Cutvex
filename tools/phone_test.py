@@ -146,7 +146,7 @@ tap("^Export$"); wait("^Cover$"); tap("^Cover$"); time.sleep(8); shot("cover"); 
 for _ in range(20):   # the emulator has no graphics chip
     if adb("shell", "find /sdcard/ -name 'Cutvex_cover_*.jpg'", check=False).strip(): break
     time.sleep(3)
-else: failures.append("the cover was not saved")
+if not adb("shell", "find /sdcard/ -name 'Cutvex_cover_*.jpg'", check=False).strip(): failures.append("the cover was not saved")
 else:
     adb("pull", adb("shell", "find /sdcard/ -name 'Cutvex_cover_*.jpg'").split()[-1], f"{OUT}/cover.jpg")
     d = min(far(small(f"{OUT}/cover.jpg")[0], f) for f in film); print("gap cover against the video:", round(d, 1))
