@@ -55,7 +55,7 @@ for chip in (0, 700):
         name = f"{video}{'-chip' if chip else ''}"
         project(video); adb("shell", f"am force-stop {APP}; rm -rf {data}/cache/light"); time.sleep(2)
         adb("shell", f"am start -W -n {APP}/.MainActivity"); time.sleep(6)
-        tap("^Open project", 60); wait("^Clip 2", 60)
+        tap("^Open project", 60); wait("^Clip 1", 60)
         if not wait(r"^\d\d:\d\d / ")[0][0].endswith("00:14"): failures.append("the project is not 14 seconds long")
         # At once, before anything could be prepared.
         mark(f"{name}-at-once"); play(); told(f"{name}-at-once")
