@@ -85,8 +85,8 @@ class _PreviewViewState extends State<PreviewView> {
   }
 
   // The measured letters of every text and style seen so far. Until a new one is measured, the one before stands in.
-  final _ink = <String, Rect?>{};
-  final _inkOf = <String, Rect>{};
+  final _ink = <String, List<(int, Rect)>?>{};
+  final _inkOf = <String, List<(int, Rect)>>{};
   bool _measuring = false;
 
   Rect? _letters(p.Clip c) {
@@ -94,15 +94,20 @@ class _PreviewViewState extends State<PreviewView> {
     if (_ink.containsKey(key)) {
       final r = _ink[key];
       if (r != null) _inkOf[c.id] = r;
-      return r;
+      return _group(r, c);
     }
     if (!_measuring) unawaited(_measure(key, c.text, style, aspect));
-    return _inkOf[c.id];
+    return _group(_inkOf[c.id], c);
+  }
+
+  Rect? _group(List<(int, Rect)>? all, p.Clip c) {
+    final at = _at(c);
+    return all == null ? null : all.lastWhere((g) => g.$1 <= at, orElse: () => all.first).$2;
   }
 
   Future<void> _measure(String key, String text, String style, double aspect) async {
     _measuring = true;
-    Rect? r;
+    List<(int, Rect)>? r;
     try {
       r = await Media.textBox(text, style, aspect);
     } catch (_) {
@@ -523,7 +528,7 @@ class _PreviewViewState extends State<PreviewView> {
                     // It only has to be drawn again while the clip itself moves.
                     read: () {
                       final us = _c.playhead.value;
-                      return us < c.startUs || us > c.endUs ? -1 : c.animated || masking ? us : 0;
+                      return us < c.startUs || us > c.endUs ? -1 : c.animated || masking || (_inkOf[c.id]?.length ?? 1) > 1 ? us : 0;
                     },
                     build: (_, inside) {
                       if (inside < 0) return const SizedBox.shrink();

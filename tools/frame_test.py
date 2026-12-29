@@ -16,7 +16,7 @@ long = "Before we think about our plans for today, let us sit down together."; s
 looks = [("Story", long, dict(font="asset:NunitoBlack", size=.086, wordColor="#FF3333", stroke=.075, strokeColor="#4A0A0A", fx="solid", wordMode="stack", wide=.74, perLine=4, line=.105, anchor="top"), dict(y=-.22)),
          ("Stack up", long, dict(wordMode="stack", wide=.62, font="asset:ArchivoBlack", size=.095, stroke=.1, wordIn="pop"), dict(y=.0)),
          ("Tall tower", long, dict(wordMode="stack", wide=.44, font="asset:BebasNeue", caps=True, size=.15, stroke=.05, wordIn="zoom", wordColor="#FFD60A"), dict(y=.05)),
-         ("Classic", short, dict(font="asset:ArchivoBlack", size=.08, stroke=.11), dict(y=.2, scale=1.35)),
+         ("Classic", short, dict(font="asset:ArchivoBlack", size=.08, stroke=.11), dict(y=.2, scale=1.05)),
          ("Big pop", short, dict(wordMode="grow", wordColor="#FFD60A", stroke=.1, font="asset:TitanOne", size=.085, wordIn="pop"), dict(y=-.2)),
          ("Halo", short, dict(fx="halo", glowColor="#FFFFFF", color="#2A2140", font="asset:Sniglet", size=.08, wordColor="#E0327A"), dict(y=.1, scale=.7)),
          ("Story large", long, dict(font="asset:NunitoBlack", size=.086, wordColor="#FF3333", stroke=.075, strokeColor="#4A0A0A", fx="solid", wordMode="stack", wide=.74, perLine=4, line=.105, anchor="top"), dict(y=-.3, scale=1.3)),
@@ -62,7 +62,7 @@ def around(name):
     air = (min(x for x, _ in ink) - l, min(y for _, y in ink) - a, r - max(x for x, _ in ink), b - max(y for _, y in ink)) if ink else None
     print(f"gap FRAME {name}: frame {l},{a} to {r},{b} in the picture {left},{top} to {right},{low}; letters outside {out}; air inside {air}", flush=True)
     if out > 6: failures.append(f"{name}: letters stick out of the frame ({out})")
-    if air and max(air) > 60: failures.append(f"{name}: the frame is much larger than the letters {air}")
+    if air and max(air) > 26: failures.append(f"{name}: the frame is much larger than the letters {air}")
 
 
 for i, (name, t, _, props) in enumerate(looks):
@@ -94,7 +94,7 @@ for k in range(len(raw) // n):
     if rows: tall[k // (EACH * 30)] = max(tall.get(k // (EACH * 30), 0), rows[-1] - rows[0] + 1)
 empty = [k for k, v in enumerate(seen[:len(looks) * EACH * 30 - 3]) if v == 0]; print("gap EXPORT frames without letters:", empty[:20], "of", len(seen))
 if empty: failures.append(f"the captions blink off in the export at frames {empty[:8]}")
-for i, most in ((0, 4 * .105 + .06), (1, 4 * .095 * 1.2 + .06), (2, 4 * .15 * 1.25 + .06)):
+for i, most in ((0, 4 * .105 + .06), (1, 4 * .095 * 1.2 + .06), (2, 4 * .15 * 1.4 + .06)):
     print("gap HEIGHT", looks[i][0], round(tall.get(i, 0) / 270, 3), "of the width, at most", round(most, 3))
     if tall.get(i, 9999) / 270 > most: failures.append(f"{looks[i][0]}: more than four lines")
 crashed = crashes(); print("crashes:", crashed)

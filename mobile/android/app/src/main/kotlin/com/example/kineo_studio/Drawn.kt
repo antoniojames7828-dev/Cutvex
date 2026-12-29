@@ -42,7 +42,7 @@ object Drawn {
         var given = all; var letters = seen; var spoken = says
         val page = Lettering.page(all, s, w, h, us, font(s))
         if (page != null) { given = page.text; letters = if (seen >= all.length) given.length else (seen - page.start).coerceIn(0, given.length); if (says >= 0) spoken = maxOf(0, says - page.first) }
-        if (Lettering.wanted(s)) return Lettering.draw(given, s, w, h, letters, spoken, us, font(s), page?.first ?: 0)
+        if (Lettering.wanted(s)) return Lettering.draw(given, s, w, h, letters, spoken, us, font(s), page?.first ?: -1)
         val mode = s.optString("wordMode", "colour")
         var text = if (s.optBoolean("caps")) given.uppercase() else given
         var word = spoken; var shown = if (text.length == given.length) letters else if (letters >= given.length) text.length else minOf(letters, text.length)
@@ -123,16 +123,20 @@ object Drawn {
 
     /**
      * Where the letters of a text really are, with their edges, shadows and boxes: left, top, right and bottom from the point the text
-     * hangs on, in parts of the shorter side of the video. For a caption: everything it covers while it is seen.
+     * hangs on, in parts of the shorter side of the video. A long caption is seen in groups: five numbers for each, the first is when it
+     * begins, in microseconds.
      */
     fun box(text: String, style: JSONObject, aspect: Double): List<Double>? {
         val unit = 270; val w = if (aspect >= 1) (unit * aspect).toInt() else unit; val h = if (aspect >= 1) unit else (unit / aspect).toInt()
         val s = JSONObject(style.toString()).put("wordIn", "none"); val times = s.optJSONArray("wordsUs"); val n = times?.length() ?: 0
         val mode = s.optString("wordMode", "colour")
-        val moments = if (n == 0) listOf(-1) else if (mode == "only" || mode == "grow" || mode == "box") (0 until minOf(n, 60)).toList()
-            else Lettering.pages(text, s, w, h, font(s))?.map { minOf(it.last, n - 1) } ?: listOf(n - 1)
+        val groups = if (n == 0) listOf(-1..-1) else if (mode == "only") (0 until minOf(n, 60)).map { it..it }
+            else (Lettering.pages(text, s, w, h, font(s))?.map { minOf(it.first, n - 1)..minOf(it.last, n - 1) } ?: listOf(0..n - 1))
+        val out = ArrayList<Double>()
+        for (g in groups) {
         var l = Float.MAX_VALUE; var t = Float.MAX_VALUE; var r = -Float.MAX_VALUE; var d = -Float.MAX_VALUE
-        for (i in moments) {
+        // Where the spoken word is larger or has a box, each word counts.
+        for (i in if (mode == "grow" || mode == "box") g else g.last..g.last) {
             val b = text(text, s, w, h, text.length, if (mode == "off") -1 else i, if (i < 0) 10000000 else times!!.getLong(i))
             val k = ink(b)
             if (k != null) {
@@ -141,7 +145,18 @@ object Drawn {
             }
             b.recycle()
         }
-        return if (l > r) null else listOf(l, t, r, d).map { it.toDouble() / unit }
+        if (l <= r) { out.add(if (out.isEmpty() || g.first < 0) 0.0 else times!!.getLong(g.first).toDouble()); for (v in listOf(l, t, r, d)) out.add(v.toDouble() / unit) }
+        }
+        return out.ifEmpty { null }
+    }
+
+    /** The moment in which the group of a caption that is seen at [us] has all its words. */
+    fun whole(text: String, s: JSONObject, w: Int, h: Int, us: Long): Long {
+        val times = s.optJSONArray("wordsUs"); val n = times?.length() ?: 0; if (n == 0) return 800000
+        val all = if (w > 0) Lettering.pages(text, s, w, h, font(s)) else null
+        val i = all?.indexOfLast { it.first < n && times!!.getLong(it.first) <= us }?.coerceAtLeast(0) ?: 0
+        val last = times!!.getLong(minOf(all?.get(i)?.last ?: (n - 1), n - 1)); val next = all?.getOrNull(i + 1)?.let { times.getLong(minOf(it.first, n - 1)) - 1 }
+        return if (all == null) maxOf(last + 300000, 800000) else minOf(last + 300000, next ?: Long.MAX_VALUE)
     }
 
     /** The part of a picture that is not empty. */

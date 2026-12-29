@@ -169,7 +169,7 @@ object Lettering {
         /** From 0 to 1 while a word comes in; below zero it is not there yet. */
         fun age(i: Int): Float {
             val at = if (times != null && i + offset < times.length()) times.getLong(i + offset) else if (move.isNotEmpty() && move != "none" && times == null) i * 110000L else -JUMP
-            if (times != null && mode != "stack" && mode != "only") return if (i == now && move.isNotEmpty()) ((us - at) / JUMP.toFloat()).coerceIn(0f, 1f) else 1f
+            if (times != null && mode != "stack" && mode != "only") return if (i == now && move.isNotEmpty()) (.45f + (us - at) / JUMP.toFloat()).coerceIn(0f, 1f) else 1f   // it was there already: it only jumps
             // The first word follows the caption before at once: it does not begin from nothing, or the letters would blink.
             return if (us < at) -1f else ((us - at) / JUMP.toFloat() + (if (i == 0 && s.optBoolean("caption")) .45f else 0f)).coerceIn(0f, 1f)
         }

@@ -227,7 +227,7 @@ class Compositor(private val context: Context, private val exporting: Boolean = 
         val bg = frame.optJSONObject("canvas")?.optJSONObject("background")
 
         if ((0 until layers.length()).none { layers.getJSONObject(it).getString("type") == "video" }) fresh = true
-        peek?.let { shownWhole(timeline, layers, it) }
+        peek?.let { shownWhole(timeline, layers, it, us, w, h) }
         val main = (0 until layers.length()).map { layers.getJSONObject(it) }.filter { it.getInt("trackIndex") == 0 }
         val upper = (0 until layers.length()).map { layers.getJSONObject(it) }.filter { it.getInt("trackIndex") > 0 }
         val seam = main.firstOrNull { it.has("transition") }?.getJSONObject("transition")
@@ -276,17 +276,20 @@ class Compositor(private val context: Context, private val exporting: Boolean = 
 
     /** While captions are being styled and the video stands still, this one is seen with all its words, wherever the video stands. */
     var peek: String? = null
-    private fun shownWhole(timeline: NativeTimeline, layers: org.json.JSONArray, id: String) {
+    private fun shownWhole(timeline: NativeTimeline, layers: org.json.JSONArray, id: String, us: Long, w: Int, h: Int) {
         fun find(all: org.json.JSONArray) = (0 until all.length()).map { all.getJSONObject(it) }.firstOrNull { it.optString("clipId") == id && it.optString("type") == "text" }
-        val l = find(layers) ?: run {
+        val seen = find(layers); var at = seen?.optLong("localUs") ?: us
+        val l = seen ?: run {
             val tracks = timeline.project.getJSONArray("tracks")
             val clip = (0 until tracks.length()).flatMap { t -> tracks.getJSONObject(t).getJSONArray("clips").let { c -> (0 until c.length()).map { c.getJSONObject(it) } } }.firstOrNull { it.optString("id") == id } ?: return
             // Another caption is there at this moment: one is enough.
             if ((0 until layers.length()).any { layers.getJSONObject(it).optJSONObject("style")?.optBoolean("caption") == true }) return
-            find(timeline.frameAt(clip.getLong("startUs") + clip.getLong("durationUs") / 2).getJSONArray("layers"))?.also { layers.put(it) } ?: return
+            find(timeline.frameAt(clip.getLong("startUs") + clip.getLong("durationUs") / 2).getJSONArray("layers"))?.also { layers.put(it); at = us - clip.getLong("startUs") } ?: return
         }
-        val times = l.optJSONObject("style")?.optJSONArray("wordsUs"); val last = if (times == null || times.length() == 0) 0L else times.getLong(times.length() - 1)
-        l.put("localUs", minOf(maxOf(last + 300000, 800000), maxOf(last, l.optLong("durationUs", 1) - 1)))
+        val style = l.optJSONObject("style") ?: return; val long = l.optLong("durationUs", 1)
+        // Of a long caption the group at the playhead: the first one before it, the last one after it.
+        val all = Drawn.whole(l.getString("text"), style, w, h, at.coerceIn(0, long))
+        l.put("localUs", minOf(all, maxOf(long - 1, style.optJSONArray("wordsUs")?.let { t -> if (t.length() > 0) t.getLong(t.length() - 1) else 0L } ?: 0L)))
     }
 
     private fun simple(texture: Int, opacity: Float = 1f) = copy.use().bind("image", 0, texture).set("opacity", opacity)

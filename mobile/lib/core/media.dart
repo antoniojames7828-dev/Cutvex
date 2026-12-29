@@ -94,11 +94,12 @@ class Media {
       'captionPreviews', {'styles': [for (final s in styles) jsonEncode(s)], 'says': says, 'paths': paths, 'frames': frames, 'width': width, 'height': height});
 
   /// Where the letters of a text really are: left, top, right, bottom in parts of the shorter side of the video, from its own point.
-  static Future<Rect?> textBox(String text, String style, double aspect) async {
+  /// A long caption is seen in groups: one for each, with the moment it begins.
+  static Future<List<(int, Rect)>?> textBox(String text, String style, double aspect) async {
     final r = await _channel.invokeMethod<dynamic>('textBox', {'text': text, 'style': style, 'aspect': aspect});
-    if (r is! List || r.length != 4) return null;
+    if (r is! List || r.isEmpty || r.length % 5 != 0) return null;
     final n = [for (final v in r) (v as num).toDouble()];
-    return Rect.fromLTRB(n[0], n[1], n[2], n[3]);
+    return [for (var i = 0; i < n.length; i += 5) (n[i].round(), Rect.fromLTRB(n[i + 1], n[i + 2], n[i + 3], n[i + 4]))];
   }
 
   static Future<void> stopCaptions() => _channel.invokeMethod('stopCaptions');
