@@ -70,7 +70,11 @@ for video, second, chip in (("camera", "camera", 0), ("camera", "other", 0), ("e
             for b in [b for t, b in nodes() if t == "Pause"]: press(b); time.sleep(1)
             tap("^Undo$"); time.sleep(1)
     if part == "warm": print("PHONE TEST PASSED"); sys.exit()
-    time.sleep(30); mark(f"{name}-play"); play(); play(); told(f"{name}-play")
+    # Both apps are compared with their light copies ready, however long the emulator needs for them.
+    need = 1 if video == second else 2; began = time.time()
+    while since(f"{name}-opened").count(": light copy of") < need and time.time() - began < 150: time.sleep(3)
+    print(f"gap COPIES {part} {name}: ready after {time.time() - began:.0f} s", since(f"{name}-opened").count(": light copy of"), flush=True)
+    time.sleep(8); mark(f"{name}-play"); play(); play(); told(f"{name}-play")
     for _ in range(10):
         seam = [b for t, b in nodes() if t.startswith("Seam 1") and 0 < b[0] < size[0] * .82]
         if seam: break
