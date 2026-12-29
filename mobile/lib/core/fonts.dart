@@ -3,7 +3,7 @@ import 'package:flutter/material.dart';
 /// Fonts packed inside the app in four groups, by the name of their file in assets/fonts (free licences, see LICENSES.txt there).
 const kFontGroups = {
   'Simple': {'Poppins': 'Modern', 'Lato': 'Clean', 'Barlow': 'Sign', 'Kanit': 'Studio', 'Prompt': 'Soft', 'DMSerif': 'Book', 'AbrilFatface': 'Elegant'},
-  'Bold': {'NunitoBlack': 'Thick round', 'Anton': 'Headline', 'BebasNeue': 'Tall', 'ArchivoBlack': 'Block', 'PassionOne': 'Strong', 'RussoOne': 'Sport', 'BowlbyOne': 'Heavy round', 'AlfaSlab': 'Slab', 'Staatliches': 'Poster', 'Bungee': 'Street'},
+  'Bold': {'Anton': 'Headline', 'BebasNeue': 'Tall', 'ArchivoBlack': 'Block', 'PassionOne': 'Strong', 'RussoOne': 'Sport', 'BowlbyOne': 'Heavy round', 'AlfaSlab': 'Slab', 'Staatliches': 'Poster', 'Bungee': 'Street', 'NunitoBlack': 'Thick round'},
   'Retro': {'Righteous': 'Retro', 'Monoton': 'Disco', 'Audiowide': 'Racer', 'Shrikhand': 'Seventies', 'Limelight': 'Theatre', 'Lobster': 'Diner', 'SpecialElite': 'Old typewriter', 'VT323': 'Terminal', 'PressStart2P': 'Arcade'},
   'Playful': {'Bangers': 'Comic', 'TitanOne': 'Round', 'LuckiestGuy': 'Lucky', 'Chewy': 'Chewy', 'Boogaloo': 'Boogie', 'Sniglet': 'Bubble', 'Pacifico': 'Beach', 'Courgette': 'Brush', 'Satisfy': 'Signature', 'GreatVibes': 'Wedding', 'CaveatBrush': 'Hand', 'GochiHand': 'School', 'PermanentMarker': 'Marker'},
 };

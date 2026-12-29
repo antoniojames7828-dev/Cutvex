@@ -27,7 +27,7 @@ said = [(2.0, "Let's take a moment this morning to breathe."), (6.0, "Before we 
 caps = []
 for i, (at, t) in enumerate(said):
     c = json.loads(json.dumps(clip)); n = len(t.split())
-    c.update(id=f"cap{i}", type="text", source="", text=t, startUs=int(at * S), sourceInUs=0, hasAudio=False, width=0, height=0, x=.02 * i, y=.1 * i, scale=1.0, rotation=0.0,
+    c.update(id=f"cap{i}", type="text", source="", text=t, startUs=int(at * S), sourceInUs=0, hasAudio=False, width=0, height=0, props={"x": .02 * i, "y": .1 * i},
              style={"caption": True, "wordsUs": [int(k * .35 * S) for k in range(n)], "font": "asset:Poppins", "size": .07, "wordMode": "stack", "wide": .8, "color": "#FFFFFF"})
     long = int((n * .35 + .8) * S); c.pop("transition", None); c.pop("name", None)
     for k in ("durationUs", "sourceOutUs"): c[k] = long
@@ -38,7 +38,7 @@ open("draft.json", "w").write(json.dumps(j)); adb("push", "draft.json", f"{home}
 
 def places():
     """The place and size of every caption in the saved project."""
-    time.sleep(3); return [(round(c["x"], 3), round(c["y"], 3), round(c["scale"], 3)) for t in draft()["tracks"] for c in t["clips"] if c.get("style", {}).get("caption")]
+    time.sleep(3); return [tuple(round(c.get("props", {}).get(k, d), 3) for k, d in (("x", 0), ("y", 0), ("scale", 1))) for t in draft()["tracks"] for c in t["clips"] if c.get("style", {}).get("caption")]
 
 
 def frame():

@@ -407,11 +407,13 @@ class _CaptionPanelState extends State<CaptionPanel> with TickerProviderStateMix
     return Column(children: [
       SizedBox(
         height: 40,
-        child: ListView(scrollDirection: Axis.horizontal, padding: const EdgeInsets.symmetric(horizontal: 10), children: [
-          for (final (i, name) in const ['Font', 'Colours', 'Animation', 'Text effects', 'Background', 'File'].indexed)
+        child: ListView(scrollDirection: Axis.horizontal, padding: const EdgeInsets.symmetric(horizontal: 6), children: [
+          for (final (i, name) in const ['Font', 'Colours', 'Animation', 'Effects', 'Background', 'File'].indexed)
             TextButton(
+                // All six fit beside each other.
+                style: TextButton.styleFrom(padding: const EdgeInsets.symmetric(horizontal: 7), minimumSize: const Size(36, 40)),
                 onPressed: () => setState(() => _part = i),
-                child: Text(name, style: TextStyle(fontSize: 13, color: _part == i ? Colors.white : Look.black.dim, fontWeight: _part == i ? FontWeight.w700 : FontWeight.w500))),
+                child: Text(name, style: TextStyle(fontSize: 12.5, color: _part == i ? Colors.white : Look.black.dim, fontWeight: _part == i ? FontWeight.w700 : FontWeight.w500))),
         ]),
       ),
       if (_part != 5) _forAll(first),
