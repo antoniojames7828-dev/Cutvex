@@ -407,3 +407,10 @@ Where this order differs from an earlier one, this one counts.
 4. **Transitions panel.** Frames of the first round are kept and used for the next ones.
 5. **Smooth slow motion** built one very large graphics program that kept everything else from drawing; now several small ones, same pictures.
 6. **Test:** `tools/seam_test.py` rebuilds his project and compares with cutvex-167, also with a simulated phone whose video chip stops while another video opens.
+
+### 10.14. Order of 28 December, 21:55 (his recording of cutvex-179 was measured frame by frame)
+1. **Play** moves at once: the picture no longer waits for the sound card; the sound joins at the place the picture has reached. The button changes when it is touched. The exact picture of a paused video is found without holding up the drawing thread.
+2. **Transitions panel:** a loop from 0.5 s before to 0.5 s after the middle of the cut; a transition longer than 0.5 s gets 0.25 s before and after it. A choice is one step for the player (`setProject` with a range), so nothing stops in between. Late frames were kept under the wrong time and played back wrong: fixed. From the second round on the decoders fill the gaps.
+3. **News from the player carries a number** (`turn`): older news never changes the play button.
+4. **A video that gives no picture once** is asked again and not read in the slow way for good.
+5. **Test:** `tools/seam_test.py` with the same video twice and with two different videos, against cutvex-179.
