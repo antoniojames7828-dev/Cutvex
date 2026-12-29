@@ -380,7 +380,7 @@ class Compositor(private val context: Context, private val exporting: Boolean = 
         if (canvasWide == 0 || style.optString("in") == "type") return
         val (key, make) = letters(l.getString("text"), style, us, 1f, canvasWide, canvasHigh)
         if (key in drawn || key in written) return
-        written[key] = writer.submit(java.util.concurrent.Callable { make() })
+        written[key] = writer.submit(java.util.concurrent.Callable { Tex.turned(make()) })
         while (written.size > 4) written.remove(written.keys.first())
     }
 
@@ -418,7 +418,7 @@ class Compositor(private val context: Context, private val exporting: Boolean = 
             make = { Drawn.doodle(style, canvas.width, canvas.height, step / 60.0) }
         } else return null
         drawn[key]?.let { return it }
-        val t = busy.with("drawing a text or sticker") { Tex.of(written.remove(key)?.let { try { it.get() } catch (_: Exception) { null } } ?: make()) }
+        val t = busy.with("drawing a text or sticker") { written.remove(key)?.let { try { it.get() } catch (_: Exception) { null } }?.let { Tex.upload(it) } ?: Tex.of(make()) }
         drawn[key] = t
         while (drawn.size > 32 || (lean || exporting) && drawn.size > 4 && drawn.values.sumOf { it.width * it.height * 4L } > 24000000L) { val old = drawn.keys.first(); drawn.remove(old)!!.release() }
         return t
@@ -750,7 +750,12 @@ class Compositor(private val context: Context, private val exporting: Boolean = 
     private fun begin(timeline: NativeTimeline, l: JSONObject, k: String, at: Long, notBefore: Long, maxSide: Int) {
         if ((lost[k] ?: 0) > 1) return   // no decoder left for it now: opened when it is needed
         // In light mode only one full video is open at a time.
-        if (lean && copies?.of(l.getString("source")) == null && pictures.values.any { it is Reel && it.original && !it.handed }) return
+        if (lean && copies?.of(l.getString("source")) == null && pictures.values.any { it is Reel && it.original && !it.handed }) {
+            // Its thread is made now, while there is time.
+            if (rooms.size < 2) reels?.let { e -> Room(context, e).let { rooms.add(it); synchronized(empty) { empty.add(it) } } }
+            // Half a second before the cut a slow phone has not read the first one to its end: then both are open for a moment.
+            if (at == notBefore || at - notBefore > 600000) return
+        }
         // What it shows first, not what it shows at the moment of looking.
         val there = timeline.frameAt(maxOf(notBefore, at - l.optLong("localUs"))).getJSONArray("layers")
         val first = (0 until there.length()).map { there.getJSONObject(it) }.firstOrNull { key(it) == k } ?: l

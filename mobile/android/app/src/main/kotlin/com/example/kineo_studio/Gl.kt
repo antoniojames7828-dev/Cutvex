@@ -116,11 +116,15 @@ class Tex(val width: Int, val height: Int, data: ByteBuffer? = null, small: Bool
     }
 
     companion object {
-        fun of(b: Bitmap): Tex {
+        fun of(b: Bitmap) = upload(turned(b))
+        /** The slow half of it, which any thread can do. */
+        fun turned(b: Bitmap): Bitmap {
             val flipped = Bitmap.createBitmap(b, 0, 0, b.width, b.height,
                 android.graphics.Matrix().apply { postScale(1f, -1f) }, false)
-            val rgba = if (flipped.config == Bitmap.Config.ARGB_8888) flipped else flipped.copy(Bitmap.Config.ARGB_8888, false)
-            val t = Tex(b.width, b.height)
+            return if (flipped.config == Bitmap.Config.ARGB_8888) flipped else flipped.copy(Bitmap.Config.ARGB_8888, false)
+        }
+        fun upload(rgba: Bitmap): Tex {
+            val t = Tex(rgba.width, rgba.height)
             glBindTexture(GL_TEXTURE_2D, t.id)
             GLUtils.texSubImage2D(GL_TEXTURE_2D, 0, 0, 0, rgba)
             return t
