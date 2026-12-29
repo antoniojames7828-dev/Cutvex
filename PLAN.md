@@ -414,3 +414,10 @@ Where this order differs from an earlier one, this one counts.
 3. **News from the player carries a number** (`turn`): older news never changes the play button.
 4. **A video that gives no picture once** is asked again and not read in the slow way for good.
 5. **Test:** `tools/seam_test.py` with the same video twice and with two different videos, against cutvex-179.
+
+### 10.15. Order of 29 December, 17:32 (freezing on a ZTE A7040 with Android 11 and 3 GB; new captions)
+1. **Cause found on an emulated Android 11 phone with 3 GB:** some video decoders need all their picture places back. The app held one of them while it waited for the next picture, so both waited for ever: the video stood for good, and videos with few key frames never got a light copy. Now the held picture is painted aside and its place given back (`VideoPicture.layAside`).
+2. **Light mode** (`Phone.lean`: less than 3.3 GB, or a processor under 1.7 GHz): 360p preview and light copies, light copies read and written by the processor instead of the video chip, one full video open at a time (two for half a second when the first is behind at a cut), the last picture of a clip stands during a transition until there are light copies, smaller rows of pictures, fewer thumbnails and kept pictures, memory given back when Android asks. Exports and stronger phones keep their settings.
+3. **Captions:** look "Story" (Nunito Black, OFL) is first and the default; whole sentences in up to 4 lines; line breaks are fixed so preview and export agree. Dragging, pinching or turning one on the video changes all while Apply to all is on: they all take its place, size and angle. A caption is always seen while the panel is open. Style, Position, Edit words first, the rest under More.
+4. **Letters** are drawn beside the video; the word before stays until the next is ready.
+5. **Tests:** `tools/caption_test.py` (new) and `tools/seam_test.py`, both also with 3 GB and Android 11.
