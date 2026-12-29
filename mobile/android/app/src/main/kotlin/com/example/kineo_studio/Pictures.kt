@@ -83,11 +83,15 @@ class SlowPicture(context: Context, uri: Uri, private val maxSide: Int) : Pictur
     override fun release() { tex?.release(); tex = null; try { reader.release() } catch (_: Exception) {} }
 }
 
+/** Android's own decoders and encoders that run on the processor. */
+val SOFT_DECODERS = listOf("c2.android.avc.decoder", "OMX.google.h264.decoder")
+val SOFT_ENCODERS = listOf("c2.android.avc.encoder", "OMX.google.h264.encoder")
+
 /**
  * Hardware video decoder that can show any frame. Going forward it just decodes on; going back it
  * jumps to the previous key frame. For reversed clips it keeps a short run of decoded frames.
  */
-class VideoPicture(context: Context, uri: Uri, private val blit: Program, maxSide: Int, private val eye: Eye = Eye()) : Picture {
+class VideoPicture(context: Context, uri: Uri, private val blit: Program, maxSide: Int, private val eye: Eye = Eye(), soft: Boolean = false) : Picture {
     /** Where the decoder paints. Made on the drawing thread; everything else may then be opened on another one. */
     class Eye {
         val oes = IntArray(1).also { glGenTextures(1, it, 0) }[0]
@@ -168,10 +172,14 @@ class VideoPicture(context: Context, uri: Uri, private val blit: Program, maxSid
 
         input.setOnFrameAvailableListener({ arrived.release() }, listener)
         val opening = System.nanoTime()
-        codec = OneChip.open { MediaCodec.createDecoderByType(f.getString(MediaFormat.KEY_MIME)!!) }
+        // A light copy is small enough for the processor. The one video chip of a small phone then stays free.
+        val gentle = if (!soft) null else SOFT_DECODERS.firstNotNullOfOrNull { n ->
+            try { MediaCodec.createByCodecName(n) } catch (_: Exception) { null }?.let { c ->
+                try { c.configure(f, surface, null, 0); c.start(); c } catch (e: Exception) { android.util.Log.w("Cutvex", "$n", e); c.release(); null } }
+        }
+        codec = gentle ?: OneChip.open { MediaCodec.createDecoderByType(f.getString(MediaFormat.KEY_MIME)!!) }
         try {
-            codec.configure(f, surface, null, 0)
-            codec.start()
+            if (gentle == null) { codec.configure(f, surface, null, 0); codec.start() }
             android.util.Log.i("Cutvex", "opened ${codec.name} for ${w}x$h in ${(System.nanoTime() - opening) / 1000000} ms")
         } catch (e: Exception) {
             codec.release(); extractor.release()

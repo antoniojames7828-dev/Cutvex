@@ -54,6 +54,7 @@ class PreviewPlayer(activity: Activity, messenger: BinaryMessenger, private val 
             "loop" -> s?.play(long(call, "startUs"), range(call), turn(call))
             "pause" -> s?.pause(turn(call))
             "size" -> s?.show(call.argument<Int>("short")!!)
+            "lean" -> { result.success(Phone.lean(context)); return }
             "weak" -> { result.success(Phone.weak(context)); return }
             "nudge" -> s?.nudge(call.argument<String>("json"))
             "dispose" -> { s?.close(); stage = null; keepBackGesture(true) }
@@ -77,6 +78,8 @@ class PreviewPlayer(activity: Activity, messenger: BinaryMessenger, private val 
     private fun turn(call: MethodCall) = call.argument<Number>("turn")?.toLong()
     fun pause() { stage?.pause(null) }
     fun refresh() { stage?.refresh() }
+    /** Android asks for memory back. */
+    fun trim() { stage?.trim() }
 
     fun dispose() {
         stage?.close(); stage = null
@@ -202,7 +205,7 @@ class PreviewPlayer(activity: Activity, messenger: BinaryMessenger, private val 
                 if (compositor == null) compositor = Compositor(context).also { c ->
                     OneChip.look(context)
                     c.reels = e; c.copies = light
-                    c.onProblem = { send(error = it) }; c.weak = weak
+                    c.onProblem = { send(error = it) }; c.weak = weak; c.lean = lean
                     c.maker = Maker(e) { onDrawing { if (speaker == null && !waiting) draw() } }
                 }
                 resize(next)
@@ -250,12 +253,13 @@ class PreviewPlayer(activity: Activity, messenger: BinaryMessenger, private val 
         }
 
         private val weak = Phone.weak(context)
+        private val lean = Phone.lean(context)
         /** A new light copy: the video that stands still is read from it from now on. */
-        private val light = LightCopies(context, if (weak) 540 else 720) { gl.post { if (!closed && speaker == null && !waiting) soon(30) } }
+        private val light = LightCopies(context, if (lean) 360 else if (weak) 540 else 720) { gl.post { if (!closed && speaker == null && !waiting) soon(30) } }
         private var want = 720     // as many pixels as the picture has on the screen, so that it is sharp there
         // What this phone can draw in time while playing, remembered from last time.
         private val memory = context.getSharedPreferences("preview", Context.MODE_PRIVATE)
-        private var limit = memory.getInt("limit", if (weak) 540 else 1080)
+        private var limit = if (lean) 360 else memory.getInt("limit", if (weak) 540 else 1080)
         private val short get() = minOf(want, limit)
         private var slow = 0
 
@@ -290,6 +294,8 @@ class PreviewPlayer(activity: Activity, messenger: BinaryMessenger, private val 
 
         /** Shows the picture again after the app comes back to the front. */
         fun refresh() = onDrawing { if (speaker == null && !waiting) draw() }
+
+        fun trim() = onDrawing { compositor?.trim(); Log.i("Cutvex", "memory given back") }
 
         private val moved = java.util.concurrent.atomic.AtomicBoolean(false)
         @Volatile private var newest: String? = null
@@ -344,7 +350,7 @@ class PreviewPlayer(activity: Activity, messenger: BinaryMessenger, private val 
 
         private fun stopSound() {
             // Everything in time and with ease: a larger preview may be tried next time, but not one that was too much in the last days.
-            if (shownFrames > 200 && lateFrames * 50 < shownFrames && drawNs / shownFrames < 11000000 && short == limit && limit < 1080) {
+            if (shownFrames > 200 && lateFrames * 50 < shownFrames && drawNs / shownFrames < 11000000 && short == limit && limit < 1080 && !lean) {
                 val more = when (limit) { 360 -> 540; 540 -> 720; else -> 1080 }
                 if (more < memory.getInt("tooMuch", 9999) || System.currentTimeMillis() - memory.getLong("tooMuchAt", 0) > 5 * 86400000L) { limit = more; memory.edit().putInt("limit", limit).apply() }
             }

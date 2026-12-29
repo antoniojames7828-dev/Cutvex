@@ -4,7 +4,7 @@ import 'dart:io';
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
-import 'package:flutter/painting.dart' show ImageProvider, MemoryImage;
+import 'package:flutter/painting.dart' show ImageProvider, MemoryImage, PaintingBinding;
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 
@@ -49,6 +49,9 @@ class EditorController extends ChangeNotifier {
 
   /// An old or small phone: calmer panels all the time.
   bool weak = false;
+
+  /// Light mode for phones with about 3 GB of memory: fewer pictures are kept and the timeline moves 30 times a second.
+  bool lean = false;
 
   /// Effects this phone cannot draw. The video is shown without them.
   List<String> missing = const [];
@@ -160,6 +163,8 @@ class EditorController extends ChangeNotifier {
   Future<void> start() async {
     textureId = await _player.invokeMethod<int>('create');
     weak = await _player.invokeMethod<bool>('weak').catchError((_) => false) ?? false;
+    lean = await _player.invokeMethod<bool>('lean').catchError((_) => false) ?? false;
+    if (lean) PaintingBinding.instance.imageCache.maximumSizeBytes = 30 << 20;
     if (_closed) return;
     await _show();
     notifyListeners();
@@ -1068,8 +1073,12 @@ class EditorController extends ChangeNotifier {
     final pull = (_off / 600000).clamp(-.06, .06) * step;
     _at += step + pull;
     _off -= pull;
+    // On a small phone every second refresh of the screen belongs to the video.
+    if (lean && (_even = !_even)) return;
     playhead.value = math.min<int>(_at.round(), _loop?.end ?? project.durationUs);
   }
+
+  bool _even = false;
 
   void _stopClock() {
     if (_ticker.isActive) _ticker.stop();

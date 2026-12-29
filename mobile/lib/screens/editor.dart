@@ -81,6 +81,7 @@ class _EditorScreenState extends State<EditorScreen>
   Future<void> _begin() async {
     final c = _c!;
     await c.start();
+    if (c.lean) _thumbs.keep = 60;
     if (widget.template != null) {
       await _fill(widget.template!, widget.importUris);
     } else if (widget.importUris.isNotEmpty) {

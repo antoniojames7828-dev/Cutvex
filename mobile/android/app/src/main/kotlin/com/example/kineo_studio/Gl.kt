@@ -186,13 +186,22 @@ class Busy {
 /** Old and small phones get a smaller preview and calmer panels from the start. The export is the same on every phone. */
 object Phone {
     private var known: Boolean? = null
+    /**
+     * About 3 GB of memory, or a chip as slow as the UNISOC T606: these phones have one small video chip and little room beside it.
+     * The preview then keeps to 360 lines, holds a third of the frames, and leaves the video chip alone as far as it can.
+     */
+    @Volatile private var small = false
+    fun lean(context: Context): Boolean { weak(context); return small }
     fun weak(context: Context): Boolean = known ?: run {
         val m = context.getSystemService(Context.ACTIVITY_SERVICE) as android.app.ActivityManager
         val all = android.app.ActivityManager.MemoryInfo().also { m.getMemoryInfo(it) }.totalMem
         val cores = Runtime.getRuntime().availableProcessors()
         val fastest = (0 until cores).maxOfOrNull { try { java.io.File("/sys/devices/system/cpu/cpu$it/cpufreq/cpuinfo_max_freq").readText().trim().toLong() } catch (_: Exception) { 0L } } ?: 0L
         (m.isLowRamDevice || all < 3300000000L || cores < 6 || fastest in 1..1900000 || android.os.Build.VERSION.SDK_INT < 28)
-            .also { known = it; Log.i("Cutvex", "phone: ${all / 1000000} MB, $cores cores, ${fastest / 1000} MHz, weak $it") }
+            .also {
+                known = it; small = m.isLowRamDevice || all < 3300000000L || fastest in 1..1700000
+                Log.i("Cutvex", "phone: ${all / 1000000} MB, $cores cores, ${fastest / 1000} MHz, weak $it, light mode $small")
+            }
     }
 }
 

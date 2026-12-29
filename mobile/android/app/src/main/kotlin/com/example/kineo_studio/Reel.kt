@@ -39,6 +39,7 @@ class Reel(context: Context, uri: Uri, private val copy: LightCopy?, private val
     @Volatile private var problem: Exception? = null
     @Volatile private var closed = false
     private val shift = copy?.shiftUs ?: 0L
+    private val lean = Phone.lean(context)
 
     // Everything below belongs to both threads and is only touched under the lock.
     private val lock = Any()
@@ -57,7 +58,7 @@ class Reel(context: Context, uri: Uri, private val copy: LightCopy?, private val
 
     init {
         room.work.post {
-            try { room.problem?.let { throw it }; busy.with("opening the video") { video = if (copy != null) VideoPicture(context, Uri.fromFile(copy.file), room.blit, maxSide * 2) else VideoPicture(context, uri, room.blit, maxSide) } }
+            try { room.problem?.let { throw it }; busy.with("opening the video") { video = if (copy != null) VideoPicture(context, Uri.fromFile(copy.file), room.blit, maxSide * 2, soft = lean) else VideoPicture(context, uri, room.blit, maxSide) } }
             catch (e: Exception) { Log.w("Cutvex", "opening a video", e); problem = e }
         }
     }
@@ -153,8 +154,8 @@ class Reel(context: Context, uri: Uri, private val copy: LightCopy?, private val
             }
             try {
                 if (from >= 0) {
-                    // As many as fit in some 45 MB: two thirds of a second of a light copy.
-                    synchronized(lock) { depth = (45000000 / (v.wide * v.high * 4)).coerceIn(4, 24) }
+                    // As many as fit in some 45 MB: two thirds of a second of a light copy. In light mode 12 MB.
+                    synchronized(lock) { depth = ((if (lean) 12000000 else 45000000) / (v.wide * v.high * 4)).coerceIn(4, 24) }
                     busy.with("going to another place in the file") { v.go(from) }
                 }
                 val r = busy.with("decoding the video") { v.following({ target }, System.nanoTime() + 30000000L) { synchronized(lock) { free.removeLastOrNull() } ?: Tex(v.wide, v.high).also { made++ } } }

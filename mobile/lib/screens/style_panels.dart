@@ -267,7 +267,7 @@ class Beat {
   }
 
   void _step() {
-    if (_moving || controller.heavy && ++_skip % 3 != 0) return;
+    if (_moving || controller.heavy && ++_skip % (controller.lean ? 6 : 3) != 0) return;
     _at = (_at + 1) % (frames + rest);
     frame.value = (_at - rest ~/ 2).clamp(0, frames - 1);
   }

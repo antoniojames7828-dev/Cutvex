@@ -5,6 +5,7 @@ for transitions, for this app and the one before.
 from phone import *
 
 part = os.environ.get("KIND", "after")
+light = "light" in sys.argv
 footage("face-demographics-walking"); footage("car-detection")
 # Like the camera of a phone: full HD, a key frame every second, and one with a key frame every 8 seconds, like some editors write them.
 for name, gop, src in (("camera", 30, "face-demographics-walking"), ("edited", 240, "face-demographics-walking"), ("other", 60, "car-detection")):
@@ -87,6 +88,7 @@ for video, second, chip in (("camera", "camera", 0), ("camera", "other", 0), ("e
         if card: press(card[0]); time.sleep(7)
         else: print("gap no card", style)
     shot(f"panel-{name}"); told(f"{name}-panel")
+    print("gap MEMORY", part, name, re.findall(r"(?:TOTAL PSS|TOTAL|Graphics|Native Heap|Java Heap):\s+\d+", adb("shell", f"dumpsys meminfo {APP}", check=False)), flush=True)
     if part == "after":
         if re.findall("button says still", since(f"{name}-panel")): failures.append(f"{name}: the play button flickers in the panel")
         if not re.search(r"\d\d:\d\d / 00:15", " ".join(t for t, _ in nodes())): failures.append(f"{name}: no transition was set")
@@ -95,6 +97,10 @@ for video, second, chip in (("camera", "camera", 0), ("camera", "other", 0), ("e
     tap("^Done$"); time.sleep(3)
     for l in since(f"{name}-opened").splitlines():
         if re.search(r"Cutvex\s*: (light|no picture|read in)", l): print("gap", l.split("Cutvex", 1)[1][:200])
+if part != "before":
+    phone_line = re.findall(r"phone: .*", adb("logcat", "-d", check=False)); print("gap PHONE", phone_line[-1:])
+    if light and not (phone_line and "light mode true" in phone_line[-1]): failures.append("the light mode is not on")
+    if not light and phone_line and "light mode true" in phone_line[-1]: failures.append("the light mode is on for a stronger phone")
 crashed = crashes(); print("crashes:", crashed)
 if crashed: failures.append("a crash")
 assert not failures, failures

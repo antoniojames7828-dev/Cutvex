@@ -16,6 +16,9 @@ class ThumbCache {
   static const height = 168;
 
   final String _dir;
+
+  /// How many pictures stay in memory; fewer in light mode.
+  int keep = 160;
   final _ready = <String>{}, _asked = <String>{};
   final _spots = <String, _Spot>{};
   final _near = <String, List<int>>{}; // seconds that are ready, for each file
@@ -114,7 +117,7 @@ class ThumbCache {
       if (_closed) return image.dispose();
       _drawn[f.path] = image;
       _last[uri] = image;
-      while (_drawn.length > 160) {
+      while (_drawn.length > keep) {
         final old = _drawn.remove(_drawn.keys.first)!;
         if (!_last.containsValue(old)) old.dispose();
       }

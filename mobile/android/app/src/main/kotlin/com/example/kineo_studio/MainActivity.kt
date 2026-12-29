@@ -47,6 +47,12 @@ class MainActivity : FlutterActivity() {
         studio?.preview?.refresh()
     }
 
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        @Suppress("DEPRECATION")
+        if (level == android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW || level == android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL || level >= android.content.ComponentCallbacks2.TRIM_MEMORY_BACKGROUND) studio?.preview?.trim()
+    }
+
     override fun onPause() {
         studio?.preview?.pause()
         super.onPause()

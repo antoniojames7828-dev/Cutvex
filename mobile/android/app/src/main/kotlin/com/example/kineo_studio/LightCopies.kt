@@ -24,6 +24,9 @@ class LightCopy(val file: File, val shiftUs: Long)
  * Exports never use the copies.
  */
 class LightCopies(private val context: Context, private val side: Int, private val ready: () -> Unit) {
+    private val lean = Phone.lean(context)
+    private val room = if (lean) 300000000L else 700000000L
+    @Volatile private var soft = lean
     private val folder = File(context.cacheDir, "light").apply { mkdirs() }
     private val copies = java.util.concurrent.ConcurrentHashMap<String, LightCopy>()
     private val failed = HashMap<String, Int>()
@@ -77,7 +80,7 @@ class LightCopies(private val context: Context, private val side: Int, private v
     private fun clear() {
         val all = folder.listFiles()?.filter { it.name.endsWith(".mp4") }?.sortedBy { it.lastModified() } ?: return
         var sum = all.sumOf { it.length() }; val used = copies.values.map { it.file.name }
-        for (f in all) { if (sum < 700000000L && folder.usableSpace > 600000000L) break; if (f.name !in used) { sum -= f.length(); f.delete() } }
+        for (f in all) { if (sum < room && folder.usableSpace > 600000000L) break; if (f.name !in used) { sum -= f.length(); f.delete() } }
         check(folder.usableSpace > 400000000L) { "no room for light copies" }
     }
 
@@ -122,8 +125,10 @@ class LightCopies(private val context: Context, private val side: Int, private v
                 setInteger(MediaFormat.KEY_COLOR_TRANSFER, MediaFormat.COLOR_TRANSFER_SDR_VIDEO)
             }
             File(out.parentFile, "size").writeText("$w $h")
-            val c = OneChip.open { MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_VIDEO_AVC) }; codec = c
-            c.configure(f, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
+            // In light mode the processor writes the copy: the video chip has enough to do with reading.
+            val gentle = if (!soft) null else SOFT_ENCODERS.firstNotNullOfOrNull { n -> try { MediaCodec.createByCodecName(n) } catch (_: Exception) { null } }
+            val c = gentle ?: OneChip.open { MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_VIDEO_AVC) }; codec = c
+            try { c.configure(f, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE) } catch (e: Exception) { soft = false; throw e }
             surface = c.createInputSurface(); c.start(); egl.attach(surface)
             val info = MediaCodec.BufferInfo(); val frame = Tex(video.wide, video.high)
             var kept = Long.MIN_VALUE / 2; var key = Long.MIN_VALUE / 2; var end = -1L

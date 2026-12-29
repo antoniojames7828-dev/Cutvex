@@ -139,7 +139,7 @@ jobs:
         run: |
           python3 - <<'P' >> "$GITHUB_OUTPUT"
           import json, os, re
-          every = [("phone_test", ""), ("feature_test", ""), ("panels_test", ""), ("tools_test", ""), ("speed_test", ""), ("styles_test", ""), ("sound_test", ""), ("seam_test", ""), ("new_test", "templates"), ("new_test", "editing"), ("new_test", "agent")]
+          every = [("phone_test", ""), ("feature_test", ""), ("panels_test", ""), ("tools_test", ""), ("speed_test", ""), ("styles_test", ""), ("sound_test", ""), ("seam_test", ""), ("seam_test", "light"), ("new_test", "templates"), ("new_test", "editing"), ("new_test", "agent")]
           only = re.search(r"\[only ([\w ]+)\]", os.environ.get("MESSAGE") or "")
           names = only.group(1).split() if only else None
           print("tests=" + json.dumps([{"test": t, "part": p} for t, p in every if names is None or t in names or p and p in names]))
@@ -170,13 +170,13 @@ jobs:
           github-token: ${{ github.token }}
           path: before
           skip-decompress: true
-      # The same app as cutvex-179, with the measuring of how long play takes and what its button says.
+      # The version before.
       - uses: actions/download-artifact@v8
         if: matrix.test == 'seam_test'
         continue-on-error: true
         with:
-          name: cutvex-180-emulator.apk
-          run-id: 52384313694
+          name: cutvex-190-emulator.apk
+          run-id: 52443275199
           github-token: ${{ github.token }}
           path: before
           skip-decompress: true
@@ -187,20 +187,21 @@ jobs:
       - name: Try the APK on an emulated phone
         uses: reactivecircus/android-emulator-runner@v2
         with:
-          api-level: 34
+          api-level: ${{ matrix.part == 'light' && '30' || '34' }}
           target: google_apis
           arch: x86_64
           profile: pixel_6
           disable-animations: false
           cores: 4
-          ram-size: 4096M
+          # About 3 GB and Android 11, like the phone that froze, for the light mode.
+          ram-size: ${{ matrix.part == 'light' && '3072M' || '4096M' }}
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
           script: |
             command -v ffmpeg || (sudo apt-get update -q && sudo apt-get install -yq ffmpeg)
             test ${{ matrix.test }} != speed_test || { echo "SPEED BEFORE"; python3 tools/speed_test.py before/cutvex-167-emulator.apk; echo "SPEED AFTER"; adb uninstall com.example.kineo_studio; rm -rf phone-test files; } || true
-            test ${{ matrix.test }} != seam_test || { KIND=warm python3 tools/seam_test.py cutvex-${{ github.run_number }}-emulator.apk; adb uninstall com.example.kineo_studio; rm -rf files phone-test; } || true
+            test ${{ matrix.test }} != seam_test || { KIND=warm python3 tools/seam_test.py cutvex-${{ github.run_number }}-emulator.apk ${{ matrix.part }}; adb uninstall com.example.kineo_studio; rm -rf files phone-test; } || true
             python3 tools/${{ matrix.test }}.py cutvex-${{ github.run_number }}-emulator.apk ${{ matrix.part }}
-            test ${{ matrix.test }} != seam_test || { adb uninstall com.example.kineo_studio; rm -rf files; KIND=before python3 tools/seam_test.py before/cutvex-180-emulator.apk; } || true
+            test ${{ matrix.test }} != seam_test || { adb uninstall com.example.kineo_studio; rm -rf files; KIND=before python3 tools/seam_test.py before/cutvex-190-emulator.apk ${{ matrix.part }}; } || true
       - name: Show screenshots in the log
         if: always()
         working-directory: .

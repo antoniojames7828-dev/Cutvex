@@ -39,6 +39,12 @@ class Compositor(private val context: Context, private val exporting: Boolean = 
     var why = ""; private set
     /** Opens fewer files ahead: weak phones have few decoders. */
     var weak = false
+    /** Light mode, see [Phone.lean]. */
+    var lean = false
+        set(v) { field = v; FILM = if (v) 110 else 120; side = if (v) 270f else 360f }
+    /** How many frames of a repeating piece are kept, and how large. */
+    private var FILM = 120
+    private var side = 360f
     /** Prepares styles beside the drawing. Without it each is made when it is first used. */
     var maker: Maker? = null
         set(v) { field = v; effects.maker = v }
@@ -114,12 +120,12 @@ class Compositor(private val context: Context, private val exporting: Boolean = 
         if (piece == null) return
         val all = film.getOrPut(key) { java.util.TreeMap() }
         all.floorKey(us)?.let { if (us - it < apart - 5000) return }; all.ceilingKey(us)?.let { if (it - us < apart - 5000) return }
-        // Pictures of 360 by 640 with 2 bytes for each dot: some 55 MB.
+        // Pictures of 360 by 640 with 2 bytes for each dot: some 55 MB. In light mode some 28 MB.
         if (film.values.sumOf { it.size } >= FILM) {
             val (from, oldest) = film.entries.flatMap { f -> f.value.entries.map { f.value to it } }.minBy { it.second.value.used }.let { it.first to it.second.key }
             from.remove(oldest)?.tex?.release()
         }
-        val k = minOf(1f, 360f / minOf(t.width, t.height))
+        val k = minOf(1f, side / minOf(t.width, t.height))
         val copy = Tex(maxOf(2, (t.width * k).toInt()), maxOf(2, (t.height * k).toInt()), small = true)
         copy.target(); glDisable(GL_BLEND); simple(t.id).draw()
         all[us] = Kept(copy).also { it.used = ++turn }
@@ -221,6 +227,8 @@ class Compositor(private val context: Context, private val exporting: Boolean = 
         val main = (0 until layers.length()).map { layers.getJSONObject(it) }.filter { it.getInt("trackIndex") == 0 }
         val upper = (0 until layers.length()).map { layers.getJSONObject(it) }.filter { it.getInt("trackIndex") > 0 }
         val seam = main.firstOrNull { it.has("transition") }?.getJSONObject("transition")
+        if (frozen != null && (!live || seam == null || us < frozenAt)) thaw()
+        if (lean && live && seam != null && main.size == 2 && frozen == null && piece == null) freeze(main[0], main[1], us)
         if (seam != null && main.size == 2) {
             val a = pool.take(w, h); val b = pool.take(w, h)
             scene(main[0], bg, a, used); val noA = late; late = false
@@ -547,6 +555,7 @@ class Compositor(private val context: Context, private val exporting: Boolean = 
         val maxSide = if (exporting) minOf(3840, side * 2) else side
         val key = key(l) ?: return null
         used.add(key)
+        if (live) frozen?.takeIf { it.first == key }?.let { return it.second }
         val lasting = piece != null && (live || again) && l.getString("type") == "video" && !l.optBoolean("reversed")
         if (lasting) kept(key, l.getLong("sourceTimeUs"))?.let { new(key, keptUs, l.getLong("sourceTimeUs")); l.put("frameTimeUs", l.getLong("sourceTimeUs")); return it }
         // A decoder can fail or be taken away by Android: try once more, then read the video in a simpler way.
@@ -687,10 +696,34 @@ class Compositor(private val context: Context, private val exporting: Boolean = 
     /** Opens a video that will be needed soon and lays its first frames ready. */
     private fun begin(timeline: NativeTimeline, l: JSONObject, k: String, at: Long, notBefore: Long, maxSide: Int) {
         if ((lost[k] ?: 0) > 1) return   // no decoder left for it now: opened when it is needed
+        // In light mode only one full video is open at a time.
+        if (lean && copies?.of(l.getString("source")) == null && pictures.values.any { it is Reel && it.original }) return
         // What it shows first, not what it shows at the moment of looking.
         val there = timeline.frameAt(maxOf(notBefore, at - l.optLong("localUs"))).getJSONArray("layers")
         val first = (0 until there.length()).map { there.getJSONObject(it) }.firstOrNull { key(it) == k } ?: l
         pictures[k] = reel(first, maxSide).also { if (!first.optBoolean("reversed")) it.warm(first.getLong("sourceTimeUs")) }
+    }
+
+    // In light mode two full videos are never read at the same time: until there are light copies, the clip that ends stands on its last
+    // frame during a transition, and its decoder makes room for the next one.
+    private var frozen: Pair<String, Tex>? = null
+    private var frozenAt = 0L
+    private fun freeze(a: JSONObject, b: JSONObject, us: Long) {
+        val k = key(a) ?: return; val p = pictures[k] as? Reel ?: return
+        if (!p.original || b.getString("type") != "video" || copies?.of(b.getString("source")) != null || a.optBoolean("reversed")) return
+        val t = p.live(a.getLong("sourceTimeUs")) ?: return
+        val copy = Tex(t.width, t.height, small = true)
+        copy.target(); glDisable(GL_BLEND); simple(t.id).draw()
+        frozen = k to copy; frozenAt = us
+        pictures.remove(k)!!.release()
+    }
+    private fun thaw() { frozen?.second?.release(); frozen = null }
+
+    /** Android is short of memory: everything that can be made again goes. */
+    fun trim() {
+        if (piece == null) { film.values.forEach { all -> all.values.forEach { it.tex.release() } }; film.clear() }
+        pool.release()
+        while (drawn.size > 6) { val old = drawn.keys.first(); drawn.remove(old)!!.release() }
     }
 
     private val lost = HashMap<String, Int>()
@@ -761,7 +794,7 @@ class Compositor(private val context: Context, private val exporting: Boolean = 
                 for (i in 0 until soon.length()) {
                     val l = soon.getJSONObject(i); val k = key(l) ?: continue
                     used.add(k)
-                    if (k in pictures || k in coming || k in broken || coming.size >= 2) continue
+                    if (k in pictures || k in coming || k in broken || k == frozen?.first || coming.size >= 2) continue
                     if (reels != null && l.getString("type") == "video" && k !in failed) { begin(timeline, l, k, us + later, us, maxSide); continue }
                     // What it shows first, not what it shows at the moment of looking.
                     val there = timeline.frameAt(maxOf(us, us + later - l.optLong("localUs"))).getJSONArray("layers")
@@ -770,7 +803,7 @@ class Compositor(private val context: Context, private val exporting: Boolean = 
             }
             if (piece == null) next(timeline, us)?.let { used.add(it.first) }
             // The clip before stays open as well when it is a light copy: whoever taps on a seam or plays again from a little earlier needs it.
-            before(timeline, us)?.let { if ((pictures[it] as? Reel)?.original == false) used.add(it) }
+            if (!lean) before(timeline, us)?.let { if ((pictures[it] as? Reel)?.original == false) used.add(it) }
             for (k in pictures.keys.filter { it !in used }) {
                 val p = pictures.remove(k)!!
                 if (p is VideoPicture) leaving.add(p to closer.submit { p.end() }) else p.release()
@@ -804,8 +837,6 @@ class Compositor(private val context: Context, private val exporting: Boolean = 
         private val EMPTY = JSONObject()
         /** How long one picture may keep the others waiting while playing, in ns. */
         private const val PATIENCE = 45000000L
-        /** How many frames of a repeating piece are kept. */
-        private const val FILM = 120
         private val BLENDS = listOf("normal", "overlay", "screen", "multiply", "lighten", "darken", "softLight")
         private val MASKS = listOf("none", "circle", "rect", "line", "band", "heart", "star", "paint")
     }
