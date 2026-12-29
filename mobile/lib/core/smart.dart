@@ -359,8 +359,9 @@ extension SmartTools on EditorController {
 
   /// Adds caption lines whose spoken word lights up. With [replace] they take the place of the captions there are.
   String? addCaptions(List<({String text, double start, double end})> words,
-      {int atUs = 0, int? maxLetters, bool replace = false, Map<String, Object?> style = kCaptionStyle, double x = 0, double y = kStoryY, double scale = 1, double rotation = 0}) {
+      {int atUs = 0, int? maxLetters, bool replace = false, Map<String, Object?>? style, double x = 0, double y = kStoryY, double scale = 1, double rotation = 0}) {
     // Words that build up need whole sentences.
+    style ??= kCaptionStyle;
     final whole = style['wordMode'] == 'stack', after = whole ? 1200000 : 250000;
     final lines = captionLines(words, maxLetters: maxLetters ?? (whole ? kSentence : 24), sentences: whole);
     if (lines.isEmpty) return 'No words were found';

@@ -14,7 +14,7 @@ const kStory = <String, Object?>{
   'font': 'asset:NunitoBlack', 'size': .086, 'color': '#FFFFFF', 'wordColor': '#FF3333', 'stroke': .075, 'strokeColor': '#4A0A0A', 'fx': 'solid',
   'wordMode': 'stack', 'wide': .74, 'perLine': 4, 'line': .105, 'anchor': 'top',
 };
-const kCaptionStyle = <String, Object?>{...kCaptionPlain, ...kStory};
+final kCaptionStyle = <String, Object?>{...kCaptionPlain, ...kStory};
 
 /// Where the first line of a caption that hangs on it lies at first: 28 percent from the top.
 const kStoryY = -.22;
