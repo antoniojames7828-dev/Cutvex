@@ -374,6 +374,7 @@ class Compositor(private val context: Context, private val exporting: Boolean = 
     // Words that are spoken soon are drawn beside the picture, so that it never waits for them.
     private val writer by lazy { java.util.concurrent.Executors.newSingleThreadExecutor { Thread(it, "cutvex-letters").apply { priority = Thread.NORM_PRIORITY - 1 } } }
     private val written = LinkedHashMap<String, java.util.concurrent.Future<android.graphics.Bitmap>>()
+    private val latest = HashMap<String, String>()   // the picture that each caption showed last
     private var canvasWide = 0; private var canvasHigh = 0
     private fun write(l: JSONObject, style: JSONObject, us: Long) {
         if (canvasWide == 0 || style.optString("in") == "type") return
@@ -392,7 +393,15 @@ class Compositor(private val context: Context, private val exporting: Boolean = 
             canvasWide = canvas.width; canvasHigh = canvas.height
             val us = l.getLong("localUs")
             letters(l.getString("text"), style, us, pose.letters, canvas.width, canvas.height).let { key = it.first; make = it.second }
-            if (live && !exporting) style.optJSONArray("wordsUs")?.let { t -> (0 until t.length()).map { t.getLong(it) }.firstOrNull { it > us }?.let { write(l, style, it) } }
+            if (live && !exporting) {
+                val times = style.optJSONArray("wordsUs")
+                // The video never waits for letters: until they are written, the word before stays a moment longer.
+                if (times != null && key !in drawn && canvasWide > 0 && style.optString("in") != "type" && pose.letters >= 1f) {
+                    write(l, style, us)
+                    if (written[key]?.isDone == false) return latest[l.getString("clipId")]?.let { drawn[it] }
+                }
+                if (times != null) { latest[l.getString("clipId")] = key; (0 until times.length()).map { times.getLong(it) }.filter { it > us }.take(2).forEach { write(l, style, it) } }
+            }
         } else if (source.startsWith("emoji:")) {
             key = source
             make = { Drawn.emoji(source.removePrefix("emoji:")) }
