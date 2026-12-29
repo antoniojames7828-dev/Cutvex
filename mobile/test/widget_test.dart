@@ -866,6 +866,26 @@ void main() {
     await settle(t);
     expect({for (final c in lines()) c.prop('y')}, {-.36});
 
+    // Two fingers: all become larger and turn together.
+    await t.pump(const Duration(seconds: 5));
+    final spot = t.getRect(find.byType(Texture)), mid = Offset(spot.center.dx, spot.top + spot.height * .14);
+    final one = await t.startGesture(mid - const Offset(30, 0), pointer: 21), two = await t.startGesture(mid + const Offset(30, 0), pointer: 22);
+    for (var i = 0; i < 8; i++) {
+      await one.moveBy(const Offset(-5, -4));
+      await two.moveBy(const Offset(5, 4));
+      await t.pump(const Duration(milliseconds: 40));
+    }
+    await one.up();
+    await two.up();
+    await settle(t);
+    expect({for (final c in lines()) c.prop('scale')}, hasLength(1));
+    expect({for (final c in lines()) c.prop('rotation')}, hasLength(1));
+    expect(lines().first.prop('scale'), greaterThan(1.3));
+    expect(lines().first.prop('rotation'), greaterThan(5));
+    await t.tap(find.byTooltip('Undo'));
+    await settle(t);
+    expect({for (final c in lines()) (c.prop('scale'), c.prop('rotation'), c.prop('y'))}, {(1.0, 0.0, -.36)});
+
     // A look that stacks takes the same words in whole sentences, in the same place.
     await t.tap(find.text('Style'));
     await settle(t);

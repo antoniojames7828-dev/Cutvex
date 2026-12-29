@@ -163,7 +163,7 @@ class Reel(context: Context, uri: Uri, private val copy: LightCopy?, private val
                 if (from >= 0) {
                     // As many as fit in some 45 MB: two thirds of a second of a light copy. In light mode 12 MB.
                     synchronized(lock) { depth = ((if (lean) 12000000 else 45000000) / (v.wide * v.high * (if (coarse) 2 else 4))).coerceIn(4, 24) }
-                    busy.with("going to another place in the file") { v.go(from) }
+                    busy.with("going to another place in the file") { target.let { t -> v.go(if (t > from + 300000 && t < from + 3000000) t else from) } }   // opening took a while: straight to where the picture is now
                 }
                 val r = busy.with("decoding the video") { v.following({ target }, System.nanoTime() + 30000000L) { synchronized(lock) { free.removeLastOrNull() } ?: Tex(v.wide, v.high, small = coarse).also { made++ } } }
                 if (r != null) glFinish()
