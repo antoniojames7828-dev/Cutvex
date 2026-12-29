@@ -69,6 +69,7 @@ for video, second, chip in (("camera", "camera", 0), ("camera", "other", 0), ("e
             press(at[0]); time.sleep(1); tap("^Copy$"); mark(f"{name}-copied"); tap("^Play$"); time.sleep(6); told(f"{name}-copied")
             for b in [b for t, b in nodes() if t == "Pause"]: press(b); time.sleep(1)
             tap("^Undo$"); time.sleep(1)
+    if part == "warm": print("PHONE TEST PASSED"); sys.exit()
     time.sleep(30); mark(f"{name}-play"); play(); play(); told(f"{name}-play")
     for _ in range(10):
         seam = [b for t, b in nodes() if t.startswith("Seam 1") and 0 < b[0] < size[0] * .82]

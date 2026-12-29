@@ -117,6 +117,21 @@ class Reel(context: Context, uri: Uri, private val copy: LightCopy?, private val
         false
     }
 
+    private val taken = ArrayList<Tex>()
+    /** For keeping a piece: gives all frames that are ready, one after the other, whatever the time is, beginning at [from] when it is set.
+     * The time of the last one, -1 when none was ready, or -2 at the end of the video. */
+    fun walk(from: Long?, each: (Long, Tex) -> Unit): Long = synchronized(lock) {
+        failed()
+        free.addAll(taken); taken.clear()   // what was drawn from the last time is no longer read
+        if (from != null) begin(from - shift)
+        if (row.isEmpty()) return if (ended && jumpTo < 0) -2 else -1
+        var last = -1L; var n = 0
+        while (row.isNotEmpty() && n++ < 8) { val f = row.removeFirst(); each(f.us + shift, f.tex); taken.add(f.tex); last = f.us }
+        fresh = false; asked = last; target = last + 1000
+        if (idle && !ended) { idle = false; room.work.post(fill) }
+        last + shift
+    }
+
     /** How many frames are ready. */
     val ahead get() = synchronized(lock) { row.size }
 
@@ -192,7 +207,7 @@ class Reel(context: Context, uri: Uri, private val copy: LightCopy?, private val
     override fun release() {
         closed = true
         room.work.post {
-            synchronized(lock) { running = false; letGo(); free.addAll(row.map { it.tex }); row.clear(); free.forEach { it.release() }; free.clear() }
+            synchronized(lock) { running = false; letGo(); free.addAll(taken); taken.clear(); free.addAll(row.map { it.tex }); row.clear(); free.forEach { it.release() }; free.clear() }
             try { video?.release() } catch (e: Exception) { Log.w("Cutvex", "closing a video", e) }
             video = null
             done(room)

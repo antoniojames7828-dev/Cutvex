@@ -143,7 +143,7 @@ class Compositor(private val context: Context, private val exporting: Boolean = 
         return (0 until layers.length()).map { layers.getJSONObject(it) }.filter { it.getInt("trackIndex") == 0 }
     }
 
-    private class Walk(val key: String, var at: Long, val to: Long) { var time = -1L; var since = System.nanoTime(); var there = false }
+    private class Walk(val key: String, var at: Long, val to: Long) { var since = System.nanoTime(); var there = false }
     private var walks: ArrayList<Walk>? = null
     /** Everything is kept: the decoders have nothing more to do for this piece. */
     var complete = false; private set
@@ -177,13 +177,11 @@ class Compositor(private val context: Context, private val exporting: Boolean = 
         }
         val w = all.firstOrNull() ?: run { complete = true; return }
         val r = pictures[w.key] as? Reel ?: run { all.remove(w); return }
-        if (w.time < 0) { w.time = r.time; w.since = now }
-        val t = r.live(w.at) { at, tex -> keep(w.key, at, tex) }
-        if (t != null && r.time != w.time && kotlin.math.abs(r.time - w.at) < 300000) {
-            keep(w.key, r.time, t)
-            w.time = r.time; w.since = now; w.there = true; w.at = maxOf(w.at, r.time) + 34000
-        } else if (now - w.since > if (w.there) 500000000L else 3000000000L) w.at = Long.MAX_VALUE   // the end of the video, or it does not come
-        if (w.at > w.to) all.remove(w)
+        val last = r.walk(if (w.there) null else w.at) { at, tex -> keep(w.key, at, tex) }
+        w.there = true
+        if (last >= 0) { w.at = last; w.since = now }
+        else if (last == -2L || now - w.since > 3000000000L) w.at = Long.MAX_VALUE   // the end of the video, or it does not come
+        if (w.at >= w.to) { all.remove(w); all.firstOrNull()?.since = now }
     }
 
     /** A clip cannot be read at all. */
