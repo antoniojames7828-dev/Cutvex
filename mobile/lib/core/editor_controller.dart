@@ -755,6 +755,18 @@ class EditorController extends ChangeNotifier {
     seek(c.startUs + math.min<int>(700000, c.durationUs ~/ 2));
   }
 
+  /// A change of one caption is made to all of them.
+  bool captionsTogether = true;
+
+  /// While captions are being styled one is always seen on the video, wherever the playhead stands.
+  bool peeking = false;
+  String? _peeked;
+  void peek(String? id) {
+    if (id == _peeked) return;
+    _peeked = id;
+    unawaited(_player.invokeMethod('peek', {'id': id}));
+  }
+
   /// Shows a layer moving under the finger without creating undo steps.
   void nudge(Map<String, Object?>? change) =>
       unawaited(_player.invokeMethod('nudge', {'json': change == null ? null : jsonEncode(change)}));

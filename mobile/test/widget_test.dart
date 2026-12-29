@@ -791,46 +791,82 @@ void main() {
     expect([for (final c in ((heard!['tracks'] as List).first as Map)['clips'] as List) (c as Map)['muted']], [false, false]);
     expect(saved().clips.every((c) => c.muted), isTrue); // the project itself is as it was
     List<Clip> lines() => [for (final c in saved().all) if (c.isText) c]..sort((a, b) => a.startUs.compareTo(b.startUs));
-    expect([for (final c in lines()) c.text], ['Ciao a tutti,', 'oggi andiamo al mare.']);
+    // A whole sentence in one caption, in the look with the red word, hanging 28 percent from the top.
+    expect([for (final c in lines()) c.text], ['Ciao a tutti, oggi andiamo al mare.']);
     expect(lines().first.startUs, closeTo(400000, 20000));
-    expect((lines()[1].style['wordsUs'] as List)[1], closeTo(400000, 1000));
+    expect((lines().first.style['wordsUs'] as List)[4], closeTo(2000000, 1000));
+    expect((lines().first.style['font'], lines().first.style['wordColor'], lines().first.prop('y')), ('asset:NunitoBlack', '#FF3333', -.22));
     await settle(t);
     await t.pump(const Duration(seconds: 5));
-    await t.tap(find.text('oggi andiamo al mare.'));
+    await t.tap(find.text('Edit words'));
     await settle(t);
-    await t.enterText(find.byType(TextField), 'domani andiamo al mare');
+    await t.tap(find.text('Ciao a tutti, oggi andiamo al mare.'));
+    await settle(t);
+    await t.enterText(find.byType(TextField), 'Ciao a tutti, domani andiamo al mare');
     await t.testTextInput.receiveAction(TextInputAction.done);
     await settle(t);
-    expect(lines()[1].text, 'domani andiamo al mare');
-    expect((lines()[1].style['wordsUs'] as List)[1], closeTo(400000, 1000)); // same number of words: same times
+    expect(lines().single.text, 'Ciao a tutti, domani andiamo al mare');
+    expect((lines().single.style['wordsUs'] as List)[4], closeTo(2000000, 1000)); // same number of words: same times
 
-    await t.tap(find.text('domani andiamo al mare'));
+    await t.tap(find.text('Ciao a tutti, domani andiamo al mare'));
     await settle(t);
-    t.widget<TextField>(find.byType(TextField)).controller!.selection = const TextSelection.collapsed(offset: 14);
+    t.widget<TextField>(find.byType(TextField)).controller!.selection = const TextSelection.collapsed(offset: 13);
     await t.tap(find.text('Split here'));
     await settle(t);
-    expect([for (final c in lines()) c.text], ['Ciao a tutti,', 'domani andiamo', 'al mare']);
-    expect(lines()[2].startUs, greaterThanOrEqualTo(lines()[1].endUs));
-    await t.tap(find.text('domani andiamo'));
+    expect([for (final c in lines()) c.text], ['Ciao a tutti,', 'domani andiamo al mare']);
+    expect(lines()[1].startUs, greaterThanOrEqualTo(lines()[0].endUs));
+    await t.tap(find.text('Ciao a tutti,'));
     await settle(t);
     await t.ensureVisible(find.text('Join with next'));
     await settle(t);
     await t.tap(find.text('Join with next'));
     await settle(t);
-    expect([for (final c in lines()) c.text], ['Ciao a tutti,', 'domani andiamo al mare']);
-    expect((lines()[1].style['wordsUs'] as List), hasLength(4));
+    expect([for (final c in lines()) c.text], ['Ciao a tutti, domani andiamo al mare']);
+    expect((lines().single.style['wordsUs'] as List), hasLength(7));
 
     await t.tap(find.text('Style'));
     await settle(t);
     await t.tap(find.bySemanticsLabel('Word box'));
     await settle(t);
-    expect([for (final c in lines()) c.style['wordMode']], ['box', 'box']);
+    // Short lines for a look that does not build up.
+    expect(lines().length, greaterThan(1));
+    expect({for (final c in lines()) c.style['wordMode']}, {'box'});
     await t.tap(find.text('Position'));
     await settle(t);
     await t.tap(find.text('Top'));
     await settle(t);
-    expect([for (final c in lines()) c.prop('y')], [-.36, -.36]);
-    // A look that stacks takes the same words in longer pieces, in the same place.
+    expect({for (final c in lines()) c.prop('y')}, {-.36});
+
+    // Dragging one on the video moves all of them.
+    Future<void> drag(double dy) async {
+      final r = t.getRect(find.byType(Texture)), y = lines().first.prop('y');
+      final g = await t.startGesture(Offset(r.center.dx, r.top + r.height * (y + .5)));
+      for (var i = 0; i < 6; i++) {
+        await g.moveBy(Offset(0, dy / 6));
+        await t.pump(const Duration(milliseconds: 40));
+      }
+      await g.up();
+      await settle(t);
+    }
+
+    await t.pump(const Duration(seconds: 5));
+    await drag(60);
+    expect({for (final c in lines()) c.prop('y')}, hasLength(1));
+    expect(lines().first.prop('y'), greaterThan(-.33));
+    // With "Apply to all" off only the one under the finger moves.
+    await t.tap(find.text('Apply to all'));
+    await settle(t);
+    await t.pump(const Duration(seconds: 5));
+    await drag(60);
+    expect({for (final c in lines()) c.prop('y')}, hasLength(2));
+    await t.tap(find.text('Apply to all'));
+    await settle(t);
+    await t.pump(const Duration(seconds: 5));
+    await t.tap(find.text('Top'));
+    await settle(t);
+    expect({for (final c in lines()) c.prop('y')}, {-.36});
+
+    // A look that stacks takes the same words in whole sentences, in the same place.
     await t.tap(find.text('Style'));
     await settle(t);
     await t.tap(find.text('Multi-line'));
@@ -1325,7 +1361,7 @@ Object? fx(Clip c) => (c.look['effect'] as Map?)?['id'];
     expect(p.clips, hasLength(2));
     expect(p.clips.first.transition, 'dissolve');
     expect(p.clips.first.prop('volume'), .3);
-    expect(p.all.where((c) => c.isText && c.style['caption'] == true).map((c) => c.text), ['Leo wake', 'Big nigh']);
+    expect(p.all.where((c) => c.isText && c.style['caption'] == true).map((c) => c.text).join(' '), 'Leo wake Big nigh');
     expect(p.all.where((c) => c.isAudio && c.source.contains('voice_')), hasLength(2));
     expect(p.all.where((c) => c.isAudio && c.source.contains('music_big_energy')), hasLength(1));
     // A phone without a voice: everything else is still placed, and the app says what is missing.
@@ -1340,7 +1376,7 @@ Object? fx(Clip c) => (c.look['effect'] as Map?)?['id'];
     expect(q.clips, hasLength(4));
     expect(q.clips.last.prop('volume'), 1);
     expect(q.all.where((c) => c.isAudio && c.source.contains('voice_')), hasLength(2));
-    expect(q.all.where((c) => c.isText && c.style['caption'] == true).length, greaterThan(2));
+    expect(q.all.where((c) => c.isText && c.style['caption'] == true).length, greaterThan(1));
     await t.scrollUntilVisible(find.textContaining('There is no voice over'), 80, scrollable: list);
     await close(t);
   });

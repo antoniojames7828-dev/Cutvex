@@ -139,7 +139,7 @@ jobs:
         run: |
           python3 - <<'P' >> "$GITHUB_OUTPUT"
           import json, os, re
-          every = [("phone_test", ""), ("feature_test", ""), ("panels_test", ""), ("tools_test", ""), ("speed_test", ""), ("styles_test", ""), ("sound_test", ""), ("seam_test", ""), ("seam_test", "light"), ("new_test", "templates"), ("new_test", "editing"), ("new_test", "agent")]
+          every = [("phone_test", ""), ("feature_test", ""), ("panels_test", ""), ("tools_test", ""), ("speed_test", ""), ("styles_test", ""), ("sound_test", ""), ("seam_test", ""), ("seam_test", "light"), ("caption_test", ""), ("caption_test", "light"), ("new_test", "templates"), ("new_test", "editing"), ("new_test", "agent")]
           only = re.search(r"\[only ([\w ]+)\]", os.environ.get("MESSAGE") or "")
           names = only.group(1).split() if only else None
           print("tests=" + json.dumps([{"test": t, "part": p} for t, p in every if names is None or t in names or p and p in names]))

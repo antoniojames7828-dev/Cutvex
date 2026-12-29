@@ -224,6 +224,7 @@ class Compositor(private val context: Context, private val exporting: Boolean = 
         val bg = frame.optJSONObject("canvas")?.optJSONObject("background")
 
         if ((0 until layers.length()).none { layers.getJSONObject(it).getString("type") == "video" }) fresh = true
+        peek?.let { shownWhole(timeline, layers, it) }
         val main = (0 until layers.length()).map { layers.getJSONObject(it) }.filter { it.getInt("trackIndex") == 0 }
         val upper = (0 until layers.length()).map { layers.getJSONObject(it) }.filter { it.getInt("trackIndex") > 0 }
         val seam = main.firstOrNull { it.has("transition") }?.getJSONObject("transition")
@@ -267,6 +268,21 @@ class Compositor(private val context: Context, private val exporting: Boolean = 
             if (into != null) into.target(clear = false) else { glBindFramebuffer(GL_FRAMEBUFFER, 0); glViewport(0, 0, w, h) }
         }
         return true
+    }
+
+    /** While captions are being styled and the video stands still, this one is seen with all its words, wherever the video stands. */
+    var peek: String? = null
+    private fun shownWhole(timeline: NativeTimeline, layers: org.json.JSONArray, id: String) {
+        fun find(all: org.json.JSONArray) = (0 until all.length()).map { all.getJSONObject(it) }.firstOrNull { it.optString("clipId") == id && it.optString("type") == "text" }
+        val l = find(layers) ?: run {
+            val tracks = timeline.project.getJSONArray("tracks")
+            val clip = (0 until tracks.length()).flatMap { t -> tracks.getJSONObject(t).getJSONArray("clips").let { c -> (0 until c.length()).map { c.getJSONObject(it) } } }.firstOrNull { it.optString("id") == id } ?: return
+            // Another caption is there at this moment: one is enough.
+            if ((0 until layers.length()).any { layers.getJSONObject(it).optJSONObject("style")?.optBoolean("caption") == true }) return
+            find(timeline.frameAt(clip.getLong("startUs") + clip.getLong("durationUs") / 2).getJSONArray("layers"))?.also { layers.put(it) } ?: return
+        }
+        val times = l.optJSONObject("style")?.optJSONArray("wordsUs"); val last = if (times == null || times.length() == 0) 0L else times.getLong(times.length() - 1)
+        l.put("localUs", minOf(maxOf(last + 300000, 800000), maxOf(last, l.optLong("durationUs", 1) - 1)))
     }
 
     private fun simple(texture: Int, opacity: Float = 1f) = copy.use().bind("image", 0, texture).set("opacity", opacity)
@@ -345,18 +361,35 @@ class Compositor(private val context: Context, private val exporting: Boolean = 
     /** Text, stickers and drawings, redrawn only when they change. */
     private val drawn = LinkedHashMap<String, Tex>(16, .75f, true)
 
+    /** The letters of a text at one moment: a name for the picture, and how it is made. */
+    private fun letters(text: String, style: JSONObject, us: Long, part: Float, w: Int, h: Int): Pair<String, () -> android.graphics.Bitmap> {
+        val shown = if (part >= 1f) text.length else (text.length * part).toInt()
+        val word = word(style, us)
+        return "$text|$style|${w}x$h|$shown|$word|${if (Lettering.wanted(style)) Lettering.step(style, us) else 0}" to { Drawn.text(text, style, w, h, shown, word, us) }
+    }
+
+    // Words that are spoken soon are drawn beside the picture, so that it never waits for them.
+    private val writer by lazy { java.util.concurrent.Executors.newSingleThreadExecutor { Thread(it, "cutvex-letters").apply { priority = Thread.NORM_PRIORITY - 1 } } }
+    private val written = LinkedHashMap<String, java.util.concurrent.Future<android.graphics.Bitmap>>()
+    private var canvasWide = 0; private var canvasHigh = 0
+    private fun write(l: JSONObject, style: JSONObject, us: Long) {
+        if (canvasWide == 0 || style.optString("in") == "type") return
+        val (key, make) = letters(l.getString("text"), style, us, 1f, canvasWide, canvasHigh)
+        if (key in drawn || key in written) return
+        written[key] = writer.submit(java.util.concurrent.Callable { make() })
+        while (written.size > 4) written.remove(written.keys.first())
+    }
+
     private fun drawn(l: JSONObject, style: JSONObject, pose: Drawn.Pose, canvas: Tex): Tex? {
         val type = l.getString("type")
         val source = l.getString("source")
         val key: String
         val make: () -> android.graphics.Bitmap
         if (type == "text") {
-            val text = l.getString("text")
-            val shown = if (pose.letters >= 1f) text.length else (text.length * pose.letters).toInt()
-            val word = word(style, l.getLong("localUs"))
+            canvasWide = canvas.width; canvasHigh = canvas.height
             val us = l.getLong("localUs")
-            key = "$text|$style|${canvas.width}x${canvas.height}|$shown|$word|${if (Lettering.wanted(style)) Lettering.step(style, us) else 0}"
-            make = { Drawn.text(text, style, canvas.width, canvas.height, shown, word, us) }
+            letters(l.getString("text"), style, us, pose.letters, canvas.width, canvas.height).let { key = it.first; make = it.second }
+            if (live && !exporting) style.optJSONArray("wordsUs")?.let { t -> (0 until t.length()).map { t.getLong(it) }.firstOrNull { it > us }?.let { write(l, style, it) } }
         } else if (source.startsWith("emoji:")) {
             key = source
             make = { Drawn.emoji(source.removePrefix("emoji:")) }
@@ -373,9 +406,9 @@ class Compositor(private val context: Context, private val exporting: Boolean = 
             make = { Drawn.doodle(style, canvas.width, canvas.height, step / 60.0) }
         } else return null
         drawn[key]?.let { return it }
-        val t = busy.with("drawing a text or sticker") { Tex.of(make()) }
+        val t = busy.with("drawing a text or sticker") { Tex.of(written.remove(key)?.let { try { it.get() } catch (_: Exception) { null } } ?: make()) }
         drawn[key] = t
-        while (drawn.size > 32) { val old = drawn.keys.first(); drawn.remove(old)!!.release() }
+        while (drawn.size > 32 || (lean || exporting) && drawn.size > 4 && drawn.values.sumOf { it.width * it.height * 4L } > 24000000L) { val old = drawn.keys.first(); drawn.remove(old)!!.release() }
         return t
     }
 
@@ -431,6 +464,12 @@ class Compositor(private val context: Context, private val exporting: Boolean = 
             k.optJSONArray("turn")?.let { turn += path(it, time).first }
         }
         x += pose.x; y += pose.y; turn += pose.turn; grow *= pose.scale
+        // Captions that grow line by line hang on their first line, so that it stays where it is however many lines follow.
+        if (text && style.optString("anchor") == "top") {
+            val down = (t.height / 2f - Lettering.first(style, canvas.width, canvas.height)) * l.getDouble("scale").toFloat() * grow
+            val a = Math.toRadians(turn.toDouble())
+            x -= (kotlin.math.sin(a) * down).toFloat() / canvas.width; y += (kotlin.math.cos(a) * down).toFloat() / canvas.height
+        }
         val wide = width * grow; val high = height * grow
         val look = l.optJSONObject("look") ?: EMPTY
         val frame = look.optJSONObject("frame")
@@ -792,7 +831,9 @@ class Compositor(private val context: Context, private val exporting: Boolean = 
                 if (us + later >= minOf(timeline.durationUs, piece?.second ?: Long.MAX_VALUE)) break
                 val soon = timeline.frameAt(us + later).getJSONArray("layers")
                 for (i in 0 until soon.length()) {
-                    val l = soon.getJSONObject(i); val k = key(l) ?: continue
+                    val l = soon.getJSONObject(i)
+                    if (later == 500000L && l.getString("type") == "text") l.optJSONObject("style")?.let { if (it.has("wordsUs")) write(l, it, maxOf(0, l.getLong("localUs") - 500000)) }
+                    val k = key(l) ?: continue
                     used.add(k)
                     if (k in pictures || k in coming || k in broken || k == frozen?.first || coming.size >= 2) continue
                     if (reels != null && l.getString("type") == "video" && k !in failed) { begin(timeline, l, k, us + later, us, maxSide); continue }
@@ -826,7 +867,7 @@ class Compositor(private val context: Context, private val exporting: Boolean = 
         repeat(null, forget = true)
         coming.keys.toList().forEach { arrived(it, 1080)?.release() }
         leaving.forEach { it.first.release() }; leaving.clear()
-        opener.shutdown(); closer.shutdown(); maker?.release()
+        opener.shutdown(); closer.shutdown(); writer.shutdownNow(); written.clear(); maker?.release()
         pictures.values.forEach { it.release() }
         pictures.clear(); rooms.forEach { it.release() }; rooms.clear(); drawn.values.forEach { it.release() }; drawn.clear(); looks.release(); effects.release(); smart.release(); motion.release(); pool.release(); background?.second?.release(); background = null
     }

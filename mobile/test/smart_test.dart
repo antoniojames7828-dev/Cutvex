@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:kineo_studio/core/caption_styles.dart';
 import 'package:kineo_studio/core/media.dart';
 import 'package:kineo_studio/core/server.dart';
 import 'package:kineo_studio/core/smart.dart';
@@ -44,6 +45,16 @@ void main() {
     ]);
     expect(l.map((x) => x.text), ['Hello there.', 'Next', 'one']);
     expect(l.first.wordsUs, [0, 400000]);
+  });
+
+  test('captions that build up hold whole sentences, and their lines are even', () {
+    final words = 'Let us take a moment. Before we think about our plans for this day, let us sit down and pray together for a while.'.split(' ');
+    final l = captionLines([for (final (i, w) in words.indexed) (text: w, start: i * .4, end: i * .4 + .3)], maxLetters: 62, sentences: true);
+    expect(l.map((x) => x.text), ['Let us take a moment.', 'Before we think about our plans for this day,', 'let us sit down and pray together for a while.']);
+    expect(wordRows([50, 30, 60, 60, 40, 60], 10, 190, 4), [3, 3]);
+    expect(wordRows([500, 30], 10, 170, 4), [1, 1]);
+    expect(wordRows([10, 10, 10, 10, 10, 10, 10, 10], 5, 1000, 4), [4, 4]);
+    expect(wordRows([], 5, 100, 4), isEmpty);
   });
 
   test('server: password is sent, problems are readable, http is refused', () async {

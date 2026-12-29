@@ -30,7 +30,7 @@ class CaptionPanel extends StatefulWidget {
   final ValueChanged<String> onMessage;
   final VoidCallback onTranslate;
 
-  /// Which part is open at first (lines, style, position, file) and the line that is meant.
+  /// Which part is open at first (style, position, words, more) and the line that is meant.
   final int start;
   final String? line;
   const CaptionPanel({super.key, required this.controller, required this.onMessage, required this.onTranslate, this.start = 0, this.line});
@@ -51,7 +51,7 @@ class _CaptionPanelState extends State<CaptionPanel> with TickerProviderStateMix
 
   // The part of Style that is open, whether every line changes, and the clock of the moving previews.
   int _part = 0, _kind = 0;
-  bool _every = true;
+  bool get _every => c.captionsTogether;
   late final Beat _beat;
 
   @override
@@ -59,14 +59,20 @@ class _CaptionPanelState extends State<CaptionPanel> with TickerProviderStateMix
     super.initState();
     _tabs = TabController(length: 4, vsync: this, initialIndex: widget.start);
     _beat = Beat(c);
-    if (widget.line != null) _every = false;
-    if (widget.start == 0 && widget.line != null) {
+    c.peeking = true;
+    c.playhead.addListener(_peek);
+    c.addListener(_peek);
+    _peek();
+    if (widget.start == 2 && widget.line != null) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         final k = c.clip(widget.line);
         if (mounted && k != null) _edit(k);
       });
     }
   }
+
+  /// One caption is always on the video while this panel is open, so that every change is seen at once.
+  void _peek() => c.peek(c.captionSeen?.id);
 
   String? _open;               // the line being corrected
   final _text = TextEditingController();
@@ -75,6 +81,10 @@ class _CaptionPanelState extends State<CaptionPanel> with TickerProviderStateMix
   @override
   void dispose() {
     if (_making) unawaited(Media.stopCaptions());
+    c.playhead.removeListener(_peek);
+    c.removeListener(_peek);
+    c.peeking = false;
+    c.peek(null);
     _tabs.dispose();
     _beat.dispose();
     _text.dispose();
@@ -109,8 +119,12 @@ class _CaptionPanelState extends State<CaptionPanel> with TickerProviderStateMix
     }
     // New captions keep the look and place of the ones they replace.
     final error = old == null
-        ? c.addCaptions(r.words!, maxLetters: _letters)
-        : c.addCaptions(r.words!, maxLetters: _letters, replace: true, style: {...old.style}..remove('wordsUs'), x: old.prop('x'), y: old.prop('y'));
+        ? c.addCaptions(r.words!)
+        : c.addCaptions(r.words!,
+            maxLetters: old.style['wordMode'] == 'stack' ? null : _letters,
+            replace: true,
+            style: {...old.style}..remove('wordsUs'),
+            x: old.prop('x'), y: old.prop('y'), scale: old.prop('scale'), rotation: old.prop('rotation'));
     if (error != null) {
       setState(() => _note = error);
       return;
@@ -119,7 +133,8 @@ class _CaptionPanelState extends State<CaptionPanel> with TickerProviderStateMix
     _tabs.index = 0;
     final first = c.captions.firstOrNull;
     if (first != null) c.seek(first.startUs + 100000);
-    _say('${c.captions.length} lines${kSpeech[r.language] == null ? '' : ' in ${kSpeech[r.language]}'}. Tap a line to correct it.');
+    final n = c.captions.length;
+    _say('$n caption${n == 1 ? '' : 's'}${kSpeech[r.language] == null ? '' : ' in ${kSpeech[r.language]}'}. Drag one on the video to move them all.');
   }
 
   Future<void> _save(bool vtt) async {
@@ -165,16 +180,16 @@ class _CaptionPanelState extends State<CaptionPanel> with TickerProviderStateMix
       tabs: TabBar(
           controller: _tabs,
           labelPadding: EdgeInsets.zero,
-          tabs: const [Tab(text: 'Lines'), Tab(text: 'Style'), Tab(text: 'Position'), Tab(text: 'File')]),
+          tabs: const [Tab(text: 'Style'), Tab(text: 'Position'), Tab(text: 'Edit words'), Tab(text: 'More')]),
       onDone: () {
         _keep();
         PanelHost.close(context);
       },
       child: TabBarView(controller: _tabs, physics: const NeverScrollableScrollPhysics(), children: [
-        _lines(lines),
-        _looks(lines.first),
+        Column(children: [_forAll(lines.first, save: true), Expanded(child: ClipRect(child: _beat.around(_presets(lines.first))))]),
         _position(lines.first),
-        _files(),
+        _lines(lines),
+        _more(lines.first),
       ]),
     );
   }
@@ -223,9 +238,11 @@ class _CaptionPanelState extends State<CaptionPanel> with TickerProviderStateMix
                   onChanged: (v) => setState(() => _language = v!)),
             ),
           ]),
-          const Label('Words in one line'),
-          Choices(
-              options: const {'14': 'Few', '24': 'Normal', '38': 'Many'}, value: '$_letters', onChanged: (v) => setState(() => _letters = int.parse(v))),
+          // Captions that build up take a whole sentence by themselves.
+          if (again && c.captions.first.style['wordMode'] != 'stack') ...[
+            const Label('Words in one line'),
+            Choices(options: const {'14': 'Few', '24': 'Normal', '38': 'Many'}, value: '$_letters', onChanged: (v) => setState(() => _letters = int.parse(v))),
+          ],
           const SizedBox(height: 8),
           Text(
               again
@@ -324,31 +341,63 @@ class _CaptionPanelState extends State<CaptionPanel> with TickerProviderStateMix
       );
 
   /// The line that is meant when not every line is changed.
-  p.Clip? get _one {
-    final all = c.captions, us = c.playhead.value;
-    return c.clip(widget.line) ?? all.where((k) => us >= k.startUs && us < k.endUs).firstOrNull ?? all.firstOrNull;
-  }
+  p.Clip? get _one => c.clip(widget.line) ?? c.captionSeen ?? c.captions.firstOrNull;
 
   void _all(Map<String, Object?> style) {
     final one = _one;
     _say(_every || one == null ? c.styleCaptions(style, join: _style) : c.edit('setClipProperties', {'clipId': one.id, 'style': style}, _style));
   }
 
-  /// A finished look. Those that stack need longer pieces of speech, the others short ones.
+  /// A finished look. Those that stack need whole sentences, the others short lines.
   void _wear(Map<String, Object?> style, {required bool many}) {
-    final all = c.captions;
+    final all = c.captions, on = c.playing, first = all.firstOrNull;
+    if (first == null) return;
     final stacked = all.any((k) => k.style['wordMode'] == 'stack');
+    // A look that hangs on its first line brings its place along.
+    final y = style['anchor'] == 'top' && first.style['anchor'] != 'top' ? kStoryY : null;
     if (_every && many != stacked) {
       final at = c.playhead.value;
-      _say(c.regroupCaptions(many ? 58 : _letters, style));
+      _say(c.regroupCaptions(many ? kSentence : _letters, style, y: y));
       c.seek(at);
+    } else if (_every && y != null) {
+      _say(c.styleCaptions(style, place: {'y': y}, join: _style));
     } else {
       _all(style);
     }
-    if (!c.playing) c.togglePlay();
+    if (on && !c.playing) c.togglePlay();
   }
 
-  Widget _looks(p.Clip first) {
+  /// Whether a change is for all captions, and the button that keeps a look.
+  Widget _forAll(p.Clip first, {bool save = false}) {
+    final s = (_every ? first : _one ?? first).style;
+    return Container(
+      height: 40,
+      decoration: BoxDecoration(color: Look.black.card, border: Border(bottom: BorderSide(color: Look.black.line))),
+      child: Row(children: [
+        const SizedBox(width: 12),
+        // Large system letters are made smaller here.
+        Expanded(child: FittedBox(fit: BoxFit.scaleDown, alignment: Alignment.centerLeft, child: FilterChip(
+            visualDensity: VisualDensity.compact, materialTapTargetSize: MaterialTapTargetSize.shrinkWrap, label: const Text('Apply to all'), selected: _every, onSelected: (v) {
+              setState(() => c.captionsTogether = v);
+              _say(v ? 'Changes and dragging are for all captions' : 'Changes and dragging are for one caption');
+            }))),
+        const SizedBox(width: 8),
+        if (save)
+          Expanded(child: FittedBox(fit: BoxFit.scaleDown, alignment: Alignment.centerRight, child: TextButton.icon(
+              onPressed: () {
+                c.app.keepIn('captionStyles', {...s}..removeWhere((k, _) => k == 'wordsUs' || k == 'caption'), on: true);
+                setState(() => _kind = 3);
+                _say('Saved under My styles');
+              },
+              icon: const Icon(Icons.bookmark_add_outlined, size: 18),
+              label: const Text('Save my style')))),
+        const SizedBox(width: 6),
+      ]),
+    );
+  }
+
+  /// Everything that is needed less often.
+  Widget _more(p.Clip first) {
     final now = _every ? first : _one ?? first, s = now.style;
     double n(String k, double d) => (s[k] as num?)?.toDouble() ?? d;
     final mode = s['wordMode'] as String? ?? 'colour';
@@ -359,50 +408,23 @@ class _CaptionPanelState extends State<CaptionPanel> with TickerProviderStateMix
       SizedBox(
         height: 40,
         child: ListView(scrollDirection: Axis.horizontal, padding: const EdgeInsets.symmetric(horizontal: 10), children: [
-          for (final (i, name) in const ['Presets', 'Font', 'Colours', 'Animation', 'Text effects', 'Background'].indexed)
+          for (final (i, name) in const ['Font', 'Colours', 'Animation', 'Text effects', 'Background', 'File'].indexed)
             TextButton(
                 onPressed: () => setState(() => _part = i),
                 child: Text(name, style: TextStyle(fontSize: 13, color: _part == i ? Colors.white : Look.black.dim, fontWeight: _part == i ? FontWeight.w700 : FontWeight.w500))),
         ]),
       ),
-      // A row of its own with an edge: what is scrolled goes under it, not through it.
-      Container(
-        height: 40,
-        decoration: BoxDecoration(color: Look.black.card, border: Border(bottom: BorderSide(color: Look.black.line))),
-        child: Row(children: [
-          const SizedBox(width: 12),
-          // Large system letters are made smaller here.
-          Expanded(child: FittedBox(fit: BoxFit.scaleDown, alignment: Alignment.centerLeft, child: FilterChip(
-              visualDensity: VisualDensity.compact, materialTapTargetSize: MaterialTapTargetSize.shrinkWrap, label: const Text('Apply to all'), selected: _every, onSelected: (v) {
-                setState(() => _every = v);
-                if (v) _all({...s}..remove('wordsUs'));
-              }))),
-          const SizedBox(width: 8),
-          Expanded(child: FittedBox(fit: BoxFit.scaleDown, alignment: Alignment.centerRight, child: TextButton.icon(
-              onPressed: () {
-                c.app.keepIn('captionStyles', {...s}..removeWhere((k, _) => k == 'wordsUs' || k == 'caption'), on: true);
-                setState(() {
-                  _part = 0;
-                  _kind = 3;
-                });
-                _say('Saved under Presets, My styles');
-              },
-              icon: const Icon(Icons.bookmark_add_outlined, size: 18),
-              label: const Text('Save my style')))),
-          const SizedBox(width: 6),
-        ]),
-      ),
+      if (_part != 5) _forAll(first),
       Expanded(
         child: ClipRect(child: _beat.around(switch (_part) {
-          0 => _presets(),
-          1 => FontCards(
+          0 => FontCards(
               value: s['font'] as String? ?? '',
               groups: {
                 for (final g in kFontGroups.entries) g.key: {for (final e in g.value.entries) 'asset:${e.key}': e.value},
                 'On your phone': {...kPhoneFonts, ...c.app.fonts},
               },
               onChanged: (v) => _all(useFont(v))),
-          2 => ListView(key: const PageStorageKey('caption colours'), padding: pad, children: [
+          1 => ListView(key: const PageStorageKey('caption colours'), padding: pad, children: [
               const Label('Colour styles'),
               CardGrid([
                 for (final (i, e) in kColourStyles.entries.indexed)
@@ -436,7 +458,7 @@ class _CaptionPanelState extends State<CaptionPanel> with TickerProviderStateMix
               Colors2(value: s['strokeColor'] as String? ?? '#000000', onChanged: (v) => _all({'strokeColor': v})),
               FilterChip(label: const Text('CAPITALS'), selected: s['caps'] == true, onSelected: (v) => _all({'caps': v})),
             ]),
-          3 => ListView(key: const PageStorageKey('caption movement'), padding: pad, children: [
+          2 => ListView(key: const PageStorageKey('caption movement'), padding: pad, children: [
               const Label('Each word'),
               LetterChoices(
                   options: kWordIn, value: s['wordIn'] as String? ?? 'none', says: 'Word by word', cache: cache, beat: _beat,
@@ -460,7 +482,7 @@ class _CaptionPanelState extends State<CaptionPanel> with TickerProviderStateMix
                   value: s['loop'] as String? ?? 'none',
                   onChanged: (v) => _all({'loop': v})),
             ]),
-          4 => ListView(key: const PageStorageKey('caption effects'), padding: pad, children: [
+          3 => ListView(key: const PageStorageKey('caption effects'), padding: pad, children: [
               const Label('Text effect'),
               LetterChoices(options: kTextFx, value: s['fx'] as String? ?? 'none', cache: cache, beat: _beat, look: fxLook, onChanged: (v) => _all({'fx': v})),
               if (const {'neon', 'glow', 'halo'}.contains(s['fx'])) ...[
@@ -471,6 +493,7 @@ class _CaptionPanelState extends State<CaptionPanel> with TickerProviderStateMix
               Setting('Shadow', n('shadow', 0), 0, .5, (v) => _all({'shadow': v}), percent: true),
               Colors2(value: s['shadowColor'] as String? ?? '#000000', onChanged: (v) => _all({'shadowColor': v})),
             ]),
+          5 => _files(),
           _ => ListView(key: const PageStorageKey('caption background'), padding: pad, children: [
               const Label('Shape'),
               LetterChoices(
@@ -492,7 +515,8 @@ class _CaptionPanelState extends State<CaptionPanel> with TickerProviderStateMix
     ]);
   }
 
-  Widget _presets() {
+  Widget _presets(p.Clip first) {
+    final now = (_every ? first : _one ?? first).style;
     final mine = (c.app.kept['captionStyles'] ?? const []).cast<Map<dynamic, dynamic>>();
     final shown = [for (final (i, l) in kCaptionLooks.indexed) if (_kind == 0 || _kind == 1 && !l.many || _kind == 2 && l.many) (i, l)];
     return Column(children: [
@@ -529,39 +553,45 @@ class _CaptionPanelState extends State<CaptionPanel> with TickerProviderStateMix
             : GridView.builder(
                 key: PageStorageKey('captions $_kind'),
                 padding: const EdgeInsets.fromLTRB(14, 4, 14, 14),
-                gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: 3, childAspectRatio: CardGrid.usual, mainAxisSpacing: 7, crossAxisSpacing: 8),
+                gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: 2, childAspectRatio: CardGrid.usual * 1.08, mainAxisSpacing: 9, crossAxisSpacing: 10),
                 itemCount: shown.length,
-                itemBuilder: (_, i) => _look(shown[i].$1, shown[i].$2),
+                itemBuilder: (_, i) => _look(shown[i].$1, shown[i].$2, now),
               ),
       ),
     ]);
   }
 
-  Widget _look(int i, CaptionLook l) => StyleCard(
+  Widget _look(int i, CaptionLook l, Map<String, dynamic> now) => StyleCard(
         key: ValueKey('caption ${l.name}'),
         name: l.name,
-        selected: false,
+        selected: l.style.entries.every((e) => now[e.key] == e.value),
         onTap: () => _wear(l.whole, many: l.many),
         child: LetterCard(style: l.whole, says: l.many ? 'Words come one by one' : 'This is my story', photo: i, cache: c.app.cache, frame: _beat.frame),
       );
 
-  Widget _position(p.Clip first) {
-    void put(Map<String, double> v) => _say(c.styleCaptions(const {}, place: v, join: _style));
-    final y = first.prop('y');
-    return ListView(padding: const EdgeInsets.fromLTRB(16, 8, 16, 16), children: [
+  Widget _position(p.Clip given) {
+    final first = _every ? given : _one ?? given;
+    void put(Map<String, double> v) => _say(c.poseCaption(first, v, join: _style));
+    final y = first.prop('y'), hangs = first.style['anchor'] == 'top';
+    return ListView(padding: const EdgeInsets.fromLTRB(16, 0, 16, 16), children: [
+      _forAll(given),
+      Padding(
+        padding: const EdgeInsets.symmetric(vertical: 8),
+        child: Text('Drag a caption on the video. Two fingers make it larger or turn it.', style: TextStyle(color: Look.black.dim, fontSize: 12.5)),
+      ),
       Choices(
-          options: const {'-0.36': 'Top', '0.0': 'Centre', '0.3': 'Bottom'},
+          // Captions that build up hang on their first line and need room below it.
+          options: hangs ? const {'-0.22': 'Top', '-0.08': 'Centre', '0.18': 'Bottom'} : const {'-0.36': 'Top', '0.0': 'Centre', '0.3': 'Bottom'},
           value: '${(y * 100).round() / 100}',
           onChanged: (v) => put({'x': 0, 'y': double.parse(v)})),
       Setting('Up - down', y.clamp(-.48, .48), -.48, .48, (v) => put({'y': v}), percent: true),
       Setting('Left - right', first.prop('x').clamp(-.5, .5), -.5, .5, (v) => put({'x': v}), percent: true),
+      Setting('Size', first.prop('scale').clamp(.3, 3), .3, 3, (v) => put({'scale': v}), percent: true),
       Setting('Turn', first.prop('rotation').clamp(-45, 45), -45, 45, (v) => put({'rotation': v}), unit: '°'),
-      Text('This moves every line. To move one line only, close this panel, tap the line in the timeline and drag it on the video.',
-          style: TextStyle(color: Look.black.dim, fontSize: 12.5)),
     ]);
   }
 
-  Widget _files() => ListView(padding: const EdgeInsets.fromLTRB(16, 8, 16, 16), children: [
+  Widget _files() => ListView(key: const PageStorageKey('caption file'), padding: const EdgeInsets.fromLTRB(16, 8, 16, 16), children: [
         for (final (name, about, icon, job) in [
           ('Save as .srt', 'For YouTube, Facebook and other editors', Icons.save_alt_rounded, () => unawaited(_save(false))),
           ('Save as .vtt', 'For websites', Icons.save_alt_rounded, () => unawaited(_save(true))),

@@ -19,7 +19,7 @@ import kotlin.math.sin
 
 /** Pictures the app draws itself: text, emoji stickers and freehand drawings. */
 object Drawn {
-    private val fonts = HashMap<String, Typeface>()
+    private val fonts = java.util.concurrent.ConcurrentHashMap<String, Typeface>()   // letters are also drawn ahead, beside the picture
     /** For the fonts packed inside the app. */
     @Volatile var assets: android.content.res.AssetManager? = null
 

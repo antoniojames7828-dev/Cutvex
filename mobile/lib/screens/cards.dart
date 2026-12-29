@@ -152,12 +152,12 @@ class _LetterCardState extends State<LetterCard> {
 
 /// Draws the moving letters one after the other, the card that came last first, and keeps them on the phone.
 class _Strips {
-  static const frames = 12, width = 200, height = 112;
+  static const frames = 12, width = 240, height = 134;
   static final _wishes = Queue<(String, Map<String, Object?>, String, bool Function(), Completer<String?>)>();
   static bool _busy = false;
 
   static Future<String?> get(Directory cache, Map<String, Object?> style, String says, bool Function() wanted) async {
-    final path = '${cache.path}/styles/cards-3/${ThumbCache.hash('$says ${jsonEncode(style)}').toRadixString(16)}.webp';
+    final path = '${cache.path}/styles/cards-4/${ThumbCache.hash('$says ${jsonEncode(style)}').toRadixString(16)}.webp';
     if (await File(path).exists()) return path;
     // A list that flies past is not worth the work.
     await Future<void>.delayed(const Duration(milliseconds: 90));

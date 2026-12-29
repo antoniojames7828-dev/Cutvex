@@ -6,6 +6,10 @@ This Font Software is licensed under the SIL Open Font License, Version 1.1.
 Copyright © 2010 by Dharma Type.
 
 This Font Software is licensed under the SIL Open Font License, Version 1.1.
+=== NunitoBlack (ofl/nunito, weight 900)
+Copyright 2014 The Nunito Project Authors (https://github.com/googlefonts/nunito)
+
+This Font Software is licensed under the SIL Open Font License, Version 1.1.
 === Poppins (ofl/poppins)
 Copyright 2020 The Poppins Project Authors (https://github.com/itfoundry/Poppins)
 

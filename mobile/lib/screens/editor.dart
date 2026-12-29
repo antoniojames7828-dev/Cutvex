@@ -812,9 +812,9 @@ class _EditorScreenState extends State<EditorScreen>
         : k.style['caption'] != true
             ? [_button('Edit text', Icons.edit_rounded, _style)]
             : [
-                _button('Style', Icons.style_outlined, () => _captions(start: 1, line: k.id)),
-                _button('Edit', Icons.edit_note_rounded, () => _captions(line: k.id)),
-                _button('Move', Icons.open_with_rounded, () => _say('Drag the caption on the video. Two fingers make it larger or turn it.')),
+                _button('Style', Icons.style_outlined, () => _captions(line: k.id)),
+                _button('Edit', Icons.edit_note_rounded, () => _captions(start: 2, line: k.id)),
+                _button('Move', Icons.open_with_rounded, () => _say('Drag the caption on the video. Two fingers make it larger or turn it. ${c.captionsTogether ? 'All captions move together.' : 'Only this one moves.'}')),
                 _button('All captions', Icons.closed_caption_rounded, _captions),
               ];
     final tools = many != null

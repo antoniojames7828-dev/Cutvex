@@ -117,7 +117,7 @@ List<int> retime(String text, List<int> old, int durationUs) {
 
 /// Words to caption lines, with the time of every word for the highlight.
 List<({int startUs, int endUs, String text, List<int> wordsUs})> captionLines(
-    List<({String text, double start, double end})> words, {int maxLetters = 24}) {
+    List<({String text, double start, double end})> words, {int maxLetters = 24, bool sentences = false}) {
   final out = <({int startUs, int endUs, String text, List<int> wordsUs})>[];
   var line = <({String text, double start, double end})>[];
   void close() {
@@ -135,7 +135,20 @@ List<({int startUs, int endUs, String text, List<int> wordsUs})> captionLines(
   for (final w in words) {
     if (w.text.isEmpty) continue;
     final letters = line.fold(0, (n, x) => n + x.text.length + 1) + w.text.length;
-    if (line.isNotEmpty && (letters > maxLetters || w.start - line.last.end > .6 || RegExp(r'[.!?]$').hasMatch(line.last.text))) close();
+    if (line.isNotEmpty && (w.start - line.last.end > (sentences ? 1.5 : .6) || RegExp(r'[.!?…]["”»)]?$').hasMatch(line.last.text))) {
+      close();
+    } else if (line.isNotEmpty && letters > maxLetters) {
+      // A sentence that is too long is cut at a comma when there is one in its second half.
+      final comma = sentences ? line.lastIndexWhere((x) => RegExp(r'[,;:]$').hasMatch(x.text)) + 1 : 0;
+      if (comma * 2 >= line.length && comma < line.length) {
+        final rest = line.sublist(comma);
+        line = line.sublist(0, comma);
+        close();
+        line = rest;
+      } else {
+        close();
+      }
+    }
     line.add(w);
   }
   close();
@@ -346,8 +359,10 @@ extension SmartTools on EditorController {
 
   /// Adds caption lines whose spoken word lights up. With [replace] they take the place of the captions there are.
   String? addCaptions(List<({String text, double start, double end})> words,
-      {int atUs = 0, int maxLetters = 24, bool replace = false, Map<String, Object?> style = kCaptionStyle, double x = 0, double y = 0}) {
-    final lines = captionLines(words, maxLetters: maxLetters);
+      {int atUs = 0, int? maxLetters, bool replace = false, Map<String, Object?> style = kCaptionStyle, double x = 0, double y = kStoryY, double scale = 1, double rotation = 0}) {
+    // Words that build up need whole sentences.
+    final whole = style['wordMode'] == 'stack', after = whole ? 1200000 : 250000;
+    final lines = captionLines(words, maxLetters: maxLetters ?? (whole ? kSentence : 24), sentences: whole);
     if (lines.isEmpty) return 'No words were found';
     final old = replace ? captions : const <Clip>[];
     // An emptied layer goes away only when the whole edit is done, so the new ones get a layer of their own.
@@ -361,14 +376,26 @@ extension SmartTools on EditorController {
             'params': {
               'type': 'text', 'text': l.text, 'trackIndex': track,
               'startSec': (atUs + l.startUs) / 1e6,
-              'durationSec': math.max(frameUs, (i + 1 < lines.length ? math.min(l.endUs + 250000, lines[i + 1].startUs) : l.endUs + 250000) - l.startUs - frameUs) / 1e6,
+              'durationSec': math.max(frameUs, (i + 1 < lines.length ? math.min(l.endUs + after, lines[i + 1].startUs) : l.endUs + after) - l.startUs - frameUs) / 1e6,
               'style': {...style, 'caption': true, 'wordsUs': l.wordsUs},
             }
           },
-          {'command': 'setClipProperties', 'params': {'clipId': '\$${first + i * 2}.clipId', 'x': x, 'y': y}},
+          {'command': 'setClipProperties', 'params': {'clipId': '\$${first + i * 2}.clipId', 'x': x, 'y': y, 'scale': scale, 'rotation': rotation}},
         ]
       ]
     });
+  }
+
+  /// Moves, resizes or turns a caption, and with it all the others unless "Apply to all" is off.
+  String? poseCaption(Clip c, Map<String, double> values, {Object? join}) =>
+      captionsTogether ? styleCaptions(const {}, place: values, join: join) : edit('setClipProperties', {'clipId': c.id, ...values}, join);
+
+  /// The caption at the playhead or, while captions are being styled, the nearest one.
+  Clip? get captionSeen {
+    final all = captions, us = playhead.value;
+    int away(Clip k) => us < k.startUs ? k.startUs - us : us >= k.endUs ? us - k.endUs + 1 : 0;
+    final k = all.isEmpty ? null : all.reduce((a, b) => away(b) < away(a) ? b : a);
+    return k == null || away(k) == 0 || peeking ? k : null;
   }
 
   /// Every caption line, in order.
@@ -434,7 +461,7 @@ extension SmartTools on EditorController {
   }
 
   /// Puts the same words into shorter or longer captions. The looks and the place stay.
-  String? regroupCaptions(int maxLetters, Map<String, Object?> style) {
+  String? regroupCaptions(int maxLetters, Map<String, Object?> style, {double? y}) {
     final old = captions;
     if (old.isEmpty) return null;
     final words = [
@@ -447,7 +474,8 @@ extension SmartTools on EditorController {
           }()
     ];
     final first = old.first;
-    return addCaptions(words, maxLetters: maxLetters, replace: true, style: {...first.style, ...style}..remove('wordsUs'), x: first.prop('x'), y: first.prop('y'));
+    return addCaptions(words, maxLetters: maxLetters, replace: true, style: {...first.style, ...style}..remove('wordsUs'),
+        x: first.prop('x'), y: y ?? first.prop('y'), scale: first.prop('scale'), rotation: first.prop('rotation'));
   }
 
   /// New words for one line. Unchanged counts keep their times; otherwise they are shared out by length.

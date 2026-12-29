@@ -34,6 +34,9 @@ flutter:
     - family: Poppins
       fonts:
         - asset: assets/fonts/Poppins.ttf
+    - family: NunitoBlack
+      fonts:
+        - asset: assets/fonts/NunitoBlack.ttf
     - family: Lato
       fonts:
         - asset: assets/fonts/Lato.ttf

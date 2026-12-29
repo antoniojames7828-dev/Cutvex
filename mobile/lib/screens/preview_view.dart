@@ -8,10 +8,12 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../core/caption_styles.dart';
 import '../core/editor_controller.dart';
 import '../core/fonts.dart';
 import '../core/media.dart';
 import '../core/project.dart' as p;
+import '../core/smart.dart';
 import '../core/snap.dart';
 import 'cutout_panels.dart';
 import 'parts.dart';
@@ -52,6 +54,8 @@ class _PreviewViewState extends State<PreviewView> {
     final canvas = _c.project.aspect;
     if (c.isText) {
       final style = c.style;
+      final most = (style['perLine'] as num?)?.toInt() ?? 0, words = c.text.split(RegExp(r'\s+')).where((w) => w.isNotEmpty).toList();
+      if (most > 0 && style['wordMode'] != 'only' && words.isNotEmpty) return _hanging(c, s, words, most);
       final t = TextPainter(
         text: TextSpan(
             text: c.text,
@@ -72,6 +76,34 @@ class _PreviewViewState extends State<PreviewView> {
         center: Offset((prop('x') + .5) * s.width + _move.dx, (prop('y') + .5) * s.height + _move.dy),
         width: w,
         height: h);
+  }
+
+  /// A caption whose lines have fixed places and hang on the first one, as Lettering.kt draws it.
+  Rect _hanging(p.Clip c, Size s, List<String> words, int most) {
+    final style = c.style, at = _at(c);
+    double n(String k, double d) => (style[k] as num?)?.toDouble() ?? d;
+    final face = fontStyle(style['font'] as String? ?? '', bold: style['bold'] as bool? ?? true).copyWith(fontSize: 100, letterSpacing: n('spacing', 0) * 100);
+    double wide(String t) {
+      final p = TextPainter(text: TextSpan(text: style['caps'] == true ? t.toUpperCase() : t, style: face), textDirection: TextDirection.ltr)..layout();
+      final w = p.width;
+      p.dispose();
+      return w;
+    }
+
+    final size = n('size', .09) * s.shortestSide, all = [for (final w in words) wide(w)], gap = wide('a a') - wide('aa');
+    final rows = wordRows(all, gap, n('wide', .92) * s.width / size * 100, most);
+    var widest = 0.0, i = 0;
+    for (final k in rows) {
+      widest = math.max(widest, all.sublist(i, i + k).fold(0.0, (a, b) => a + b) + gap * (k - 1));
+      i += k;
+    }
+    final k = c.valueAt('scale', at) * _scale, fit = math.min(1.0, .94 * s.width / (widest * size / 100)), z = size * fit;
+    final pitch = n('line', 0) > 0 ? n('line', 0) * s.shortestSide : z * 1.36, high = (rows.length - 1) * pitch + z * 1.3;
+    final hangs = style['anchor'] == 'top', middle = Offset((c.valueAt('x', at) + .5) * s.width, (c.valueAt('y', at) + .5) * s.height) + _move;
+    return Rect.fromCenter(
+        center: hangs ? middle + _turned(Offset(0, (high / 2 - z * .65) * k), c.valueAt('rotation', at) + _turn) : middle,
+        width: math.max(40, (widest * z / 100 + z * .5) * k),
+        height: math.max(30, high * k));
   }
 
   void _update(p.Clip c, ScaleUpdateDetails d, Size s) {
@@ -109,7 +141,30 @@ class _PreviewViewState extends State<PreviewView> {
       _scale = 1;
       _turn = 0;
     });
-    _c.pose(c, {'x': x, 'y': y, 'scale': scale, 'rotation': turn});
+    final to = {'x': x, 'y': y, 'scale': scale, 'rotation': turn};
+    if (c.style['caption'] != true) {
+      _c.pose(c, to);
+      return;
+    }
+    // One movement of the hand is one step for Undo, even when a second finger joined on the way.
+    final error = _c.poseCaption(c, to, join: _hand);
+    if (error != null) widget.onError?.call(error);
+  }
+
+  // A caption is moved by touching it, whatever is selected.
+  p.Clip? _held;
+  Object _hand = Object();
+  DateTime _let = DateTime(2000);
+
+  void _begin(ScaleStartDetails d, Size s, bool edits, bool masking) {
+    final again = DateTime.now().difference(_let).inMilliseconds < 400, before = _held?.id;
+    final k = masking ? null : _c.captionSeen;
+    final hit = k != null && (again && before == k.id || _c.selectedId == k.id || _box(k, s).inflate(d.pointerCount > 1 ? 60 : 14).contains(d.localFocalPoint));
+    if (!again) _hand = Object();
+    setState(() => _held = hit ? k : null);
+    if (_held == null && !edits) return;
+    if (_c.playing) _c.pause();
+    _busy = true;
   }
 
   // --------------------------------------------------------------- lasso
@@ -194,6 +249,8 @@ class _PreviewViewState extends State<PreviewView> {
   void _grab(p.Clip c, Offset global, Rect r, RenderBox box) {
     if (_c.playing) _c.pause();
     _busy = true;
+    _hand = Object();
+    _held = null;
     _middle = box.localToGlobal(r.center);
     _from = global - _middle;
   }
@@ -397,14 +454,21 @@ class _PreviewViewState extends State<PreviewView> {
             return GestureDetector(
               behavior: HitTestBehavior.opaque,
               onTapUp: widget.cropping == null && widget.masking == null ? (d) => _c.select(_topmost(d.localPosition, size)) : null,
-              onScaleStart: edits && widget.cropping == null
-                  ? (_) {
-                      if (_c.playing) _c.pause();
-                      _busy = true;
+              onScaleStart: widget.cropping == null ? (d) => _begin(d, size, edits, masking) : null,
+              onScaleUpdate: widget.cropping == null
+                  ? (d) {
+                      final k = _held ?? (edits ? c : null);
+                      if (k != null && _busy) masking ? _maskMove(k, d, size) : _update(k, d, size);
                     }
                   : null,
-              onScaleUpdate: edits && widget.cropping == null ? (d) => masking ? _maskMove(c, d, size) : _update(c, d, size) : null,
-              onScaleEnd: edits && widget.cropping == null ? (_) => masking ? _maskDone(c) : _end(c, size) : null,
+              onScaleEnd: widget.cropping == null
+                  ? (_) {
+                      final k = _held ?? (edits ? c : null);
+                      _let = DateTime.now();
+                      if (k == null) return;
+                      masking ? _maskDone(k) : _end(k, size);
+                    }
+                  : null,
               child: Stack(fit: StackFit.expand, clipBehavior: Clip.none, children: [
                 const ColoredBox(color: Colors.black),
                 if (_c.project.clips.isNotEmpty && _c.textureId != null) Texture(textureId: _c.textureId!),
@@ -450,6 +514,16 @@ class _PreviewViewState extends State<PreviewView> {
                             onEnd: () => _end(c, size)),
                       ]);
                     },
+                  ),
+                if (_held != null && _busy && _held!.id != c?.id)
+                  Positioned.fromRect(
+                    rect: _box(_held!, size).shift(_snap),
+                    child: IgnorePointer(
+                      child: Transform.rotate(
+                        angle: (_held!.valueAt('rotation', _at(_held!)) + _turn) * math.pi / 180,
+                        child: Container(decoration: BoxDecoration(border: Border.all(color: Colors.white, width: 2))),
+                      ),
+                    ),
                   ),
                 // A problem is told in one line; the picture itself always stays visible.
                 if (_c.playerError != null || _c.missing.isNotEmpty)

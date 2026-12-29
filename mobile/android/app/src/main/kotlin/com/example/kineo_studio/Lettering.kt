@@ -28,7 +28,7 @@ object Lettering {
     private val word = Regex("\\S+")
     private const val JUMP = 240000L   // how long one word takes to come in
 
-    fun wanted(s: JSONObject) = s.optString("fx").let { it.isNotEmpty() && it != "none" } || s.optString("wordMode") == "stack" ||
+    fun wanted(s: JSONObject) = s.optInt("perLine") > 0 || s.optString("fx").let { it.isNotEmpty() && it != "none" } || s.optString("wordMode") == "stack" ||
         s.optString("wordIn").let { it.isNotEmpty() && it != "none" } || s.optString("boxMode").let { it.isNotEmpty() && it != "block" } || s.optDouble("wide", .92) < .91
 
     /** Changes when the picture has to be drawn again. Resting text keeps its picture. */
@@ -43,6 +43,47 @@ object Lettering {
         return moving * 1000 + if (last >= 0 && since < JUMP) 1 + since / 33000 else 0
     }
 
+    /**
+     * How many words each line gets: lines of about the same length, of [most] words at most and hardly ever one word alone.
+     * The same as wordRows in caption_styles.dart. [w] are the widths of the words, [gap] is the width of a space.
+     */
+    fun rows(w: List<Float>, gap: Float, limit: Float, most: Int): List<Int> {
+        val n = w.size; val cost = FloatArray(n + 1); val take = IntArray(n + 1)
+        for (i in n - 1 downTo 0) {
+            cost[i] = Float.MAX_VALUE; var wide = -gap
+            for (k in 1..minOf(most, n - i)) {
+                wide += w[i + k - 1] + gap
+                if (k > 1 && wide > limit) break
+                val rest = maxOf(0f, (limit - wide) / limit)
+                val c = cost[i + k] + rest * rest * (if (i + k == n) .4f else 1f) + (if (k == 1 && n > 1) .6f else 0f) + .12f
+                if (c < cost[i]) { cost[i] = c; take[i] = k }
+            }
+        }
+        val out = ArrayList<Int>(); var i = 0
+        while (i < n) { out.add(take[i]); i += take[i] }
+        return out
+    }
+
+    /** The text with its line ends in fixed places. Measured in one size for all, so that preview and export break the same. */
+    private fun broken(text: String, s: JSONObject, w: Int, unit: Float, face: android.graphics.Typeface): Pair<String, Float> {
+        val all = word.findAll(text).toList()
+        val p = TextPaint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG or Paint.LINEAR_TEXT_FLAG).apply { textSize = 100f; typeface = face; letterSpacing = s.optDouble("spacing", 0.0).toFloat() }
+        val size = s.optDouble("size", .09).toFloat() * unit
+        val widths = all.map { p.measureText(it.value) }; val gap = p.measureText(" ")
+        val rows = rows(widths, gap, s.optDouble("wide", .92).toFloat() * w / size * 100, s.optInt("perLine"))
+        val out = StringBuilder(text); var i = 0; var widest = 1f
+        for (n in rows) {
+            widest = maxOf(widest, (i until i + n).sumOf { widths[it].toDouble() }.toFloat() + gap * (n - 1)); i += n
+            if (i < all.size) { for (k in all[i - 1].range.last + 1 until all[i].range.first) out.setCharAt(k, ' '); out.setCharAt(all[i].range.first - 1, '\n') }
+        }
+        // One very long word makes the letters smaller instead of being cut in two.
+        return out.toString() to minOf(1f, .94f * w / (widest * size / 100))
+    }
+
+    /** From the top of the picture to the middle of its first line. */
+    fun first(s: JSONObject, w: Int, h: Int): Float = s.optDouble("size", .09).toFloat() * minOf(w, h) * (.62f + FIRST)
+    private const val FIRST = .68f
+
     private class Word(val from: Int, val to: Int, val line: Int, val box: RectF, val base: Float, val text: String)
 
     fun draw(given: String, s: JSONObject, w: Int, h: Int, letters: Int, spoken: Int, us: Long, face: android.graphics.Typeface): Bitmap {
@@ -51,10 +92,15 @@ object Lettering {
         var text = if (s.optBoolean("caps")) given.uppercase() else given
         val times = s.optJSONArray("wordsUs"); var now = spoken; var offset = 0
         if (mode == "only" && spoken >= 0) { word.findAll(text).toList().getOrNull(spoken)?.let { text = it.value; offset = spoken }; now = 0 }
-        val unit = minOf(w, h).toFloat(); val size = (s.optDouble("size", .09) * unit).toFloat()
+        val unit = minOf(w, h).toFloat(); var size = (s.optDouble("size", .09) * unit).toFloat()
+        val fixed = s.optInt("perLine") > 0 && mode != "only" && boxes != "board"
+        if (fixed && text.isNotBlank()) broken(text, s, w, unit, face).let { text = it.first; size *= it.second }
         val paint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { textSize = size; typeface = face; letterSpacing = s.optDouble("spacing", 0.0).toFloat() }
         val align = when (s.optString("align", "center")) { "left" -> Layout.Alignment.ALIGN_NORMAL; "right" -> Layout.Alignment.ALIGN_OPPOSITE; else -> Layout.Alignment.ALIGN_CENTER }
-        fun layout(width: Int) = StaticLayout.Builder.obtain(text, 0, text.length, paint, width).setAlignment(align).setIncludePad(false).build()
+        // The distance of the lines, when the style sets it, is a part of the width of the video.
+        val pitch = s.optDouble("line", 0.0).toFloat() * unit; val natural = paint.fontMetrics.let { it.descent - it.ascent }
+        fun layout(width: Int) = StaticLayout.Builder.obtain(text, 0, text.length, paint, width).setAlignment(align).setIncludePad(false)
+            .apply { if (pitch > 0) setLineSpacing(pitch - natural, 1f) }.build()
         if (boxes == "board") {   // a board over the whole picture with giant letters cut out of it
             val b = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888); val c = Canvas(b); c.drawColor(color("box", Color.WHITE))
             val rows = text.split('\n').filter { it.isNotBlank() }.ifEmpty { return b }
@@ -64,7 +110,7 @@ object Lettering {
             for ((i, t) in rows.withIndex()) c.drawText(t, w / 2f, h / 2f - high * rows.size / 2 + high * i - p.ascent() * .94f, p)
             return b
         }
-        val limit = (w * s.optDouble("wide", .92).coerceIn(.2, .96)).toInt()
+        val limit = if (fixed) w * 3 else (w * s.optDouble("wide", .92).coerceIn(.2, .96)).toInt()
         val first = layout(limit)
         val tight = ceil((0 until first.lineCount).maxOf { first.getLineWidth(it) }).toInt().coerceIn(1, limit)
         val l = layout(tight); val pad = size * .62f
@@ -104,7 +150,9 @@ object Lettering {
         val stroke = s.optDouble("stroke", 0.0).toFloat() * size; val edge = color("strokeColor", Color.BLACK)
         val shadow = s.optDouble("shadow", 0.0).toFloat() * size; val dark = color("shadowColor", Color.BLACK)
         val sec = us / 1e6f; val glow = color("glowColor", if (fx == "neon") main else 0xFFFFFFFF.toInt())
-        for (i in seen) {
+        // The solid look has its backs behind all words, so that no line covers the letters of another one.
+        val solid = fx == "solid"
+        for (behind in if (solid) listOf(true, false) else listOf(false)) for (i in seen) {
             val q = all[i]; val k = age(i); val e = 1 - (1 - k) * (1 - k) * (1 - k)
             var shown = q.text; if (letters < q.to) shown = shown.take(maxOf(0, letters - q.from))
             var alpha = 1f; var grow = 1f; var dx = 0f; var dy = 0f; var turn = 0f
@@ -138,6 +186,11 @@ object Lettering {
                 p.xfermode = PorterDuffXfermode(if (speaking) PorterDuff.Mode.SRC_OVER else PorterDuff.Mode.DST_OUT)
                 put(Paint.Style.FILL, if (speaking) lit else Color.BLACK); c.restore(); continue
             }
+            if (behind) {
+                val deep = maxOf(1, kotlin.math.round(size * .19f).toInt())
+                for (n in deep downTo 0) put(Paint.Style.FILL_AND_STROKE, edge, -.3f * n, n.toFloat(), wide = stroke * 2)
+                c.restore(); continue
+            }
             if (shadow > 0) put(Paint.Style.FILL, dark, shadow * .4f, shadow * .5f, blur = shadow)
             when (fx) {
                 "neon" -> { val on = if (sin(sec * 9 + i) > -.93f) 1f else .35f; val light = if (speaking) lit else glow
@@ -150,7 +203,7 @@ object Lettering {
                     put(Paint.Style.FILL, 0xFF00F0FF.toInt(), -d, 0f, strength = .9f); put(Paint.Style.FILL, 0xFFFF2050.toInt(), d, size * .015f, strength = .9f)
                     if (n % 5 == 1) { c.save(); val y = q.box.top + q.box.height() * j.nextFloat() * .8f; c.clipRect(q.box.left - size, y, q.box.right + size, y + size * .16f); c.translate(size * .22f, 0f) ; put(Paint.Style.FILL, tint); c.restore() } }
             }
-            if (stroke > 0) put(Paint.Style.STROKE, edge, wide = stroke * 2)
+            if (stroke > 0 && !solid) put(Paint.Style.STROKE, edge, wide = stroke * 2)
             if (fx == "rainbow" && !speaking) p.shader = LinearGradient(0f, 0f, size * 5f, size, IntArray(7) { Color.HSVToColor(floatArrayOf(it * 60f % 360, .75f, 1f)) }, null, Shader.TileMode.REPEAT)
                 .also { m -> m.setLocalMatrix(android.graphics.Matrix().apply { setTranslate(sec * size * 2.4f, 0f) }) }
             else if (fx == "shimmer") p.shader = LinearGradient(0f, 0f, size * 4f, size * 1.4f, intArrayOf(tint, tint, Color.WHITE, tint, tint), floatArrayOf(0f, .40f, .5f, .60f, 1f), Shader.TileMode.REPEAT)

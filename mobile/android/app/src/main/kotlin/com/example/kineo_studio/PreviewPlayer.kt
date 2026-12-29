@@ -56,6 +56,7 @@ class PreviewPlayer(activity: Activity, messenger: BinaryMessenger, private val 
             "size" -> s?.show(call.argument<Int>("short")!!)
             "lean" -> { result.success(Phone.lean(context)); return }
             "weak" -> { result.success(Phone.weak(context)); return }
+            "peek" -> s?.peek(call.argument<String>("id"))
             "nudge" -> s?.nudge(call.argument<String>("json"))
             "dispose" -> { s?.close(); stage = null; keepBackGesture(true) }
             else -> { result.notImplemented(); return }
@@ -295,6 +296,10 @@ class PreviewPlayer(activity: Activity, messenger: BinaryMessenger, private val 
         /** Shows the picture again after the app comes back to the front. */
         fun refresh() = onDrawing { if (speaker == null && !waiting) draw() }
 
+        private var peeked: String? = null
+        /** The caption that is always seen while captions are being styled, or null. */
+        fun peek(id: String?) = onDrawing { if (peeked != id) { peeked = id; if (speaker == null && !waiting) draw() } }
+
         fun trim() = onDrawing { compositor?.trim(); Log.i("Cutvex", "memory given back") }
 
         private val moved = java.util.concurrent.atomic.AtomicBoolean(false)
@@ -381,6 +386,7 @@ class PreviewPlayer(activity: Activity, messenger: BinaryMessenger, private val 
             if (!e.attached) { e.attach(producer.surface); if (!e.attached) return true }
             // The very end shows the last frame, not nothing.
             val began = System.nanoTime()
+            compositor?.peek = if (speaker == null && !waiting) peeked else null
             if (compositor?.draw(t, position.coerceIn(0, maxOf(0, t.durationUs - 1000)), width, height) == false) return false
             if (!(compositor?.busy?.with("showing the picture") { e.present() } ?: e.present())) {
                 Log.i("Cutvex", "preview surface renewed")

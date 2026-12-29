@@ -1,16 +1,47 @@
+import 'dart:math' as math;
+
 /// Finished caption looks. Each one sets everything, so nothing of the look before stays behind.
 const kCaptionPlain = <String, Object?>{
   'font': 'asset:Poppins', 'bold': false, 'italic': false, 'caps': false, 'size': .075, 'color': '#FFFFFF', 'color2': '', 'stroke': 0.0,
   'strokeColor': '#000000', 'shadow': 0.0, 'shadowColor': '#000000', 'box': '', 'radius': .2, 'spacing': 0.0, 'wordMode': 'colour', 'wordColor': '#FF2D2D',
   'align': 'center', 'fx': 'none', 'glowColor': '', 'boxMode': 'block', 'wordIn': 'none', 'wide': .92, 'in': 'none', 'loop': 'none',
+  'perLine': 0, 'line': 0.0, 'anchor': '',
 };
 
-/// How new captions look: bold and white with a thick black edge, the spoken word red.
-const kCaptionStyle = <String, Object?>{
-  'font': 'asset:ArchivoBlack', 'bold': false, 'italic': false, 'caps': false, 'size': .08, 'color': '#FFFFFF', 'color2': '', 'stroke': .11,
-  'strokeColor': '#000000', 'shadow': 0.0, 'shadowColor': '#000000', 'box': '', 'radius': .2, 'spacing': 0.0, 'wordMode': 'colour', 'wordColor': '#FF2D2D',
-  'align': 'center', 'fx': 'none', 'glowColor': '', 'boxMode': 'block', 'wordIn': 'none', 'wide': .92, 'in': 'none', 'loop': 'none',
+/// How new captions look: thick round letters with a solid dark red back, the spoken word red. The words come one by one and build up
+/// to four lines; each has its final place from the start.
+const kStory = <String, Object?>{
+  'font': 'asset:NunitoBlack', 'size': .086, 'color': '#FFFFFF', 'wordColor': '#FF3333', 'stroke': .075, 'strokeColor': '#4A0A0A', 'fx': 'solid',
+  'wordMode': 'stack', 'wide': .74, 'perLine': 4, 'line': .105, 'anchor': 'top',
 };
+const kCaptionStyle = <String, Object?>{...kCaptionPlain, ...kStory};
+
+/// Where the first line of a caption that hangs on it lies at first: 28 percent from the top.
+const kStoryY = -.22;
+
+/// Letters in one caption: a whole sentence for words that build up, a short line for all others.
+const kSentence = 62;
+
+/// How many words each line gets: lines of about the same length, of [most] words at most and hardly ever one word alone.
+/// The same as rows in Lettering.kt, which draws them. [w] are the widths of the words, [gap] is the width of a space.
+List<int> wordRows(List<double> w, double gap, double limit, int most) {
+  final n = w.length, cost = List.filled(n + 1, 0.0), take = List.filled(n + 1, 0);
+  for (var i = n - 1; i >= 0; i--) {
+    cost[i] = double.infinity;
+    var wide = -gap;
+    for (var k = 1; k <= math.min(most, n - i); k++) {
+      wide += w[i + k - 1] + gap;
+      if (k > 1 && wide > limit) break;
+      final rest = math.max(0.0, (limit - wide) / limit);
+      final c = cost[i + k] + rest * rest * (i + k == n ? .4 : 1) + (k == 1 && n > 1 ? .6 : 0) + .12;
+      if (c < cost[i]) {
+        cost[i] = c;
+        take[i] = k;
+      }
+    }
+  }
+  return [for (var i = 0; i < n; i += take[i]) take[i]];
+}
 
 class CaptionLook {
   final String name;
@@ -23,6 +54,7 @@ class CaptionLook {
 }
 
 const kCaptionLooks = <CaptionLook>[
+  CaptionLook('Story', kStory, many: true),
   CaptionLook('Classic', {'font': 'asset:ArchivoBlack', 'size': .08, 'stroke': .11}),
   CaptionLook('Word box', {'wordMode': 'box', 'wordColor': '#8B5CFF', 'shadow': .1, 'font': 'asset:ArchivoBlack', 'size': .07}),
   CaptionLook('Big pop', {'wordMode': 'grow', 'wordColor': '#FFD60A', 'stroke': .1, 'font': 'asset:TitanOne', 'size': .085, 'wordIn': 'pop'}),
@@ -63,7 +95,7 @@ const kCaptionLooks = <CaptionLook>[
 ];
 
 const kWordIn = {'none': 'None', 'type': 'Typewriter', 'pop': 'Pop', 'fade': 'Fade', 'slide': 'Slide', 'bounce': 'Bounce', 'zoom': 'Zoom', 'side': 'From the side', 'spin': 'Spin'};
-const kTextFx = {'none': 'None', 'neon': 'Neon', 'glow': 'Glow', 'halo': 'Halo', 'shimmer': 'Shimmer', 'glitch': 'Glitch', 'rainbow': 'Rainbow', 'retro': 'Retro'};
+const kTextFx = {'none': 'None', 'solid': '3D', 'neon': 'Neon', 'glow': 'Glow', 'halo': 'Halo', 'shimmer': 'Shimmer', 'glitch': 'Glitch', 'rainbow': 'Rainbow', 'retro': 'Retro'};
 const kBoxModes = {'none': 'None', 'outline': 'Outline', 'block': 'Box', 'line': 'Line by line', 'word': 'Every word', 'underline': 'Marker', 'reverse': 'Reverse', 'board': 'Giant cut-out'};
 
 /// Colours that go well together: letters, a second colour, their edge and the spoken word.
@@ -90,6 +122,7 @@ Map<String, Object?> fxLook(String fx) => {
       if (fx == 'neon') 'color': '#FFD9F7',
       if (fx == 'shimmer') 'color': '#E8B64C',
       if (fx == 'retro') 'color': '#FFF3D6',
+      if (fx == 'solid') ...{'stroke': .075, 'strokeColor': '#4A0A0A'},
     };
 Map<String, Object?> boxLook(String mode) => {
       'size': mode == 'board' ? .3 : .115,

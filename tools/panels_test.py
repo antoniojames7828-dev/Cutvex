@@ -64,13 +64,13 @@ if not [t for t, _ in nodes() if t.startswith("Layer 1")]: failures.append("the 
 
 # 3 --- captions, made on the phone, in two languages one after the other
 ruler(); adb("logcat", "-c"); tool("Captions"); time.sleep(1); shot("captions-form"); began = time.time(); tap("^Create captions$"); time.sleep(4); shot("captions-listening")
-wait(r"^\d\d:\d\d\.\d|Nobody seems", 900); print("gap captions took", round(time.time() - began), "s", log("speech:")); time.sleep(6); shot("captions-lines")
+wait(r"^Edit words|Nobody seems", 900); print("gap captions took", round(time.time() - began), "s", log("speech:")); time.sleep(6); shot("captions-style-first"); tap("^Edit words"); time.sleep(2); shot("captions-lines")
 said = " ".join(t for t, _ in nodes())
 print("gap captions:", [t for t, _ in nodes() if t][:24])
 if "country" not in said.lower() and "fellow" not in said.lower(): failures.append("the English words were not recognised")
 if "Layer 2" not in said and "sole" not in said and "tutti" not in said: print("gap the Italian lines are further down")
-tap("^Style\\n"); time.sleep(1); tap("^Word box$"); time.sleep(3); view("captions-style"); [(tap(f"^{q}$"), time.sleep(9), shot("cards-" + q.split()[0].lower())) for q in ("Font", "Colours", "Animation", "Text effects", "Background", "Presets")]; tap("^Position\\n"); time.sleep(1); tap("^Top$"); time.sleep(3); view("captions-top"); tap("^Bottom$"); time.sleep(2)
-tap("^File\\n"); time.sleep(1); tap("^Save as .srt"); time.sleep(5); shot("srt"); tap("^(SAVE|Save)$"); time.sleep(4)
+tap("^Style\\n"); time.sleep(1); tap("^Word box$"); time.sleep(3); view("captions-style"); tap("^More\\n"); time.sleep(1); [(tap(f"^{q}$"), time.sleep(9), shot("cards-" + q.split()[0].lower())) for q in ("Font", "Colours", "Animation", "Text effects", "Background")]; tap("^Position\\n"); time.sleep(1); tap("^Top$"); time.sleep(3); view("captions-top"); tap("^Bottom$"); time.sleep(2)
+tap("^More\\n"); time.sleep(1); tap("^File$"); time.sleep(1); tap("^Save as .srt"); time.sleep(5); shot("srt"); tap("^(SAVE|Save)$"); time.sleep(4)
 srt = adb("shell", "cat /sdcard/Download/Cutvex*.srt /sdcard/Documents/Cutvex*.srt /sdcard/Cutvex*.srt", check=False)
 print("gap srt:", repr(srt[:420]))
 if "-->" not in srt or "country" not in srt.lower() and "fellow" not in srt.lower(): failures.append("the subtitle file is not right")
