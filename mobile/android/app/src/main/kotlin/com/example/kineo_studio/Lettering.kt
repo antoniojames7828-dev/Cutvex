@@ -37,6 +37,8 @@ object Lettering {
         val times = s.optJSONArray("wordsUs")
         if (times == null) return if (s.optString("wordIn").let { it.isEmpty() || it == "none" }) moving else moving * 1000 + minOf(us / 33000, 240)
         if (s.optString("wordMode") == "off" && s.optString("fx").isEmpty()) return moving
+        // Only words that move in have to be drawn again and again.
+        if (s.optString("wordIn").let { it.isEmpty() || it == "none" }) return moving * 1000
         var last = -1L
         for (i in 0 until times.length()) if (times.getLong(i) <= us) last = times.getLong(i)
         val since = us - last

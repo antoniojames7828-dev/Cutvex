@@ -94,9 +94,9 @@ if not [1 for q, _ in nodes() if "moment this morning" in q]: failures.append("t
 tap("^Done$"); time.sleep(2)
 
 # the words come one by one while it plays, and nothing stops for them
-go(1); adb("logcat", "-c"); tap("^Play$"); time.sleep(11)
+go(1); adb("shell", "log -t CutvexMark playing"); tap("^Play$"); time.sleep(11)
 for b in [b for q, b in nodes() if q == "Pause"]: press(b)
-time.sleep(3); log = adb("logcat", "-d", check=False)
+time.sleep(3); log = adb("logcat", "-d", check=False); log = log[log.rfind("CutvexMark"):]
 print("gap played:", re.findall(r"played .*|new frames .*", log)[-3:], "letters on the drawing thread:", re.findall(r"drawing a text or sticker, \d+", log)[:6])
 late = [int(v) for v in re.findall(r"drawing a text or sticker, (\d+)", log)]
 if late and max(late) > 250: failures.append(f"drawing a caption held the picture up for {max(late)} ms")
@@ -108,13 +108,21 @@ done = wait("Saved|did not|Share", 900); shot("export")
 adb("pull", adb("shell", "find /sdcard/ -name 'Cutvex_*.mp4'").split()[-1], f"{OUT}/export.mp4")
 info = json.loads(sh("ffprobe", "-v", "error", "-show_streams", "-of", "json", f"{OUT}/export.mp4"))["streams"][0]; print("gap export:", info["width"], info["height"])
 if min(info["width"], info["height"]) < 1080: failures.append("the export is not in full size")
-for s, (f, (x, t, w, h)) in final.items():
-    wide = int(h * 9 / 16); left = x + (w - wide) // 2
+def edges(f):
+    """Where the video itself lies on a screenshot: the bright part around a point in its upper half."""
+    W, H = size[0] // 2, size[1] // 2; g = sh("ffmpeg", "-v", "error", "-i", f, "-vf", f"scale={W}:{H}:flags=area,format=gray", "-f", "rawvideo", "-", binary=True)
+    cx, cy = W // 2, int(H * .2); at = lambda x, y: g[y * W + x] > 24
+    top = next(y for y in range(cy, 0, -1) if not at(cx, y)) + 1; left = next((x for x in range(cx, 0, -1) if not at(x, cy)), -1) + 1; right = next((x for x in range(cx, W) if not at(x, cy)), W)
+    wide = (right - left) * 2; return left * 2, top * 2, wide // 2 * 2, wide * 16 // 9 // 2 * 2
+
+
+for s, (f, _) in final.items():
+    left, t, wide, h = edges(f); print("gap the video lies at", left, t, wide, h)
     a = sh("ffmpeg", "-v", "error", "-i", f, "-vf", f"crop={wide}:{h}:{left}:{t},scale=54:96:flags=area,format=gray", "-f", "rawvideo", "-", binary=True)
     film = sh("ffmpeg", "-v", "error", "-ss", str(max(0, s - .6)), "-t", "1.8", "-i", f"{OUT}/export.mp4", "-vf", "scale=54:96:flags=area,format=gray", "-f", "rawvideo", "-", binary=True)
     n = 54 * 96; best = min((far(a, film[i:i + n]), i // n) for i in range(0, len(film) - n + 1, n)); print("gap preview against export at", s, "s:", [round(v, 2) for v in best])
     ffmpeg("-ss", str(max(0, s - .6) + best[1] / 30), "-i", f"{OUT}/export.mp4", "-frames:v", "1", "-vf", "scale=-2:900", f"{OUT}/98-export-{s}.png")
-    if best[0] > 12: failures.append(f"the export does not look like the preview at {s} s: {best[0]:.0f}")
+    if best[0] > 7: failures.append(f"the export does not look like the preview at {s} s: {best[0]:.0f}")
 mode = re.findall(r"phone: .*", open("/tmp/logcat.txt", errors="replace").read()); print("gap PHONE", mode[-1:])
 if light != ("light mode true" in (mode or [""])[-1]): failures.append("the light mode is wrong for this phone")
 crashed = crashes(); print("crashes:", crashed)
