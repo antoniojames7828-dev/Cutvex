@@ -58,7 +58,7 @@ class _PreviewViewState extends State<PreviewView> {
         // Measured by the code that draws the letters: it fits every style, with edges, shadows and boxes.
         final k = prop('scale') * _scale * s.shortestSide, turn = prop('rotation') + _turn;
         final middle = Offset((prop('x') + .5) * s.width, (prop('y') + .5) * s.height) + _move;
-        return Rect.fromCenter(center: middle + _turned(ink.center * k, turn), width: math.max(40, ink.width * k + 12), height: math.max(30, ink.height * k + 12));
+        return Rect.fromCenter(center: middle + _turned(ink.center * k, turn), width: math.max(40, ink.width * k + 18), height: math.max(30, ink.height * k + 16));
       }
       final most = (style['perLine'] as num?)?.toInt() ?? 0, words = c.text.split(RegExp(r'\s+')).where((w) => w.isNotEmpty).toList();
       if (most > 0 && style['wordMode'] != 'only' && words.isNotEmpty) return _hanging(c, s, words, most);
