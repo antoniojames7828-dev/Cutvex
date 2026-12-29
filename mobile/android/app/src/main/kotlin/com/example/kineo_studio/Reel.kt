@@ -56,6 +56,12 @@ class Reel(context: Context, uri: Uri, private val copy: LightCopy?, private val
     private var stillUs = -1L
     @Volatile private var target = 0L
 
+    /** In light mode: the last moment that is needed of a full video while it plays. All up to there lies in the row before it is shown,
+     * so its decoder closes early and the next video can be opened in good time. */
+    @Volatile var until = Long.MAX_VALUE
+    /** The decoder is closed; only what lies in the row is left. */
+    @Volatile var handed = false; private set
+
     init {
         room.work.post {
             try { room.problem?.let { throw it }; busy.with("opening the video") { video = if (copy != null) VideoPicture(context, Uri.fromFile(copy.file), room.blit, maxSide * 2, soft = lean) else VideoPicture(context, uri, room.blit, maxSide) } }
@@ -160,11 +166,14 @@ class Reel(context: Context, uri: Uri, private val copy: LightCopy?, private val
                 }
                 val r = busy.with("decoding the video") { v.following({ target }, System.nanoTime() + 30000000L) { synchronized(lock) { free.removeLastOrNull() } ?: Tex(v.wide, v.high).also { made++ } } }
                 if (r != null) glFinish()
+                val done = r != null && copy == null && r.first + shift + v.frameUs >= until
                 synchronized(lock) {
+                    if (done && jumpTo < 0 && running) { ended = true; handed = true }
                     if (r == null) { if (v.over && jumpTo < 0) ended = true }
                     else if (jumpTo >= 0 || !running) free.add(r.second) else row.addLast(Frame(r.first, r.second))
                     Unit
                 }
+                if (handed) { v.release(); video = null; return }
             } catch (e: Exception) { Log.w("Cutvex", "reading a video", e); problem = e; return }
             room.work.post(this)
         }

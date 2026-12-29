@@ -87,6 +87,9 @@ class Compositor(private val context: Context, private val exporting: Boolean = 
 
     /** The frames are kept when the piece stops or changes, because the next style is mostly tried on the same ones. [forget] lets go of them. */
     fun repeat(range: Pair<Long, Long>?, forget: Boolean = false) {
+        // Whoever plays now begins somewhere else.
+        for (k in pictures.keys.filter { (pictures[it] as? Reel)?.handed == true }) pictures.remove(k)!!.release()
+        pictures.values.forEach { (it as? Reel)?.until = Long.MAX_VALUE }
         val fits = range?.takeIf { it.second - it.first <= 7000000 }
         if (fits != piece) { piece = fits; again = false; walks = null; complete = false }
         // Both videos of a long transition must fit.
@@ -262,7 +265,7 @@ class Compositor(private val context: Context, private val exporting: Boolean = 
         pool.give(canvas)
         if (hurry || piece != null && again) return true   // no new decoders while the finger moves or a piece repeats
         // Looking ahead opens decoders; four times a second is enough.
-        if (us < tidied || us > tidied + 250000 || pictures.size > used.size + 2) {
+        if (us < tidied || us > tidied + (if (lean && pictures.values.any { it is Reel && it.handed }) 60000 else 250000) || pictures.size > used.size + 2) {
             tidied = us; busy.with("looking ahead") { tidy(timeline, us, used, maxOf(w, h)) }
             // Opening a decoder draws its first frame elsewhere; whoever reads the result expects this one.
             if (into != null) into.target(clear = false) else { glBindFramebuffer(GL_FRAMEBUFFER, 0); glViewport(0, 0, w, h) }
@@ -705,6 +708,8 @@ class Compositor(private val context: Context, private val exporting: Boolean = 
 
     private fun open(l: JSONObject, key: String, maxSide: Int): Picture? {
         pictures[key]?.let {
+            // Its decoder is closed already, and now another place in it is wanted.
+            if (it is Reel && it.handed && !live) { pictures.remove(key)!!.release(); return@let }
             // A light copy was made in the meantime.
             if (it is Reel && it.original && !live && !hurry && copies?.of(l.getString("source")) != null) { pictures.remove(key)!!.release(); return@let }
             // The preview has grown since: read the file again in the size it needs now.
@@ -736,7 +741,7 @@ class Compositor(private val context: Context, private val exporting: Boolean = 
     private fun begin(timeline: NativeTimeline, l: JSONObject, k: String, at: Long, notBefore: Long, maxSide: Int) {
         if ((lost[k] ?: 0) > 1) return   // no decoder left for it now: opened when it is needed
         // In light mode only one full video is open at a time.
-        if (lean && copies?.of(l.getString("source")) == null && pictures.values.any { it is Reel && it.original }) return
+        if (lean && copies?.of(l.getString("source")) == null && pictures.values.any { it is Reel && it.original && !it.handed }) return
         // What it shows first, not what it shows at the moment of looking.
         val there = timeline.frameAt(maxOf(notBefore, at - l.optLong("localUs"))).getJSONArray("layers")
         val first = (0 until there.length()).map { there.getJSONObject(it) }.firstOrNull { key(it) == k } ?: l
@@ -749,7 +754,7 @@ class Compositor(private val context: Context, private val exporting: Boolean = 
     private var frozenAt = 0L
     private fun freeze(a: JSONObject, b: JSONObject, us: Long) {
         val k = key(a) ?: return; val p = pictures[k] as? Reel ?: return
-        if (!p.original || b.getString("type") != "video" || copies?.of(b.getString("source")) != null || a.optBoolean("reversed")) return
+        if (!p.original || p.handed && p.time < 0 || b.getString("type") != "video" || copies?.of(b.getString("source")) != null || a.optBoolean("reversed")) return
         val t = p.live(a.getLong("sourceTimeUs")) ?: return
         val copy = Tex(t.width, t.height, small = true)
         copy.target(); glDisable(GL_BLEND); simple(t.id).draw()
@@ -818,6 +823,7 @@ class Compositor(private val context: Context, private val exporting: Boolean = 
             val l = layers.getJSONObject(i); val look = l.optJSONObject("look")
             if (l.getString("type") != "video" || l.optBoolean("reversed") || look?.optBoolean("smoothSlow") == true || (look?.optDouble("motionBlur", 0.0) ?: 0.0) > 0) continue
             val r = pictures[key(l)] as? Reel ?: continue
+            if (r.handed) continue
             if (!(r.original && copies?.of(l.getString("source")) != null) && !r.holds(l.getLong("sourceTimeUs"))) all = false
         }
         return all
@@ -827,6 +833,10 @@ class Compositor(private val context: Context, private val exporting: Boolean = 
     private fun tidy(timeline: NativeTimeline, us: Long, used: MutableSet<String>, maxSide: Int) {
         if (!exporting) {
             drop(used)
+            if (lean && live && piece == null) next(timeline, us)?.let { (_, at) ->
+                val l = if (at > us && at < us + 3000000) main(timeline, at - 1000).firstOrNull() else null
+                if (l != null && !l.optBoolean("reversed") && l.getString("type") == "video") (pictures[key(l)] as? Reel)?.until = l.getLong("sourceTimeUs")
+            }
             for (later in if (weak) longArrayOf(500000, 1100000, 1700000) else longArrayOf(500000, 1000000, 1600000, 2300000)) {
                 if (us + later >= minOf(timeline.durationUs, piece?.second ?: Long.MAX_VALUE)) break
                 val soon = timeline.frameAt(us + later).getJSONArray("layers")

@@ -199,7 +199,7 @@ object Phone {
         val fastest = (0 until cores).maxOfOrNull { try { java.io.File("/sys/devices/system/cpu/cpu$it/cpufreq/cpuinfo_max_freq").readText().trim().toLong() } catch (_: Exception) { 0L } } ?: 0L
         (m.isLowRamDevice || all < 3300000000L || cores < 6 || fastest in 1..1900000 || android.os.Build.VERSION.SDK_INT < 28)
             .also {
-                known = it; small = m.isLowRamDevice || all < 3300000000L || fastest in 1..1700000
+                known = it; small = all < 3300000000L || fastest in 1..1700000
                 Log.i("Cutvex", "phone: ${all / 1000000} MB, $cores cores, ${fastest / 1000} MHz, weak $it, light mode $small")
             }
     }
