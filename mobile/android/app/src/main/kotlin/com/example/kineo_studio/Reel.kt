@@ -146,6 +146,9 @@ class Reel(context: Context, uri: Uri, private val copy: LightCopy?, private val
     /** How many frames are ready. */
     val ahead get() = synchronized(lock) { row.size }
 
+    /** Nothing more has to be read. */
+    val over get() = synchronized(lock) { ended }
+
     private var depth = 6
     private var made = 0
 

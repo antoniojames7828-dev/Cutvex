@@ -253,6 +253,14 @@ Project projectFromJson(const json& j) {
       for (auto& x : jt.at("clips")) {
         t.clips.push_back(clipFromJson(x));
       }
+      // One caption stays until the next one comes: a tiny hole between two of them would make the words blink.
+      auto spoken = [](const Clip& c) { return c.type == "text" && c.style.is_object() && c.style.value("caption", false); };
+      for (auto& c : t.clips) {
+        if (!spoken(c)) continue;
+        Us hole = 300001;
+        for (auto& n : t.clips) if (n.startUs >= c.endUs()) hole = std::min(hole, spoken(n) ? n.startUs - c.endUs() : n.startUs == c.endUs() ? 0 : hole);
+        if (hole > 0 && hole <= 300000) c.sourceOutUs += hole;
+      }
       p.tracks.push_back(std::move(t));
     }
     p.validate();

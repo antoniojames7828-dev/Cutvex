@@ -161,6 +161,16 @@ static void sound() {
   auto f = ok(e, "getFrame", {{"timeSec", 1}});
   CHECK(f["layers"][1]["style"]["loop"] == "pulse" && f["layers"][1]["localUs"] == 1000000);
 }
+static void captionHoles() {
+  CutvexEngine e; video(e, 8);
+  auto cap = [&](double at, double len) { return ok(e, "addClip", {{"type", "text"}, {"text", "hi"}, {"trackIndex", 1}, {"startSec", at}, {"durationSec", len}, {"style", {{"caption", true}}}})["clipId"].get<std::string>(); };
+  ok(e, "addClip", {{"type", "text"}, {"text", "x"}, {"startSec", 0}, {"durationSec", .5}});
+  cap(1, .966667); cap(2, .8); cap(3.5, 1);
+  auto p = projectFromJson(toJson(e.snapshot())); auto& c = p.tracks[1].clips;
+  CHECK(c.size() == 4 && c[0].endUs() == 500000);          // no caption
+  CHECK(c[1].endUs() == c[2].startUs);                     // one frame was missing
+  CHECK(c[2].endUs() == 2800000);                          // a pause stays a pause
+}
 static void looks() {
   CutvexEngine e;
   auto a = video(e, 8);
@@ -347,7 +357,7 @@ static void timing(const fs::path& dir) {
 }
 int main(int argc, char** argv) {
   char t[] = "/tmp/cutvexXXXXXX"; fs::path dir = mkdtemp(t);
-  timeline(); speedReverseKeyframes(); transitions(); removingKeyframes(); panels(); pasting(); overlaysAndCuts(); sound(); looks(); agent(); persistence(dir);
+  timeline(); speedReverseKeyframes(); transitions(); removingKeyframes(); panels(); pasting(); overlaysAndCuts(); sound(); captionHoles(); looks(); agent(); persistence(dir);
   random(argc > 1 ? unsigned(std::atoi(argv[1])) : 200); timing(dir);
   fs::remove_all(dir);
   std::printf("%d checks, %d failures\n", checks, failures);

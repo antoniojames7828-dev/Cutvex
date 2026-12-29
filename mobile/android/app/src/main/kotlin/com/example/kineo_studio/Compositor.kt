@@ -263,6 +263,7 @@ class Compositor(private val context: Context, private val exporting: Boolean = 
         simple(canvas.id).draw()
         glDisable(GL_BLEND)
         pool.give(canvas)
+        if (!live && !exporting && piece == null && maker != null && into == null) { warm(timeline); glBindFramebuffer(GL_FRAMEBUFFER, 0); glViewport(0, 0, w, h) }
         if (hurry || piece != null && again) return true   // no new decoders while the finger moves or a piece repeats
         // Looking ahead opens decoders; four times a second is enough.
         if (us < tidied || us > tidied + (if (lean && pictures.values.any { it is Reel && it.handed }) 60000 else 250000) || pictures.size > used.size + 2) {
@@ -368,13 +369,14 @@ class Compositor(private val context: Context, private val exporting: Boolean = 
     private fun letters(text: String, style: JSONObject, us: Long, part: Float, w: Int, h: Int): Pair<String, () -> android.graphics.Bitmap> {
         val shown = if (part >= 1f) text.length else (text.length * part).toInt()
         val word = word(style, us)
-        return "$text|$style|${w}x$h|$shown|$word|${if (Lettering.wanted(style)) Lettering.step(style, us) else 0}" to { Drawn.text(text, style, w, h, shown, word, us) }
+        return "$text|$style|${w}x$h|$shown|$word|${if (Lettering.wanted(style)) Lettering.step(style, us) else 0}${if (word < 0 && style.optBoolean("caption")) "|${spoken(style, us)}" else ""}" to { Drawn.text(text, style, w, h, shown, word, us) }
     }
 
     // Words that are spoken soon are drawn beside the picture, so that it never waits for them.
     private val writer by lazy { java.util.concurrent.Executors.newSingleThreadExecutor { Thread(it, "cutvex-letters").apply { priority = Thread.NORM_PRIORITY - 1 } } }
     private val written = LinkedHashMap<String, java.util.concurrent.Future<android.graphics.Bitmap>>()
     private val latest = HashMap<String, String>()   // the picture that each caption showed last
+    private var said: String? = null; private var saidAt = 0L   // the caption that was seen last, and when
     private var canvasWide = 0; private var canvasHigh = 0
     private fun write(l: JSONObject, style: JSONObject, us: Long) {
         if (canvasWide == 0 || style.optString("in") == "type") return
@@ -398,9 +400,10 @@ class Compositor(private val context: Context, private val exporting: Boolean = 
                 // The video never waits for letters: until they are written, the word before stays a moment longer.
                 if (times != null && key !in drawn && canvasWide > 0 && style.optString("in") != "type" && pose.letters >= 1f) {
                     write(l, style, us)
-                    if (written[key]?.isDone == false) return latest[l.getString("clipId")]?.let { drawn[it] }
+                    // Between two captions the one before stays for that moment, so that the words never blink.
+                    if (written[key]?.isDone == false) return (latest[l.getString("clipId")] ?: said?.takeIf { style.optBoolean("caption") && System.nanoTime() - saidAt < 400000000L })?.let { drawn[it] }.also { if (it == null && style.optBoolean("caption")) Log.i("Cutvex", "a caption had no letters") }
                 }
-                if (times != null) { latest[l.getString("clipId")] = key; (0 until times.length()).map { times.getLong(it) }.filter { it > us }.take(2).forEach { write(l, style, it) } }
+                if (times != null) { latest[l.getString("clipId")] = key; if (style.optBoolean("caption")) { said = key; saidAt = System.nanoTime() }; (0 until times.length()).map { times.getLong(it) }.filter { it > us }.take(2).forEach { write(l, style, it) } }
             }
         } else if (source.startsWith("emoji:")) {
             key = source
@@ -427,7 +430,11 @@ class Compositor(private val context: Context, private val exporting: Boolean = 
     /** Which word of a caption is being spoken; -1 for none. */
     private fun word(style: JSONObject, localUs: Long): Int {
         val times = style.optJSONArray("wordsUs") ?: return -1
-        if (style.optString("wordMode") == "off") return -1
+        return if (style.optString("wordMode") == "off") -1 else spoken(style, localUs)
+    }
+
+    private fun spoken(style: JSONObject, localUs: Long): Int {
+        val times = style.optJSONArray("wordsUs") ?: return -1
         var w = -1
         for (i in 0 until times.length()) if (times.getLong(i) <= localUs) w = i
         return w
@@ -562,6 +569,23 @@ class Compositor(private val context: Context, private val exporting: Boolean = 
             val key = "mask ${m.toString().hashCode()} ${m.toString().length} ${w}x$h"
             val tex = drawn[key] ?: Tex.of(Paint2.mask(m, w, h)).also { drawn[key] = it }
             layer.use().bind("maskImage", 2, tex.id)
+        }
+    }
+
+    private val warmed = HashSet<String>()
+    /** Every transition of the project is drawn once, very small, while the video stands still: its first use costs some phones a long moment. */
+    private fun warm(timeline: NativeTimeline) {
+        val clips = timeline.project.getJSONArray("tracks").getJSONObject(0).getJSONArray("clips")
+        for (i in 0 until clips.length()) {
+            val id = clips.getJSONObject(i).optJSONObject("transition")?.optString("type") ?: continue
+            if (id in warmed) continue
+            val style = transition(id) ?: continue
+            warmed.add(id)
+            val a = pool.take(16, 16); val b = pool.take(16, 16); val c = pool.take(16, 16)
+            a.target(); b.target(); c.target(); glDisable(GL_BLEND)
+            style.use().bind("a", 0, a.id).bind("b", 1, b.id).set("p", .5f).set("aspect", 1f).set("power", 1f).draw()
+            pool.give(a); pool.give(b); pool.give(c)
+            return
         }
     }
 
@@ -747,28 +771,39 @@ class Compositor(private val context: Context, private val exporting: Boolean = 
     }
 
     /** Opens a video that will be needed soon and lays its first frames ready. */
-    private fun begin(timeline: NativeTimeline, l: JSONObject, k: String, at: Long, notBefore: Long, maxSide: Int) {
-        if ((lost[k] ?: 0) > 1) return   // no decoder left for it now: opened when it is needed
-        // In light mode only one full video is open at a time.
-        if (lean && copies?.of(l.getString("source")) == null && pictures.values.any { it is Reel && it.original && !it.handed }) {
+    private fun begin(timeline: NativeTimeline, l: JSONObject, k: String, at: Long, notBefore: Long, maxSide: Int): Boolean {
+        if ((lost[k] ?: 0) > 1) return true  // no decoder left for it now: opened when it is needed
+        // In light mode a second full video is only opened while the first has many frames ready, so that this never stops the picture.
+        if (lean && copies?.of(l.getString("source")) == null && pictures.values.any { it is Reel && it.original && !it.handed && it.ahead < 8 && !it.over }) {
             // Its thread is made now, while there is time.
             if (rooms.size < 2) reels?.let { e -> Room(context, e).let { rooms.add(it); synchronized(empty) { empty.add(it) } } }
             // Half a second before the cut a slow phone has not read the first one to its end: then both are open for a moment.
-            if (at == notBefore || at - notBefore > 600000) return
+            if (at == notBefore || at - notBefore > 600000) return false
         }
         // What it shows first, not what it shows at the moment of looking.
         val there = timeline.frameAt(maxOf(notBefore, at - l.optLong("localUs"))).getJSONArray("layers")
         val first = (0 until there.length()).map { there.getJSONObject(it) }.firstOrNull { key(it) == k } ?: l
         pictures[k] = reel(first, maxSide).also { if (!first.optBoolean("reversed")) it.warm(first.getLong("sourceTimeUs")) }
+        return true
     }
 
-    // In light mode two full videos are never read at the same time: until there are light copies, the clip that ends stands on its last
-    // frame during a transition, and its decoder makes room for the next one.
+    // In light mode, when the phone cannot read two full videos at the same time: until there are light copies, the clip that ends stands
+    // on its last frame during a transition, and its decoder makes room for the next one.
+    private var starving = 0L
     private var frozen: Pair<String, Tex>? = null
     private var frozenAt = 0L
     private fun freeze(a: JSONObject, b: JSONObject, us: Long) {
         val k = key(a) ?: return; val p = pictures[k] as? Reel ?: return
         if (!p.original || p.handed && p.time < 0 || b.getString("type") != "video" || copies?.of(b.getString("source")) != null || a.optBoolean("reversed")) return
+        val other = pictures[key(b)] as? Reel; val now = System.nanoTime()
+        if (other != null && other.settled && !other.bad && !p.handed) {
+            // Both move, as long as frames of the next one keep coming.
+            if (other.ahead > 0) { starving = 0; return }
+            if (starving == 0L) starving = now
+            if (now - starving < 400000000L) return
+        }
+        starving = 0
+        Log.i("Cutvex", "a clip stands during its transition")
         val t = p.live(a.getLong("sourceTimeUs")) ?: return
         val copy = Tex(t.width, t.height, small = true)
         copy.target(); glDisable(GL_BLEND); simple(t.id).draw()
@@ -826,8 +861,7 @@ class Compositor(private val context: Context, private val exporting: Boolean = 
             if (!r.original || copies?.of(l.getString("source")) == null) { if (!l.optBoolean("reversed")) r.warm(l.getLong("sourceTimeUs")); return true }
             pictures.remove(k)!!.release()
         }
-        begin(timeline, l, k, at, at, side)
-        return true
+        return begin(timeline, l, k, at, at, side) || !patient
     }
 
     /** True when the exact frames of all videos at a moment are there, or when they can only be found the slow way. Never waits. */
@@ -847,8 +881,14 @@ class Compositor(private val context: Context, private val exporting: Boolean = 
     private fun tidy(timeline: NativeTimeline, us: Long, used: MutableSet<String>, maxSide: Int) {
         if (!exporting) {
             drop(used)
-            if (lean && live && piece == null) next(timeline, us)?.let { (_, at) ->
-                val l = if (at > us && at < us + 3000000) main(timeline, at - 1000).firstOrNull() else null
+            // Early and only while there is time for it: the next clip never has to be opened in a hurry just before its transition.
+            if (weak && live && piece == null) next(timeline, us)?.let { (k, at) ->
+                if (at > us && at < us + 6000000 && k !in pictures && k !in coming && k !in broken && k !in failed && reels != null && pictures.values.all { it !is Reel || it.ahead >= 8 || it.over })
+                    main(timeline, at).firstOrNull { key(it) == k && !it.optBoolean("reversed") }?.let { begin(timeline, it, k, at, us, maxSide) }
+            }
+            if (lean && live && piece == null) next(timeline, us)?.let { (k, at) ->
+                val open = (pictures[k] as? Reel)?.bad == false
+                val l = if (!open && at > us && at < us + 1500000) main(timeline, at - 1000).firstOrNull() else null
                 if (l != null && !l.optBoolean("reversed") && l.getString("type") == "video") (pictures[key(l)] as? Reel)?.until = l.getLong("sourceTimeUs")
             }
             for (later in if (weak) longArrayOf(500000, 1100000, 1700000) else longArrayOf(500000, 1000000, 1600000, 2300000)) {

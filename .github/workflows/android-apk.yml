@@ -139,7 +139,7 @@ jobs:
         run: |
           python3 - <<'P' >> "$GITHUB_OUTPUT"
           import json, os, re
-          every = [("phone_test", ""), ("feature_test", ""), ("panels_test", ""), ("tools_test", ""), ("speed_test", ""), ("styles_test", ""), ("sound_test", ""), ("seam_test", ""), ("seam_test", "light"), ("caption_test", ""), ("caption_test", "light"), ("new_test", "templates"), ("new_test", "editing"), ("new_test", "agent")]
+          every = [("phone_test", ""), ("feature_test", ""), ("panels_test", ""), ("tools_test", ""), ("speed_test", ""), ("styles_test", ""), ("sound_test", ""), ("seam_test", ""), ("seam_test", "light"), ("caption_test", ""), ("caption_test", "light"), ("frame_test", "light"), ("new_test", "templates"), ("new_test", "editing"), ("new_test", "agent")]
           only = re.search(r"\[only ([\w ]+)\]", os.environ.get("MESSAGE") or "")
           names = only.group(1).split() if only else None
           print("tests=" + json.dumps([{"test": t, "part": p} for t, p in every if names is None or t in names or p and p in names]))
@@ -175,8 +175,8 @@ jobs:
         if: matrix.test == 'seam_test'
         continue-on-error: true
         with:
-          name: cutvex-190-emulator.apk
-          run-id: 52443275199
+          name: cutvex-200-emulator.apk
+          run-id: 52607281958
           github-token: ${{ github.token }}
           path: before
           skip-decompress: true
@@ -201,7 +201,7 @@ jobs:
             test ${{ matrix.test }} != speed_test || { echo "SPEED BEFORE"; python3 tools/speed_test.py before/cutvex-167-emulator.apk; echo "SPEED AFTER"; adb uninstall com.example.kineo_studio; rm -rf phone-test files; } || true
             test ${{ matrix.test }} != seam_test || { KIND=warm python3 tools/seam_test.py cutvex-${{ github.run_number }}-emulator.apk ${{ matrix.part }}; adb uninstall com.example.kineo_studio; rm -rf files phone-test; } || true
             python3 tools/${{ matrix.test }}.py cutvex-${{ github.run_number }}-emulator.apk ${{ matrix.part }}
-            test ${{ matrix.test }} != seam_test || { adb uninstall com.example.kineo_studio; rm -rf files; KIND=before python3 tools/seam_test.py before/cutvex-190-emulator.apk ${{ matrix.part }}; } || true
+            test ${{ matrix.test }} != seam_test || { adb uninstall com.example.kineo_studio; rm -rf files; KIND=before python3 tools/seam_test.py before/cutvex-200-emulator.apk ${{ matrix.part }}; } || true
       - name: Show screenshots in the log
         if: always()
         working-directory: .

@@ -52,6 +52,10 @@ class MediaLibrary(var activity: Activity, messenger: BinaryMessenger) {
                     Lettering.strip(call.argument<List<String>>("styles")!!.map { JSONObject(it) }, call.argument<String>("says")!!, call.argument<List<String>>("paths")!!, call.argument<Int>("frames")!!, call.argument<Int>("width")!!, call.argument<Int>("height")!!)
                     true
                 }
+                "textBox" -> background(result) {
+                    Drawn.assets = activity.applicationContext.assets
+                    Drawn.box(call.argument<String>("text")!!, JSONObject(call.argument<String>("style")!!), call.argument<Double>("aspect")!!)
+                }
                 "captions" -> captions(call, result)
                 "stopCaptions" -> { hearing?.stopped = true; result.success(null) }
                 "probe" -> background(result) { probe(Uri.parse(call.argument<String>("uri")!!)) }

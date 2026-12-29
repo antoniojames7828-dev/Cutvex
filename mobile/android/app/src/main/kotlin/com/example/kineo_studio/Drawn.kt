@@ -38,8 +38,11 @@ object Drawn {
     }
 
     /** Text block for a canvas of [w] x [h]. [shown] letters are visible, which types text out letter by letter. */
-    fun text(given: String, s: JSONObject, w: Int, h: Int, letters: Int, spoken: Int, us: Long = 0): Bitmap {
-        if (Lettering.wanted(s)) return Lettering.draw(given, s, w, h, letters, spoken, us, font(s))
+    fun text(all: String, s: JSONObject, w: Int, h: Int, seen: Int, says: Int, us: Long = 0): Bitmap {
+        var given = all; var letters = seen; var spoken = says
+        val page = Lettering.page(all, s, w, h, us, font(s))
+        if (page != null) { given = page.text; letters = if (seen >= all.length) given.length else (seen - page.start).coerceIn(0, given.length); if (says >= 0) spoken = maxOf(0, says - page.first) }
+        if (Lettering.wanted(s)) return Lettering.draw(given, s, w, h, letters, spoken, us, font(s), page?.first ?: 0)
         val mode = s.optString("wordMode", "colour")
         var text = if (s.optBoolean("caps")) given.uppercase() else given
         var word = spoken; var shown = if (text.length == given.length) letters else if (letters >= given.length) text.length else minOf(letters, text.length)
@@ -57,7 +60,7 @@ object Drawn {
         val styled = android.text.SpannableString(text)
         val clear = android.text.style.ForegroundColorSpan(Color.TRANSPARENT)
         fun layout(width: Int) = StaticLayout.Builder.obtain(styled, 0, styled.length, paint, width).setAlignment(align).setIncludePad(false).build()
-        val limit = (w * .92f).toInt()
+        val limit = (w * .92f).toInt() + (if (page != null) (size * .1f).toInt() else 0)
         val wide = layout(limit)
         val tight = ceil((0 until wide.lineCount).maxOf { wide.getLineWidth(it) }).toInt().coerceIn(1, limit)
         val l = layout(tight)
@@ -116,6 +119,37 @@ object Drawn {
             c.drawText(t, place.centerX(), base, p)
         }
         return b
+    }
+
+    /**
+     * Where the letters of a text really are, with their edges, shadows and boxes: left, top, right and bottom from the point the text
+     * hangs on, in parts of the shorter side of the video. For a caption: everything it covers while it is seen.
+     */
+    fun box(text: String, style: JSONObject, aspect: Double): List<Double>? {
+        val unit = 270; val w = if (aspect >= 1) (unit * aspect).toInt() else unit; val h = if (aspect >= 1) unit else (unit / aspect).toInt()
+        val s = JSONObject(style.toString()).put("wordIn", "none"); val times = s.optJSONArray("wordsUs"); val n = times?.length() ?: 0
+        val mode = s.optString("wordMode", "colour")
+        val moments = if (n == 0) listOf(-1) else if (mode == "only" || mode == "grow" || mode == "box") (0 until minOf(n, 60)).toList()
+            else Lettering.pages(text, s, w, h, font(s))?.map { minOf(it.last, n - 1) } ?: listOf(n - 1)
+        var l = Float.MAX_VALUE; var t = Float.MAX_VALUE; var r = -Float.MAX_VALUE; var d = -Float.MAX_VALUE
+        for (i in moments) {
+            val b = text(text, s, w, h, text.length, if (mode == "off") -1 else i, if (i < 0) 10000000 else times!!.getLong(i))
+            val k = ink(b)
+            if (k != null) {
+                val up = if (s.optString("anchor") == "top") Lettering.first(s, w, h) else b.height / 2f
+                l = minOf(l, k.left - b.width / 2f); r = maxOf(r, k.right - b.width / 2f); t = minOf(t, k.top - up); d = maxOf(d, k.bottom - up)
+            }
+            b.recycle()
+        }
+        return if (l > r) null else listOf(l, t, r, d).map { it.toDouble() / unit }
+    }
+
+    /** The part of a picture that is not empty. */
+    fun ink(b: Bitmap): RectF? {
+        val px = IntArray(b.width * b.height); b.getPixels(px, 0, b.width, 0, 0, b.width, b.height)
+        var l = b.width; var r = -1; var t = -1; var d = -1
+        for (y in 0 until b.height) for (x in 0 until b.width) if (px[y * b.width + x] ushr 24 > 24) { if (x < l) l = x; if (x > r) r = x; if (t < 0) t = y; d = y }
+        return if (r < 0) null else RectF(l.toFloat(), t.toFloat(), r + 1f, d + 1f)
     }
 
     /** Drawn shapes for templates: frames, bars, confetti and small signs. Sizes in the style are parts of the shorter side. */
@@ -227,7 +261,9 @@ object Drawn {
         val p = Pose()
         val t = localUs / 1e6f; val left = (durationUs - localUs) / 1e6f
         val span = minOf(s.optDouble("animSec", .5).toFloat(), durationUs / 2e6f).coerceAtLeast(.05f)
-        fun edge(kind: String, k: Float) {
+        fun edge(kind: String, at: Float) {
+            // A caption that follows another one begins half there, so that it does not blink.
+            val k = if (kind == "fade" && s.optBoolean("caption")) .5f + at / 2 else at
             if (kind.isEmpty() || kind == "none" || k >= 1f) return
             val e = 1 - (1 - k) * (1 - k) * (1 - k)
             when (kind) {

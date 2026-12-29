@@ -67,12 +67,12 @@ object Lettering {
     }
 
     /** The text with its line ends in fixed places. Measured in one size for all, so that preview and export break the same. */
-    private fun broken(text: String, s: JSONObject, w: Int, unit: Float, face: android.graphics.Typeface): Pair<String, Float> {
+    private fun broken(text: String, s: JSONObject, w: Int, unit: Float, face: android.graphics.Typeface, set: Boolean): Pair<String, Float> {
         val all = word.findAll(text).toList()
         val p = TextPaint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG or Paint.LINEAR_TEXT_FLAG).apply { textSize = 100f; typeface = face; letterSpacing = s.optDouble("spacing", 0.0).toFloat() }
         val size = s.optDouble("size", .09).toFloat() * unit
         val widths = all.map { p.measureText(it.value) }; val gap = p.measureText(" ")
-        val rows = rows(widths, gap, s.optDouble("wide", .92).toFloat() * w / size * 100, s.optInt("perLine"))
+        val rows = if (set) text.split('\n').map { word.findAll(it).count() }.filter { it > 0 } else rows(widths, gap, s.optDouble("wide", .92).toFloat() * w / size * 100, s.optInt("perLine"))
         val out = StringBuilder(text); var i = 0; var widest = 1f
         for (n in rows) {
             widest = maxOf(widest, (i until i + n).sumOf { widths[it].toDouble() }.toFloat() + gap * (n - 1)); i += n
@@ -82,21 +82,61 @@ object Lettering {
         return out.toString() to minOf(1f, .94f * w / (widest * size / 100))
     }
 
+    const val LINES = 4   // a caption is never taller
+
+    /** The part of a caption that is seen now: its text with fixed line ends, and the number and place of its first word. */
+    class Page(val text: String, val first: Int, val start: Int, val last: Int)
+
+    /** Captions of more than [LINES] lines are shown in groups of lines of about the same height, one after the other. Null when all of it fits. */
+    fun pages(given: String, s: JSONObject, w: Int, h: Int, face: android.graphics.Typeface): List<Page>? {
+        val times = s.optJSONArray("wordsUs")
+        if (times == null || !s.optBoolean("caption") || s.optString("wordMode") == "only" || s.optString("boxMode") == "board") return null
+        val text = if (s.optBoolean("caps")) given.uppercase() else given
+        val all = word.findAll(text).toList(); if (all.size <= LINES) return null
+        val p = TextPaint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG or Paint.LINEAR_TEXT_FLAG).apply { textSize = 100f; typeface = face; letterSpacing = s.optDouble("spacing", 0.0).toFloat() }
+        val size = s.optDouble("size", .09).toFloat() * minOf(w, h)
+        val widths = all.map { p.measureText(it.value) }
+        // The first word of every line.
+        val lines = ArrayList<Int>()
+        if (s.optInt("perLine") > 0) { var i = 0; for (n in rows(widths, p.measureText(" "), s.optDouble("wide", .92).toFloat() * w / size * 100, s.optInt("perLine"))) { lines.add(i); i += n } }
+        else {
+            val limit = maxOf(w * s.optDouble("wide", .92).coerceIn(.2, .96).toFloat() / size * 100, minOf(widths.max() + 2, w * .96f / size * 100))
+            val l = StaticLayout.Builder.obtain(text, 0, text.length, p, limit.toInt()).setIncludePad(false).build()
+            for (i in all.indices) if (i == 0 || l.getLineForOffset(all[i].range.first) != l.getLineForOffset(all[i - 1].range.first)) lines.add(i)
+        }
+        if (lines.size <= LINES) return null
+        val count = (lines.size + LINES - 1) / LINES; val out = ArrayList<Page>(); var at = 0
+        for (k in 0 until count) {
+            val n = (lines.size - at + count - k - 1) / (count - k); val first = lines[at]; val end = if (at + n < lines.size) lines[at + n] else all.size
+            val start = all[first].range.first; val t = StringBuilder(text.substring(start, all[end - 1].range.last + 1))
+            for (i in first until end - 1) for (c in all[i].range.last + 1 until all[i + 1].range.first) t.setCharAt(c - start, ' ')
+            for (i in at + 1 until at + n) t.setCharAt(all[lines[i]].range.first - 1 - start, '\n')
+            out.add(Page(t.toString(), first, start, end - 1)); at += n
+        }
+        return out
+    }
+
+    /** The group that is seen at a moment. */
+    fun page(given: String, s: JSONObject, w: Int, h: Int, us: Long, face: android.graphics.Typeface): Page? {
+        val all = pages(given, s, w, h, face) ?: return null; val times = s.getJSONArray("wordsUs")
+        return all.lastOrNull { it.first < times.length() && times.getLong(it.first) <= us } ?: all[0]
+    }
+
     /** From the top of the picture to the middle of its first line. */
     fun first(s: JSONObject, w: Int, h: Int): Float = s.optDouble("size", .09).toFloat() * minOf(w, h) * (.62f + FIRST)
     private const val FIRST = .68f
 
     private class Word(val from: Int, val to: Int, val line: Int, val box: RectF, val base: Float, val text: String)
 
-    fun draw(given: String, s: JSONObject, w: Int, h: Int, letters: Int, spoken: Int, us: Long, face: android.graphics.Typeface): Bitmap {
+    fun draw(given: String, s: JSONObject, w: Int, h: Int, letters: Int, spoken: Int, us: Long, face: android.graphics.Typeface, from: Int = -1): Bitmap {
         fun color(key: String, other: Int) = s.optString(key).takeIf { it.isNotEmpty() }?.let { try { Color.parseColor(it) } catch (_: Exception) { null } } ?: other
         val mode = s.optString("wordMode", "colour"); val fx = s.optString("fx"); val move = s.optString("wordIn"); val boxes = s.optString("boxMode").ifEmpty { "block" }
         var text = if (s.optBoolean("caps")) given.uppercase() else given
-        val times = s.optJSONArray("wordsUs"); var now = spoken; var offset = 0
+        val times = s.optJSONArray("wordsUs"); var now = spoken; var offset = maxOf(0, from)
         if (mode == "only" && spoken >= 0) { word.findAll(text).toList().getOrNull(spoken)?.let { text = it.value; offset = spoken }; now = 0 }
         val unit = minOf(w, h).toFloat(); var size = (s.optDouble("size", .09) * unit).toFloat()
         val fixed = s.optInt("perLine") > 0 && mode != "only" && boxes != "board"
-        if (fixed && text.isNotBlank()) broken(text, s, w, unit, face).let { text = it.first; size *= it.second }
+        if (fixed && text.isNotBlank()) broken(text, s, w, unit, face, from >= 0).let { text = it.first; size *= it.second }
         val paint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { textSize = size; typeface = face; letterSpacing = s.optDouble("spacing", 0.0).toFloat() }
         val align = when (s.optString("align", "center")) { "left" -> Layout.Alignment.ALIGN_NORMAL; "right" -> Layout.Alignment.ALIGN_OPPOSITE; else -> Layout.Alignment.ALIGN_CENTER }
         // The distance of the lines, when the style sets it, is a part of the width of the video.
@@ -112,7 +152,9 @@ object Lettering {
             for ((i, t) in rows.withIndex()) c.drawText(t, w / 2f, h / 2f - high * rows.size / 2 + high * i - p.ascent() * .94f, p)
             return b
         }
-        val limit = if (fixed) w * 3 else (w * s.optDouble("wide", .92).coerceIn(.2, .96)).toInt()
+        // Never narrower than its longest word, which would otherwise be cut in two.
+        val limit = if (fixed) w * 3 else maxOf((w * s.optDouble("wide", .92).coerceIn(.2, .96)).toInt() + (if (from >= 0) (size * .1f).toInt() else 0),
+            minOf(ceil(word.findAll(text).maxOfOrNull { paint.measureText(it.value) } ?: 0f).toInt() + 2, (w * .96f).toInt()))
         val first = layout(limit)
         val tight = ceil((0 until first.lineCount).maxOf { first.getLineWidth(it) }).toInt().coerceIn(1, limit)
         val l = layout(tight); val pad = size * .62f
@@ -128,7 +170,8 @@ object Lettering {
         fun age(i: Int): Float {
             val at = if (times != null && i + offset < times.length()) times.getLong(i + offset) else if (move.isNotEmpty() && move != "none" && times == null) i * 110000L else -JUMP
             if (times != null && mode != "stack" && mode != "only") return if (i == now && move.isNotEmpty()) ((us - at) / JUMP.toFloat()).coerceIn(0f, 1f) else 1f
-            return if (us < at) -1f else ((us - at) / JUMP.toFloat()).coerceIn(0f, 1f)
+            // The first word follows the caption before at once: it does not begin from nothing, or the letters would blink.
+            return if (us < at) -1f else ((us - at) / JUMP.toFloat() + (if (i == 0 && s.optBoolean("caption")) .45f else 0f)).coerceIn(0f, 1f)
         }
         val seen = all.indices.filter { age(it) >= 0f && all[it].from < letters }
 
@@ -229,16 +272,24 @@ object Lettering {
             s.put("wordsUs", org.json.JSONArray().apply { for (k in 0 until n) put(k * gap) })
             val board = s.optString("boxMode") == "board"; val canvasW = if (board) w else (w / .92f).toInt(); val big = if (board) h else maxOf(w, h) * 2
             val lasts = s.optLong("lastsUs", 60000000L)   // short for a text that shows how it leaves
-            for (k in 0 until frames) {
+            // All steps are drawn first: together they say how large the letters can be so that every word stays inside the card.
+            val steps = (0 until frames).map { k ->
                 val us = 60000L + 1700000L * k / frames
-                c.save(); c.clipRect(k * w, 0, (k + 1) * w, h)
                 var now = 0; for (q in 0 until n) if (q * gap <= us) now = q
                 if (s.optString("wordMode") == "off") now = -1
                 val pose = Drawn.pose(s, us, lasts)
-                val t = Drawn.text(says, s, canvasW, big, ceil(says.length * pose.letters).toInt(), now, us)
-                val z = (if (board) 1f else minOf(1f, w * .94f / t.width, h * .96f / t.height)) * pose.scale
-                val m = android.graphics.Matrix().apply { setTranslate(-t.width / 2f, -t.height / 2f); postScale(z, z); postRotate(pose.turn); postTranslate(k * w + w / 2f + pose.x * w, h / 2f + pose.y * h) }
-                c.drawBitmap(t, m, Paint(Paint.FILTER_BITMAP_FLAG).apply { alpha = (255 * pose.opacity.coerceIn(0f, 1f)).toInt() })
+                pose to Drawn.text(says, s, canvasW, big, ceil(says.length * pose.letters).toInt(), now, us)
+            }
+            fun matrix(p: Drawn.Pose, t: Bitmap, z: Float) = android.graphics.Matrix().apply { setTranslate(-t.width / 2f, -t.height / 2f); postScale(z * p.scale, z * p.scale); postRotate(p.turn) }
+            val whole = RectF()
+            // Where a word flies in from does not count, only how large the letters become.
+            for ((p, t) in steps) Drawn.ink(t)?.let { r -> matrix(p, t, 1f).mapRect(r); if (whole.isEmpty) whole.set(r) else whole.union(r) }
+            val z = if (board || whole.isEmpty) 1f else minOf(1.2f, w * .92f / whole.width(), h * .86f / whole.height())
+            for ((k, step) in steps.withIndex()) {
+                val (p, t) = step
+                c.save(); c.clipRect(k * w, 0, (k + 1) * w, h)
+                val m = matrix(p, t, z).apply { postTranslate(k * w + w / 2f + p.x * w - (if (board) 0f else whole.centerX() * z), h / 2f + p.y * h - (if (board) 0f else whole.centerY() * z)) }
+                c.drawBitmap(t, m, Paint(Paint.FILTER_BITMAP_FLAG).apply { alpha = (255 * p.opacity.coerceIn(0f, 1f)).toInt() })
                 t.recycle(); c.restore()
             }
             f.parentFile?.mkdirs(); val tmp = java.io.File(f.path + ".part")

@@ -25,10 +25,14 @@ adb("push", "edited.mp4", f"{home}/edited.mp4"); adb("push", "camera.mp4", f"{ho
 def own(path): adb("shell", f"chown -R $(stat -c %u:%g {base}) {path}; restorecon -R {path}; chcon -R $(stat -c %C {base}) {path}")
 
 
-def project(video, second):
+def project(video, second, mix=False):
     j = json.loads(json.dumps(first)); a = j["tracks"][0]["clips"][0]; a["source"] = f"file://{home}/{video}.mp4"
     b = json.loads(json.dumps(a)); b["id"] = "copy1"; a.pop("transition", None)
-    b.pop("transition", None); b["startUs"] = a["durationUs"]; b["source"] = f"file://{home}/{second}.mp4"; j["tracks"][0]["clips"] = [a, b]; j["playheadUs"] = 0
+    b.pop("transition", None); b["startUs"] = a["durationUs"]; b["source"] = f"file://{home}/{second}.mp4"
+    if mix:
+        for c in (a, b): c.update(durationUs=6 * S, sourceInUs=0, sourceOutUs=6 * S, sourceDurationUs=6 * S, width=432, height=768); b["startUs"] = 6 * S
+        a["transition"] = {"type": "dissolve", "durationUs": 2 * S, "nextId": "copy1", "strength": 1.0}; b["startUs"] -= 2 * S
+    j["tracks"][0]["clips"] = [a, b]; j["playheadUs"] = 0
     open("draft.json", "w").write(json.dumps(j)); adb("push", "draft.json", f"{home}/draft.json"); adb("shell", f"rm -f {home}/draft.json.bak"); own(home)
 
 
@@ -56,13 +60,20 @@ def play():
 
 
 import phone
-for video, second, chip in (("camera", "camera", 0), ("camera", "other", 0), ("edited", "edited", 0), ("camera", "other", 700)):
+# "phone" is small enough for the emulator to read two of them in time, as a phone does with full HD: 6 seconds, then 2 seconds of Mix.
+ffmpeg("-i", "camera.mp4", "-t", "6", "-vf", "scale=432:768", "-c:v", "libx264", "-preset", "veryfast", "-b:v", "3M", "-g", "30", "-pix_fmt", "yuv420p", "-c:a", "aac", "phone.mp4"); adb("push", "phone.mp4", f"{home}/phone.mp4")
+for video, second, chip, mix in (("phone", "phone", 0, True), ("camera", "camera", 0, False), ("camera", "other", 0, False), ("edited", "edited", 0, False), ("camera", "other", 700, False)):
     adb("shell", f"rm -f {data}/files/one-chip; mkdir -p {data}/files" + (f"; echo {chip} > {data}/files/one-chip" if chip else "")); own(f"{data}/files")
     name = f"{video}-{'twice' if video == second else second}{'-chip' if chip else ''}"
-    project(video, second); adb("shell", f"am force-stop {APP}; rm -rf {data}/cache/light"); time.sleep(2)
+    project(video, second, mix); adb("shell", f"am force-stop {APP}; rm -rf {data}/cache/light"); time.sleep(2)
     adb("shell", f"am start -W -n {APP}/.MainActivity"); time.sleep(6)
     # At once, before anything could be prepared.
-    tap("^Open project", 60); mark(f"{name}-opened"); play(); told(f"{name}-opened")
+    tap("^Open project", 60); mark(f"{name}-opened"); play(); first_time = told(f"{name}-opened")
+    if mix:
+        near = [(int(a), int(b)) for a, b in re.findall(r"no new frame for (\d+) ms at (\d+)", since(f"{name}-opened")) if 2500 < int(b) < 7500]
+        print(f"gap MIX {part}: stops from 2.5 to 7.5 s, before and in the transition:", near, "clips that stood:", len(re.findall("a clip stands during", since(f"{name}-opened"))), flush=True)
+        if part == "after" and near and max(near)[0] > 450: failures.append(f"a stop of {max(near)[0]} ms around the transition")
+        time.sleep(20); mark("mix-again"); play(); play(); told("mix-again"); continue
     if not wait(r"^\d\d:\d\d / ")[0][0].endswith("00:16"): failures.append("the project is not 16 seconds long")
     if video == second:   # a fresh copy, and play at once
         at = [b for t, b in nodes() if t.startswith("Clip ")]

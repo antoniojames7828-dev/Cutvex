@@ -54,6 +54,12 @@ class _PreviewViewState extends State<PreviewView> {
     final canvas = _c.project.aspect;
     if (c.isText) {
       final style = c.style;
+      if (_letters(c) case final Rect ink) {
+        // Measured by the code that draws the letters: it fits every style, with edges, shadows and boxes.
+        final k = prop('scale') * _scale * s.shortestSide, turn = prop('rotation') + _turn;
+        final middle = Offset((prop('x') + .5) * s.width, (prop('y') + .5) * s.height) + _move;
+        return Rect.fromCenter(center: middle + _turned(ink.center * k, turn), width: math.max(40, ink.width * k + 12), height: math.max(30, ink.height * k + 12));
+      }
       final most = (style['perLine'] as num?)?.toInt() ?? 0, words = c.text.split(RegExp(r'\s+')).where((w) => w.isNotEmpty).toList();
       if (most > 0 && style['wordMode'] != 'only' && words.isNotEmpty) return _hanging(c, s, words, most);
       final t = TextPainter(
@@ -76,6 +82,36 @@ class _PreviewViewState extends State<PreviewView> {
         center: Offset((prop('x') + .5) * s.width + _move.dx, (prop('y') + .5) * s.height + _move.dy),
         width: w,
         height: h);
+  }
+
+  // The measured letters of every text and style seen so far. Until a new one is measured, the one before stands in.
+  final _ink = <String, Rect?>{};
+  final _inkOf = <String, Rect>{};
+  bool _measuring = false;
+
+  Rect? _letters(p.Clip c) {
+    final style = jsonEncode(c.style), aspect = _c.project.aspect, key = '$aspect $style ${c.text}';
+    if (_ink.containsKey(key)) {
+      final r = _ink[key];
+      if (r != null) _inkOf[c.id] = r;
+      return r;
+    }
+    if (!_measuring) unawaited(_measure(key, c.text, style, aspect));
+    return _inkOf[c.id];
+  }
+
+  Future<void> _measure(String key, String text, String style, double aspect) async {
+    _measuring = true;
+    Rect? r;
+    try {
+      r = await Media.textBox(text, style, aspect);
+    } catch (_) {
+      // The frame is then worked out from the font alone.
+    }
+    _measuring = false;
+    if (!mounted) return;
+    if (_ink.length > 200) _ink.clear();
+    setState(() => _ink[key] = r);
   }
 
   /// A caption whose lines have fixed places and hang on the first one, as Lettering.kt draws it.

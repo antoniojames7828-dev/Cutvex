@@ -377,7 +377,8 @@ extension SmartTools on EditorController {
             'params': {
               'type': 'text', 'text': l.text, 'trackIndex': track,
               'startSec': (atUs + l.startUs) / 1e6,
-              'durationSec': math.max(frameUs, (i + 1 < lines.length ? math.min(l.endUs + after, lines[i + 1].startUs) : l.endUs + after) - l.startUs - frameUs) / 1e6,
+              // Without a hole until the next one, unless nobody speaks for a while. The engine closes the last bit.
+              'durationSec': math.max(frameUs, (i + 1 < lines.length && lines[i + 1].startUs - l.endUs < 1500000 ? lines[i + 1].startUs : l.endUs + after) - l.startUs - frameUs) / 1e6,
               'style': {...style, 'caption': true, 'wordsUs': l.wordsUs},
             }
           },

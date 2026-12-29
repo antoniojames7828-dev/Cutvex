@@ -157,7 +157,7 @@ class _Strips {
   static bool _busy = false;
 
   static Future<String?> get(Directory cache, Map<String, Object?> style, String says, bool Function() wanted) async {
-    final path = '${cache.path}/styles/cards-4/${ThumbCache.hash('$says ${jsonEncode(style)}').toRadixString(16)}.webp';
+    final path = '${cache.path}/styles/cards-5/${ThumbCache.hash('$says ${jsonEncode(style)}').toRadixString(16)}.webp';
     if (await File(path).exists()) return path;
     // A list that flies past is not worth the work.
     await Future<void>.delayed(const Duration(milliseconds: 90));

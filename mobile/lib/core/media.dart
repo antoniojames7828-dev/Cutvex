@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:ui' show Rect;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
@@ -91,6 +92,14 @@ class Media {
   /// Draws moving previews of caption styles with the code that draws the video.
   static Future<void> captionPreviews(List<Map<String, Object?>> styles, String says, List<String> paths, int frames, int width, int height) => _channel.invokeMethod(
       'captionPreviews', {'styles': [for (final s in styles) jsonEncode(s)], 'says': says, 'paths': paths, 'frames': frames, 'width': width, 'height': height});
+
+  /// Where the letters of a text really are: left, top, right, bottom in parts of the shorter side of the video, from its own point.
+  static Future<Rect?> textBox(String text, String style, double aspect) async {
+    final r = await _channel.invokeMethod<dynamic>('textBox', {'text': text, 'style': style, 'aspect': aspect});
+    if (r is! List || r.length != 4) return null;
+    final n = [for (final v in r) (v as num).toDouble()];
+    return Rect.fromLTRB(n[0], n[1], n[2], n[3]);
+  }
 
   static Future<void> stopCaptions() => _channel.invokeMethod('stopCaptions');
 
