@@ -107,7 +107,7 @@ class Reel(context: Context, uri: Uri, private val copy: LightCopy?, private val
     fun holds(sourceUs: Long): Boolean = synchronized(lock) {
         val us = sourceUs - shift + 500; val step = video?.frameUs ?: return problem != null
         if (problem != null || still != null && stillUs >= 0 && us >= stillUs && us < stillUs + step) return true
-        if (on.let { it != null && us >= it.us && us < it.us + step } || row.any { us >= it.us && us < it.us + step }) return true
+        if (on.let { it != null && covers(it, us, step) } || row.any { covers(it, us, step) }) return true
         if (!running || us < asked - 1000 || us > asked + 1500000 || row.isNotEmpty() && row.first().us > us) begin(us)
         else {
             asked = us; target = us
@@ -131,6 +131,9 @@ class Reel(context: Context, uri: Uri, private val copy: LightCopy?, private val
         if (idle && !ended) { idle = false; room.work.post(fill) }
         last + shift
     }
+
+    /** The last frame of a video stays to the end, however long that is. */
+    private fun covers(f: Frame, us: Long, step: Long) = us >= f.us && (us < f.us + step || ended && jumpTo < 0 && f === (row.lastOrNull() ?: on))
 
     /** How many frames are ready. */
     val ahead get() = synchronized(lock) { row.size }
@@ -181,10 +184,10 @@ class Reel(context: Context, uri: Uri, private val copy: LightCopy?, private val
         if (!reversed) synchronized(lock) {
             val step = video?.frameUs ?: 0L
             if (still != null && stillUs >= 0 && us + 500 >= stillUs && us + 500 < stillUs + step) return still
-            on?.let { if (stillUs < 0 && us + 500 >= it.us && us + 500 < it.us + step) return it.tex }
+            on?.let { if (stillUs < 0 && covers(it, us + 500, step)) return it.tex }
             // It may lie in the row already.
-            if (running && row.any { us + 500 >= it.us && us + 500 < it.us + step }) {
-                while (us + 500 >= row.first().us + step) free.add(row.removeFirst().tex)
+            if (running && row.any { covers(it, us + 500, step) }) {
+                while (!covers(row.first(), us + 500, step)) free.add(row.removeFirst().tex)
                 off?.let { free.add(it.tex) }
                 off = on; on = row.removeFirst(); fresh = false; still = null; stillUs = -1
                 time = on!!.us + shift
@@ -192,7 +195,8 @@ class Reel(context: Context, uri: Uri, private val copy: LightCopy?, private val
             }
         }
         val t = now { v -> v.at(us, reversed).also { time = v.time + shift } }
-        synchronized(lock) { still = t; stillUs = if (reversed) -1 else time - shift; asked = -1000000000L; letGo() }
+        if (t == null) Log.w("Cutvex", "no picture at $us of $about: ${video?.state}")
+        synchronized(lock) { still = t; stillUs = if (reversed || t == null) -1 else time - shift; asked = -1000000000L; letGo() }
         return t
     }
 

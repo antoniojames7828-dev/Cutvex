@@ -227,7 +227,7 @@ class PreviewPlayer(activity: Activity, messenger: BinaryMessenger, private val 
             if (!closed && speaker == null && !waiting && t != null && System.nanoTime() < patient &&
                 try { compositor?.ready(t, position.coerceIn(0, maxOf(0, t.durationUs - 1000))) == false } catch (e: Exception) { false }) { gl.postDelayed(again, 10); return@Runnable }
             rest(); gl.postDelayed(ahead, 5)
-            if (!closed && speaker == null && !waiting) try { val t = System.nanoTime(); compositor?.busy?.clear(); draw(); stall("still", System.nanoTime() - t) }
+            if (!closed && speaker == null && !waiting) try { val t = System.nanoTime(); compositor?.busy?.clear(); val there = draw(); stall("still", System.nanoTime() - t); if (!there) gl.postDelayed(again, 60) }
             catch (e: Exception) { Log.e("Cutvex", "preview", e); send(error = e.message ?: e.javaClass.simpleName) }
             tell()
         }

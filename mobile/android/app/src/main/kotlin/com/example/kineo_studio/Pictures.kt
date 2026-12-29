@@ -360,6 +360,8 @@ class VideoPicture(context: Context, uri: Uri, private val blit: Program, maxSid
 
     /** The picture from before a jump, while the new one is on its way. */
     val last get() = current
+    /** For the log. */
+    val state get() = "shown $shown, held $heldUs/$held, passed $passed, base $base, over $outputDone, fed $inputDone"
 
     private fun backwards(sourceUs: Long): Tex? {
         fun pick() = run.lastOrNull { it.first <= sourceUs + 1000 } ?: run.firstOrNull()

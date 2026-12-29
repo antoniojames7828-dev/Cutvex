@@ -552,9 +552,12 @@ class Compositor(private val context: Context, private val exporting: Boolean = 
         // A decoder can fail or be taken away by Android: try once more, then read the video in a simpler way.
         for (attempt in 0..1) {
             val p = open(l, key, maxSide) ?: if (late) return null else break
-            try { near = false; shown(p, key, l)?.let { if (near) { new(key, keptUs, l.getLong("sourceTimeUs")); return it }; new(key, (p as? VideoPicture)?.time ?: (p as? Reel)?.time ?: l.getLong("sourceTimeUs"), l.getLong("sourceTimeUs")); if (lasting) keep(key, (p as? Reel)?.time ?: l.getLong("sourceTimeUs"), it); return it }; if (late) return null } catch (e: Exception) { Log.e("Cutvex", "reading ${l.getString("source")}", e) }
+            try { near = false; shown(p, key, l)?.let { if (near) { new(key, keptUs, l.getLong("sourceTimeUs")); return it }; new(key, (p as? VideoPicture)?.time ?: (p as? Reel)?.time ?: l.getLong("sourceTimeUs"), l.getLong("sourceTimeUs")); if (lasting) keep(key, (p as? Reel)?.time ?: l.getLong("sourceTimeUs"), it); misses.remove(key); return it }; if (late) return null
+                // A video that is all right but has no picture this once is asked again. The one from before stays on the screen.
+                if (p is Reel && !p.bad && !exporting && (misses.merge(key, 1, Int::plus) ?: 1) < 4) { late = true; why = "a video gave no picture"; return null }
+            } catch (e: Exception) { Log.e("Cutvex", "reading ${l.getString("source")}", e) }
             pictures.remove(key)?.release()
-            if (p is Reel) failed.add(key)   // from now on in the ordinary way
+            if (p is Reel) { failed.add(key); Log.w("Cutvex", "read in the ordinary way from now on: $key") }
             if (p is SlowPicture) break
         }
         if (key in broken) return card
@@ -577,6 +580,7 @@ class Compositor(private val context: Context, private val exporting: Boolean = 
     }
 
     private var keptUs = 0L
+    private val misses = HashMap<String, Int>()
     private var near = false   // a kept frame stood in for one that is still being decoded
     /** The right frame is no stop, even when it was there before: a frozen clip, or a very slow one. */
     private fun new(key: String, us: Long, wanted: Long) { if (seenUs.put(key, us) != us || kotlin.math.abs(wanted - us) < 40000) fresh = true }
