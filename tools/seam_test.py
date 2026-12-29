@@ -94,7 +94,7 @@ for video, second, chip in (("camera", "camera", 0), ("camera", "other", 0), ("e
         for l in [l for l in since(f"{name}-panel").splitlines() if re.search(r"Cutvex\s*:", l)][:28]: print("gap PANEL", l[6:18], l.split("Cutvex", 1)[1][:230])
     tap("^Done$"); time.sleep(3)
     for l in since(f"{name}-opened").splitlines():
-        if re.search(r"Cutvex\s*: (light|opened)", l): print("gap", l.split("Cutvex", 1)[1][:200])
+        if re.search(r"Cutvex\s*: (light|no picture|read in)", l): print("gap", l.split("Cutvex", 1)[1][:200])
 crashed = crashes(); print("crashes:", crashed)
 if crashed: failures.append("a crash")
 assert not failures, failures
