@@ -194,6 +194,26 @@ class VideoPicture(context: Context, uri: Uri, private val blit: Program, maxSid
 
     // The newest frame that is due. It is let go only when a newer one is there, so the last frame of a file is never lost.
     private var held = -1; private var heldUs = 0L
+    private var aside: Tex? = null          // the held frame, when the decoder needs its place back
+    private var quietNs = 0L                // since when the decoder gave nothing
+    private var tight = false               // this decoder stops as soon as one of its places is not given back
+
+    private fun letHeld() { if (held >= 0 && held != ASIDE) codec.releaseOutputBuffer(held, false); held = -1 }
+
+    /**
+     * Some decoders, mostly on small phones, only have as many places as they need themselves: while one of them is held here, they give
+     * nothing more, and both sides would wait for ever. The held frame is then painted into a picture of its own and its place given back.
+     */
+    private fun layAside() {
+        // On a thread that cannot draw, the frame is only let go: it is an earlier one than the one that is wanted.
+        if (android.opengl.EGL14.eglGetCurrentContext() == android.opengl.EGL14.EGL_NO_CONTEXT) { letHeld(); return }
+        val t = aside ?: Tex(width, height).also { aside = it }
+        val b = held; val before = shown
+        held = -1
+        if (show(t, b, heldUs)) held = ASIDE
+        shown = before
+        if (!tight) { tight = true; android.util.Log.i("Cutvex", "${codec.name} needs all its places back") }
+    }
     private var passed = -1L                // time of the newest frame the decoder gave
     private var base = -1L                  // the earliest time that can be reached without going back; -1 for none
 
@@ -209,7 +229,7 @@ class VideoPicture(context: Context, uri: Uri, private val blit: Program, maxSid
             if (held >= 0 && heldUs + frameUs * 9 / 10 > us) return true
             if (!next(until)) return outputDone
             if (waitingUs > us && (shown >= 0 || held >= 0)) return true
-            if (held >= 0) codec.releaseOutputBuffer(held, false)
+            letHeld()
             held = waiting; heldUs = waitingUs; waiting = -1
         }
     }
@@ -238,12 +258,12 @@ class VideoPicture(context: Context, uri: Uri, private val blit: Program, maxSid
         while (next(until)) {
             val want = from()
             if (waitingUs + frameUs * 9 / 10 <= want && !(late && System.nanoTime() - lastNs > 100000000L)) {
-                if (held >= 0) codec.releaseOutputBuffer(held, false)
+                letHeld()
                 held = waiting; heldUs = waitingUs; waiting = -1
                 if (late && want > passed + 700000) skip(want)
                 continue
             }
-            if (held >= 0) { codec.releaseOutputBuffer(held, false); held = -1 }
+            letHeld()
             val t = into(); val us = waitingUs
             lastNs = System.nanoTime()
             if (show(t)) return us to t
@@ -395,7 +415,7 @@ class VideoPicture(context: Context, uri: Uri, private val blit: Program, maxSid
     private fun jumpTo(us: Long) {
         reached = -1
         if (waiting >= 0) drop()
-        if (held >= 0) { codec.releaseOutputBuffer(held, false); held = -1 }
+        letHeld()
         extractor.seekTo(us, MediaExtractor.SEEK_TO_PREVIOUS_SYNC)
         base = maxOf(0L, extractor.sampleTime); asked = us; jumped = System.nanoTime(); passed = -1; tried = Long.MIN_VALUE / 2
         if (fed) {
@@ -409,6 +429,7 @@ class VideoPicture(context: Context, uri: Uri, private val blit: Program, maxSid
     /** Decodes until a frame is waiting. False at the end of the file, or when it is later than [until]. */
     private fun next(until: Long = 0): Boolean {
         if (waiting >= 0) return true
+        if (System.nanoTime() - quietNs > 200000000L) quietNs = System.nanoTime()
         val giveUp = if (until > 0) until else System.nanoTime() + 3000000000L
         var first = true
         while (!outputDone && (first || System.nanoTime() < giveUp)) {
@@ -437,7 +458,11 @@ class VideoPicture(context: Context, uri: Uri, private val blit: Program, maxSid
             }
             val o = OneChip.use { codec.dequeueOutputBuffer(info, 2000) }
             if (o == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED || o >= 0) answered = true
-            if (o < 0) continue
+            if (o < 0) {
+                if (held >= 0 && held != ASIDE && System.nanoTime() - quietNs > (if (tight) 5000000L else 25000000L)) layAside()
+                continue
+            }
+            quietNs = System.nanoTime()
             val last = info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0
             if (last) outputDone = true
             if (info.size > 0 || !last) {
@@ -454,6 +479,7 @@ class VideoPicture(context: Context, uri: Uri, private val blit: Program, maxSid
     private fun show(t: Tex): Boolean { val w = waiting; waiting = -1; return show(t, w, waitingUs) }
 
     private fun show(t: Tex, buffer: Int, us: Long): Boolean {
+        if (buffer == ASIDE) { aside!!.copyTo(t); shown = us; return true }
         arrived.drainPermits()
         codec.releaseOutputBuffer(buffer, true)
         shown = us
@@ -487,13 +513,15 @@ class VideoPicture(context: Context, uri: Uri, private val blit: Program, maxSid
     override fun release() {
         end()
         eye.release()
-        current?.release(); ahead?.release()
+        current?.release(); ahead?.release(); aside?.release(); aside = null
         small.values.forEach { it.release() }; small.clear()
         run.forEach { it.second.release() }
         run.clear()
     }
 
     private companion object {
+        /** Stands for a held frame that was painted already. */
+        const val ASIDE = 1000000
         // Frame signals must not wait for the GL thread, which is the one waiting for them.
         val listener by lazy { Handler(HandlerThread("cutvex-frames").apply { start() }.looper) }
     }

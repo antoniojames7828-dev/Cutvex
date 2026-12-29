@@ -101,6 +101,14 @@ class Tex(val width: Int, val height: Int, data: ByteBuffer? = null, small: Bool
         if (clear) { glClearColor(0f, 0f, 0f, 0f); glClear(GL_COLOR_BUFFER_BIT) }
     }
 
+    /** Copies this picture into another one. */
+    fun copyTo(other: Tex) {
+        target(false); other.target(false)
+        glBindFramebuffer(GL_READ_FRAMEBUFFER, fbo); glBindFramebuffer(GL_DRAW_FRAMEBUFFER, other.fbo)
+        glBlitFramebuffer(0, 0, width, height, 0, 0, other.width, other.height, GL_COLOR_BUFFER_BIT, GL_LINEAR)
+        glBindFramebuffer(GL_FRAMEBUFFER, other.fbo)
+    }
+
     fun release() {
         if (fbo != 0) glDeleteFramebuffers(1, intArrayOf(fbo), 0)
         glDeleteTextures(1, intArrayOf(id), 0)

@@ -75,7 +75,7 @@ for video, second, chip in (("camera", "camera", 0), ("camera", "other", 0), ("e
     need = 1 if video == second else 2; began = time.time()
     while since(f"{name}-opened").count(": light copy of") < need and time.time() - began < 150: time.sleep(3)
     print(f"gap COPIES {part} {name}: ready after {time.time() - began:.0f} s", since(f"{name}-opened").count(": light copy of"), flush=True)
-    time.sleep(8); mark(f"{name}-play"); play(); play(); told(f"{name}-play")
+    time.sleep(8); mark(f"{name}-play"); play(); play(); stood = told(f"{name}-play")
     for _ in range(10):
         seam = [b for t, b in nodes() if t.startswith("Seam 1") and 0 < b[0] < size[0] * .82]
         if seam: break
@@ -91,6 +91,8 @@ for video, second, chip in (("camera", "camera", 0), ("camera", "other", 0), ("e
     print("gap MEMORY", part, name, re.findall(r"(?:TOTAL PSS|TOTAL|Graphics|Native Heap|Java Heap):\s+\d+", adb("shell", f"dumpsys meminfo {APP}", check=False)), flush=True)
     if part == "after":
         if re.findall("button says still", since(f"{name}-panel")): failures.append(f"{name}: the play button flickers in the panel")
+        if stood > 1500: failures.append(f"{name}: the picture stood for {stood} ms")
+        if since(f"{name}-opened").count(": light copy of") < need: failures.append(f"{name}: no light copy")
         if not re.search(r"\d\d:\d\d / 00:15", " ".join(t for t, _ in nodes())): failures.append(f"{name}: no transition was set")
     if part == "after":
         for l in [l for l in since(f"{name}-panel").splitlines() if re.search(r"Cutvex\s*:", l)][:28]: print("gap PANEL", l[6:18], l.split("Cutvex", 1)[1][:230])

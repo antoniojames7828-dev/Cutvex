@@ -364,6 +364,9 @@ class PreviewPlayer(activity: Activity, messenger: BinaryMessenger, private val 
                 main.post { if (!closed) sink?.success(m) }
             }
             if (shownFrames > 0) Log.i("Cutvex", "played $shownFrames frames, $lateFrames left out, ${drawNs / shownFrames / 1000} us each, $stalls stops, the longest ${longest / 1000000} ms, at ${width}x$height")
+            // A picture that never moved again counts too.
+            val since = (System.nanoTime() - freshAt) / 1000000
+            if (shownFrames > 0 && freshFrames > 0 && since > still) { still = since; stillAt = position / 1000 }
             if (freshFrames > 0) Log.i("Cutvex", "new frames $freshFrames, longest without one $still ms at $stillAt")
             freshFrames = 0; still = 0; shownFrames = 0; lateFrames = 0; drawNs = 0; before = 0; stalls = 0; longest = 0
             screen.removeFrameCallback(step)
