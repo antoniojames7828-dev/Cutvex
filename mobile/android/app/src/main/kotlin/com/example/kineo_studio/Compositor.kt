@@ -159,17 +159,24 @@ class Compositor(private val context: Context, private val exporting: Boolean = 
         val now = System.nanoTime()
         val all = walks ?: ArrayList<Walk>().also { list ->
             walks = list
-            fun video(l: JSONObject?) = l?.takeIf { it.getString("type") == "video" && !it.optBoolean("reversed") }?.takeIf { l -> key(l)?.let { pictures[it] is Reel && !film[it].isNullOrEmpty() } == true }
-            val a = video(main(timeline, p.first).firstOrNull()); val b = video(main(timeline, p.second - 1000).lastOrNull())
+            // Which part of which video the piece shows, whether or not the first round got hold of any of it.
+            val parts = LinkedHashMap<String, LongArray>(); val step = maxOf(33333L, (p.second - p.first) / 40)
+            var at = p.first
+            while (at < p.second + step) {
+                for (l in main(timeline, minOf(at, p.second - 1000))) {
+                    if (l.getString("type") != "video" || l.optBoolean("reversed")) continue
+                    val k = key(l) ?: continue; val us = l.getLong("sourceTimeUs")
+                    if (pictures[k] is Reel) parts.getOrPut(k) { longArrayOf(us, us) }.let { it[0] = minOf(it[0], us); it[1] = maxOf(it[1], us) }
+                }
+                at += step
+            }
             val more = if ((p.second - p.first) * 2 / apart + 40 <= FILM) 550000L else 0L
             // The later clip first: its decoder stands nearest to where it has to go.
-            for (l in listOfNotNull(b, a)) { val k = key(l)!!
-                if (list.any { it.key == k }) continue
-                val ks = film[k]!!
-                var from = if (l === a) l.getLong("sourceTimeUs") else ks.firstKey(); var to = if (l === b) l.getLong("sourceTimeUs") else ks.lastKey()
+            for ((i, part) in parts.entries.withIndex().reversed()) {
+                val k = part.key; var (from, to) = part.value
                 // Only what is missing. Some room at the outer side is enough.
-                if (l === a && more > 0 && !(0L..200000L step 40000L).all { covered(k, maxOf(0, from - it)) }) from = maxOf(0, from - more)
-                if (l === b && more > 0 && !(0L..200000L step 40000L).all { covered(k, to + it) }) to += more
+                if (i == 0 && more > 0 && !(0L..200000L step 40000L).all { covered(k, maxOf(0, from - it)) }) from = maxOf(0, from - more)
+                if (i == parts.size - 1 && more > 0 && !(0L..200000L step 40000L).all { covered(k, to + it) }) to += more
                 while (from < to && covered(k, from)) from += 33000
                 while (to > from && covered(k, to)) to -= 33000
                 if (from < to) list.add(Walk(k, from, to))
