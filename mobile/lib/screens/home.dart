@@ -62,7 +62,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   DateTime _knocked = DateTime(0);
   void _knock() {
     final now = DateTime.now();
-    _knocks = now.difference(_knocked).inMilliseconds < 1500 ? _knocks + 1 : 1;
+    _knocks = now.difference(_knocked).inMilliseconds < 4000 ? _knocks + 1 : 1;
     _knocked = now;
     if (!_owner || _knocks < 7) return;
     _knocks = 0;
@@ -150,7 +150,10 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
 
   Widget _studio(Look k) => ListView(padding: const EdgeInsets.fromLTRB(16, 12, 16, 24), children: [
         Row(children: [
-          GestureDetector(onTap: _knock, child: const CutvexLogo(size: 34)),
+          GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: _knock,
+              child: const Padding(padding: EdgeInsets.symmetric(vertical: 8), child: CutvexLogo(size: 34))),
           const SizedBox(width: 10),
           Expanded(
             child: Text('Cutvex',
