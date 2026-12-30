@@ -43,13 +43,16 @@ for k in range(12):
 while since("opened").count(": light copy of") < 3 and time.time() - began < 150: time.sleep(3); seen |= {t for t, _ in nodes() if "Preparing" in t}
 made = since("opened").count(": light copy of"); print(f"gap MADE {part}: {made} of 3 light copies after {time.time() - began:.0f} s; on the screen: {sorted(seen)}", flush=True)
 for l in re.findall(r"light copy.*", since("opened"))[:12]: print("gap LOG", l[:200])
-shot("prepared"); time.sleep(3); mark("ready"); tap("^Play$"); time.sleep(30)
+shot("prepared")
+line_up("^Clip "); go(0)
+shot("at-the-start"); time.sleep(5); mark("ready"); tap("^Play$"); time.sleep(30)
 worst = told("ready"); used = re.findall(r"opened (\S+) for (\d+x\d+)", since("ready")); print("gap USED", part, used)
 for b in [b for t, b in nodes() if t == "Pause"]: press(b)
 if part == "after":
     if made < 3: failures.append(f"only {made} light copies")
     if not seen: failures.append("Preparing video was not shown")
     if [1 for t, _ in nodes() if "Preparing" in t]: failures.append("Preparing video does not go away")
+    if sum(int(a) for a in re.findall(r"new frames (\d+), longest", since("ready").split("CutvexMark: export")[0])) < 60: failures.append("hardly any frame was shown with light copies")
     if worst > 700: failures.append(f"a stop of {worst} ms with light copies")
     if any("720" in s or "1280" in s for _, s in used): failures.append(f"full videos are still read: {used}")
     mark("export"); tap("^Export$"); wait("Frame rate"); time.sleep(1); tap("about .*B"); wait("Saved|did not|Share", 900)

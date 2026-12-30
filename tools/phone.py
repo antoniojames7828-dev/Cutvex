@@ -280,3 +280,41 @@ def export(name="export"):
     adb("pull", newest, f"{OUT}/{name}.mp4"); print("gap", name, "took", round(time.time() - began), "s")
     tap("^Back to editor$"); time.sleep(2)
     return f"{OUT}/{name}.mp4"
+
+
+# ---- projects written by the test itself: precise clips, without a hundred taps ----
+S = 1000000
+home = base = ""
+def begin(*files):
+    """Makes a project with these files from the gallery, closes the app and returns the project as it was saved."""
+    global home, base
+    adb("root", check=False); time.sleep(4); install(*files); adb("root"); time.sleep(4)
+    adb("shell", f"am start -W -n {APP}/.MainActivity"); tap("New Video", 90); choose(*[f for f in files if not f.endswith((".ttf", ".wav"))]); line_up("^Clip 1"); time.sleep(6)
+    tap("^Close project$"); time.sleep(4); adb("shell", f"am force-stop {APP}")
+    base = f"/data/data/{APP}/app_flutter/projects"; home = f"{base}/{adb('shell', f'ls {base}').split()[0]}"
+    return draft()
+
+
+def draft(): return json.loads(adb("shell", f"cat {home}/draft.json"))
+
+
+def reopen(j=None, *files):
+    """Puts a changed project, and files it needs, on the phone and opens it."""
+    adb("shell", f"am force-stop {APP}")
+    for f in files: adb("push", f, f"{home}/{os.path.basename(f)}")
+    if j is not None:
+        j["playheadUs"] = 0; open("draft.json", "w").write(json.dumps(j)); adb("push", "draft.json", f"{home}/draft.json"); adb("shell", f"rm -f {home}/draft.json.bak")
+    adb("shell", f"chown -R $(stat -c %u:%g {base}) {home}; restorecon -R {home}; chcon -R $(stat -c %C {base}) {home}")
+    adb("shell", f"am start -W -n {APP}/.MainActivity"); time.sleep(5); tap("^Open project", 60); line_up("^Clip 1"); time.sleep(8)
+
+
+def played(name, seconds):
+    """Plays from the beginning and says how many new frames were shown and how long the picture stood."""
+    adb("shell", f"log -p i -t CutvexMark {name}"); tap("^Play$"); time.sleep(seconds)
+    for b in [b for t, b in nodes() if t == "Pause"]: press(b)
+    time.sleep(3); log = adb("logcat", "-d", check=False); log = log[log.rfind(f"CutvexMark: {name}"):]
+    new = [(int(a), int(b)) for a, b in re.findall(r"new frames (\d+), longest without one (\d+) ms", log)]
+    stops = [(int(a), round(int(b) / 1000, 1)) for a, b in re.findall(r"no new frame for (\d+) ms at (\d+)", log)]
+    out = sum(a for a, _ in new), max([b for _, b in new] + [0])
+    print(f"gap PLAYED {name}: {out[0]} new frames, longest stop {out[1]} ms; over 0.2 s: {stops[:12]}", flush=True)
+    return out
