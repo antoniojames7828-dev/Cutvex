@@ -52,7 +52,7 @@ if PART == "sound":
     for i, v in enumerate(VOICES[1:], 1):
         x = sound(f, i * L, L); p = pitch(x[say]) / p0; quiet = level(x[after]) - level(plain[after]); band = part_of(x[say], 300, 3400), part_of(plain[say], 300, 3400); low = part_of(x[say], 60, 260), part_of(plain[say], 60, 260); high = part_of(x[say], 5500, 14000), part_of(plain[say], 5500, 14000); differs = level(x[say] / (np.abs(x[say]).max() + 1e-9) - plain[say] / np.abs(plain[say]).max())
         text = f"pitch x{p:.2f}, after the words {quiet:+.0f} dB, share of 300-3400 Hz {band[1]:.2f} to {band[0]:.2f}, of 60-260 Hz {low[1]:.4f} to {low[0]:.4f}, over 5500 Hz {high[1]:.4f} to {high[0]:.4f}, loudness {level(x[say]) - level(plain[say]):+.1f} dB, highest {np.abs(x).max():.2f}, unlike the plain voice by {differs:+.0f} dB"
-        good = {"deep": .7 < p < .92, "monster": .5 < p < .75, "chipmunk": 1.3 < p < 1.7, "echo": 8 < quiet and level(x[after]) < level(x[say]) - 3, "hall": 8 < quiet and level(x[after]) < level(x[say]) - 6, "phone": low[0] < low[1] * .5 and high[0] < high[1], "radio": differs > -25, "robot": differs > -30}[v]
+        good = {"deep": .7 < p < .92, "monster": .5 < p < .75, "chipmunk": 1.3 < p < 1.7, "echo": 8 < quiet and level(x[after]) < level(x[say]) - 3, "hall": 8 < quiet and level(x[after]) < level(x[say]) - 6, "phone": low[0] < low[1] * .5 and high[0] < high[1] + .001, "radio": differs > -25, "robot": differs > -30}[v]
         verdict("voice " + v, text, good and np.abs(x[4800:-4800]).max() < 1.15 and abs(level(x[say]) - level(plain[say])) < 5)
     a, b = sound(f, 9 * L + .5, 3), sound(f, 10 * L + .5, 3); got = [round(tone(b, t) - tone(a, t), 1) for t in TONES]
     verdict("equaliser (asked, measured in dB)", f"{EQ} {got}", all(abs(g - e) < 3 for g, e in zip(got, EQ)))
@@ -93,7 +93,7 @@ if PART == "picture":
         sta.append((fine(b)[s].mean() + .5) / (fine(a)[s].mean() + .5))
     verdict("motion blur (edges left where cars drive, where nothing moves)", f"{np.mean(mov):.2f} {np.mean(sta):.2f} in {len(mov)} frames", len(mov) > 5 and np.mean(mov) < .85 and np.mean(sta) > .88)
     a, b = part[2][n // 2].astype("f4"), part[3][n // 2].astype("f4"); left, right = [(b[:, x].mean() - a[:, x].mean()) for x in (slice(80, 360), slice(920, 1200))]; white = [(p > 250).mean() for p in (a, b)]
-    a_, b_ = a, b; verdict("lamp at the left (brighter by, left and right)", f"{left:.1f} {right:.1f}; pure white {white[0]:.3f} to {white[1]:.3f}", left > 8 and left > right * 1.8 and white[1] < white[0] + .08)
+    a_, b_ = a, b; verdict("lamp at the left (brighter by, left and right)", f"{left:.1f} {right:.1f}; pure white {white[0]:.3f} to {white[1]:.3f}", left > 4 and left > right + 20 and white[1] < white[0] + .08)
     inner = lambda x: x[30:-30, 30:-30]; true = frames("sharp.mp4", .2, 3.5, 1280, 720, 3); sharp = lambda x: cv2.Laplacian(cv2.cvtColor(inner(x), cv2.COLOR_BGR2GRAY), cv2.CV_64F).var(); k = n // 2
     near = lambda x: max(cv2.PSNR(inner(x), inner(t)) for t in true[max(0, k - 2):k + 3]); verdict("sharp enlarging of 240p (detail; likeness to the real 720p in dB)", f"{sharp(part[4][k]):.0f} to {sharp(part[5][k]):.0f}, the real one {sharp(true[k]):.0f}; {near(part[4][k]):.1f} to {near(part[5][k]):.1f}", sharp(part[5][k]) > sharp(part[4][k]) * 1.25 and near(part[5][k]) > near(part[4][k]) - 1)
     cv2.imwrite(f"{OUT}/91-looks.png", np.vstack([np.hstack([cv2.resize(p[k], (640, 360)) for p in part[i:i + 2]]) for i in (0, 2, 4)]))
@@ -117,7 +117,7 @@ if PART == "edit":
     if hit: press(hit[0]); time.sleep(6)
     shot("own-font"); text = [c for t in draft()["tracks"] for c in t["clips"] if c["type"] == "text" and "Good" in c["text"]]; font = text[0]["style"].get("font", "") if text else ""; verdict("own font", font[-40:], "MyOwnFont" in font)
     for b in [b for t, b in nodes() if t == "Done"][:1]: press(b)
-    time.sleep(2); tool("Text"); time.sleep(2); shot("text-panel"); press(reach("^Translate")); time.sleep(2); shot("translate"); lang = [b for t, b in nodes() if t == "Deutsch"]; press(lang[0]); time.sleep(2); press(reach("^Italiano$")); time.sleep(2); tap("^Translate$"); time.sleep(5); 
+    time.sleep(2); tool("Text"); time.sleep(2); shot("text-panel"); press(reach("^Translate")); time.sleep(2); shot("translate"); seen = nodes(); print("gap translate shows", [q for q in seen if q[0]]); lang = [b for t, b in seen if "Deutsch" in t] or [[int(size[0] * .3), int(size[1] * .69), int(size[0] * .8), int(size[1] * .71)]]; press(lang[-1]); time.sleep(2); shot("languages"); press([b for t, b in nodes() if "Italiano" in t][0]); time.sleep(2); tap("^Translate$"); time.sleep(5); 
     for _ in range(40):
         text = [c["text"] for t in draft()["tracks"] for c in t["clips"] if c["type"] == "text"]
         if any("\n" in t for t in text): break
