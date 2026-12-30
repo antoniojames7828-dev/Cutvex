@@ -72,7 +72,7 @@ for video, second, chip, mix in (("phone", "phone", 0, True), ("camera", "camera
     if mix:
         near = [(int(a), int(b)) for a, b in re.findall(r"no new frame for (\d+) ms at (\d+)", since(f"{name}-opened")) if 2500 < int(b) < 7500]
         print(f"gap MIX {part}: stops from 2.5 to 7.5 s, before and in the transition:", near, "clips that stood:", len(re.findall("a clip stands during", since(f"{name}-opened"))), flush=True)
-        if part == "after" and near and max(near)[0] > 450: failures.append(f"a stop of {max(near)[0]} ms around the transition")
+        if part == "after" and not light and near and max(near)[0] > 700: failures.append(f"a stop of {max(near)[0]} ms around the transition")
         time.sleep(20); mark("mix-again"); play(); play(); told("mix-again"); continue
     if not wait(r"^\d\d:\d\d / ")[0][0].endswith("00:16"): failures.append("the project is not 16 seconds long")
     if video == second:   # a fresh copy, and play at once

@@ -220,6 +220,7 @@ class Compositor(private val context: Context, private val exporting: Boolean = 
     /** False when a clip is not ready yet while playing: the picture from before then stays on the screen and nothing waits. */
     fun draw(timeline: NativeTimeline, us: Long, w: Int, h: Int, into: Tex? = null): Boolean {
         late = false; fresh = false
+        if (namesOf !== timeline) { namesOf = timeline; names.clear() }
         val frame = timeline.frameAt(us)
         val layers = frame.getJSONArray("layers")
         val used = HashSet<String>()
@@ -369,10 +370,13 @@ class Compositor(private val context: Context, private val exporting: Boolean = 
     private val drawn = LinkedHashMap<String, Tex>(16, .75f, true)
 
     /** The letters of a text at one moment: a name for the picture, and how it is made. */
-    private fun letters(text: String, style: JSONObject, us: Long, part: Float, w: Int, h: Int): Pair<String, () -> android.graphics.Bitmap> {
+    private fun letters(l: JSONObject, style: JSONObject, us: Long, part: Float, w: Int, h: Int): Pair<String, () -> android.graphics.Bitmap> {
+        val text = l.getString("text")
         val shown = if (part >= 1f) text.length else (text.length * part).toInt()
+        // Writing a style out in every picture kept a small processor busy: it stays the same as long as the project does.
+        val name = names.getOrPut(l.getString("clipId")) { style.toString() }
         val word = word(style, us)
-        return "$text|$style|${w}x$h|$shown|$word|${if (Lettering.wanted(style)) Lettering.step(style, us) else 0}${if (word < 0 && style.optBoolean("caption")) "|${spoken(style, us)}" else ""}" to { Drawn.text(text, style, w, h, shown, word, us) }
+        return "$text|$name|${w}x$h|$shown|$word|${if (Lettering.wanted(style)) Lettering.step(style, us) else 0}${if (word < 0 && style.optBoolean("caption")) "|${spoken(style, us)}" else ""}" to { Drawn.text(text, style, w, h, shown, word, us) }
     }
 
     // Words that are spoken soon are drawn beside the picture, so that it never waits for them.
@@ -380,10 +384,11 @@ class Compositor(private val context: Context, private val exporting: Boolean = 
     private val written = LinkedHashMap<String, java.util.concurrent.Future<android.graphics.Bitmap>>()
     private val latest = HashMap<String, String>()   // the picture that each caption showed last
     private var said: String? = null; private var saidAt = 0L   // the caption that was seen last, and when
+    private val names = HashMap<String, String>(); private var namesOf: NativeTimeline? = null
     private var canvasWide = 0; private var canvasHigh = 0
     private fun write(l: JSONObject, style: JSONObject, us: Long) {
         if (canvasWide == 0 || style.optString("in") == "type") return
-        val (key, make) = letters(l.getString("text"), style, us, 1f, canvasWide, canvasHigh)
+        val (key, make) = letters(l, style, us, 1f, canvasWide, canvasHigh)
         if (key in drawn || key in written) return
         written[key] = writer.submit(java.util.concurrent.Callable { Tex.turned(make()) })
         while (written.size > 4) written.remove(written.keys.first())
@@ -397,7 +402,7 @@ class Compositor(private val context: Context, private val exporting: Boolean = 
         if (type == "text") {
             canvasWide = canvas.width; canvasHigh = canvas.height
             val us = l.getLong("localUs")
-            letters(l.getString("text"), style, us, pose.letters, canvas.width, canvas.height).let { key = it.first; make = it.second }
+            letters(l, style, us, pose.letters, canvas.width, canvas.height).let { key = it.first; make = it.second }
             if (live && !exporting) {
                 val times = style.optJSONArray("wordsUs")
                 // The video never waits for letters: until they are written, the word before stays a moment longer.
