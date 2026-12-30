@@ -27,7 +27,7 @@ def settings(**k):
 settings(server="http://10.0.2.2:8000", password="testpassword1", shares=True); reopen(j)
 
 # --- B-roll
-go(1); tap("^AI Agent$"); time.sleep(4); press(reach("^Make a new video or picture$")); time.sleep(2); press(reach("^Add B-roll", 16)); time.sleep(2); shot("broll"); tap("^Find clips$"); wait("^Add 2 clips$", 60); time.sleep(3); shot("broll-found"); tap("^Another clip$"); time.sleep(1)
+go(1); tap("^AI Agent$"); time.sleep(4); tap("^Edit my video"); time.sleep(3); press(reach("^Add free clips", 16)); time.sleep(2); shot("broll"); tap("^Find clips$"); wait("^Add 2 clips$", 60); time.sleep(3); shot("broll-found"); tap("^Another clip$"); time.sleep(1)
 tap("^Add 2 clips$"); wait("^Added\\.", 120); time.sleep(1); shot("broll-added"); j = draft(); over = [c for t in j["tracks"] if t["kind"] == "overlay" for c in t["clips"]]
 print("gap B-roll:", [(c["startUs"] / S, c["durationUs"] / S, c["muted"], os.path.basename(c["source"])) for c in over], "order of the layers:", [t["kind"] for t in j["tracks"]])
 if [c["startUs"] for c in over] != [2 * S, 6 * S] or not all(c["muted"] for c in over): failures.append("the B-roll does not lie where it should")
@@ -47,7 +47,7 @@ if same(again) != same(first): failures.append("the restored project is another 
 tap("^Open project"); line_up("^Clip 1"); time.sleep(6); go(1); time.sleep(3); c = view("restored-moment"); print("gap restored picture differs by", round(far(a, c), 1)); (failures.append("the restored project looks different") if far(a, c) > 8 else None)
 
 # --- signing in: the part in Google's page is played by the test
-tap("^AI Agent$"); time.sleep(3); tap("^AI settings$"); time.sleep(3); shot("ai-settings"); press(reach("sign in with Google", 8, down=False)); time.sleep(8); shot("browser"); secret = json.loads(adb("shell", f"cat {where_}")).get("signingIn", ""); print("gap the app began to sign in:", len(secret), "letters kept")
+tap("^AI Agent$"); time.sleep(3); tap("^Your account$"); time.sleep(2); tap("^Sign out$"); time.sleep(4); shot("ai-account"); tap("^Sign in with Google$"); time.sleep(8); shot("browser"); secret = json.loads(adb("shell", f"cat {where_}")).get("signingIn", ""); print("gap the app began to sign in:", len(secret), "letters kept")
 class Stay(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, *a): return None
 sum_ = base64.urlsafe_b64encode(hashlib.sha256(secret.encode()).digest()).decode().rstrip("=")

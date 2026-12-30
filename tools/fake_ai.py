@@ -60,6 +60,8 @@ class Handler(BaseHTTPRequestHandler):
             if body.get("tools"): said, calls = agent(body)
             elif "You choose B-roll" in body["messages"][0]["content"]:
                 said, calls = json.dumps({"moments": [{"start": 2, "seconds": 2.5, "search": "sunny street"}, {"start": 6, "seconds": 3, "search": "driving car"}]}), []
+            elif "storyboard" not in body["messages"][0]["content"].lower() and not re.search(r"Exactly (\d+)", body["messages"][0]["content"]) and "word OK" not in body["messages"][-1]["content"]:
+                said, calls = "Today I walk through my town. The sun is out and the streets are full.", []   # words for a voice
             elif "word OK" in body["messages"][-1]["content"]: said, calls = "OK", []
             else:
                 said, calls = json.dumps({"title": "Leo dances", "character": "a boy of eight with curly brown hair, a red shirt and blue trousers", "style": "warm light, hand-held camera", "music": "big_energy",

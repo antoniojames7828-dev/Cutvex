@@ -8,6 +8,7 @@ import 'package:kineo_studio/core/agent.dart';
 import 'package:kineo_studio/core/app_state.dart';
 import 'package:kineo_studio/core/features.dart';
 import 'package:kineo_studio/core/look.dart' show CutvexLogo;
+import 'package:kineo_studio/core/media.dart' show guessLanguage;
 import 'package:kineo_studio/core/project.dart';
 import 'package:kineo_studio/core/server.dart';
 import 'package:kineo_studio/core/speed.dart';
@@ -1364,6 +1365,68 @@ Object? fx(Clip c) => (c.look['effect'] as Map?)?['id'];
     await t.pump();
     expect(box.widget.focusNode.hasFocus, isTrue);
     await t.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('voiceover text: chooses a video when none is open and adds the voice from its start', (t) async {
+    connected((path, body) async => {'text': 'Oggi vi do tre consigli per una notte più serena. Il primo è di spegnere il telefono.'});
+    await launch(t);
+    await t.tap(find.text('Make with AI'));
+    await settle(t);
+    await t.enterText(find.byType(TextField), 'tre consigli per dormire');
+    await t.ensureVisible(find.text('Voiceover text'));
+    await t.tap(find.text('Voiceover text'));
+    await settle(t);
+    await t.tap(find.text('Write my text'));
+    await settle(t);
+    expect(find.text('Copy the text'), findsOneWidget);
+    expect(find.text('Italiano'), findsOneWidget); // heard by itself
+    noVoice = true;
+    await t.ensureVisible(find.text('Add to my video'));
+    await t.tap(find.text('Add to my video'));
+    await settle(t);
+    expect(find.textContaining('Text-to-speech'), findsOneWidget); // told before a video is chosen for nothing
+    noVoice = false;
+    await t.ensureVisible(find.text('Add to my video'));
+    await t.tap(find.text('Add to my video'));
+    await settle(t);
+    expect(find.text('Choose the video for the voice'), findsOneWidget);
+    await t.tap(find.bySemanticsLabel('Close gallery'));
+    await settle(t);
+    expect(find.text('Copy the text'), findsOneWidget); // nothing is lost
+    await t.ensureVisible(find.text('Add to my video'));
+    await t.tap(find.text('Add to my video'));
+    await settle(t);
+    await choose(t);
+    await settle(t);
+    expect(find.text('Export'), findsOneWidget);
+    expect(find.textContaining('The voice is added'), findsOneWidget);
+    final k = saved().all.where((c) => c.isAudio).single;
+    expect((k.startUs, k.source.contains('speech')), (0, true));
+    // With a video open it goes straight in.
+    await t.pump(const Duration(seconds: 5));
+    await t.tap(find.bySemanticsLabel('AI Agent'));
+    await settle(t);
+    await t.enterText(find.byType(TextField), 'tre consigli per dormire');
+    await t.ensureVisible(find.text('Voiceover text'));
+    await t.tap(find.text('Voiceover text'));
+    await settle(t);
+    await t.tap(find.text('Write my text'));
+    await settle(t);
+    await t.ensureVisible(find.text('Add to my video'));
+    await t.tap(find.text('Add to my video'));
+    await settle(t);
+    expect(find.text('Export'), findsOneWidget);
+    expect(saved().all.where((c) => c.isAudio), hasLength(2));
+    await close(t);
+  });
+
+  test('the language of a text is found', () {
+    for (final (code, text) in const [
+      ('en', 'Three things can change your night.'), ('it', 'Tre cose che ti aiutano a dormire'), ('de', 'Drei Dinge, die dir helfen und nicht viel kosten'),
+      ('es', 'Tres cosas que te ayudan en la noche'), ('fr', 'Trois choses pour vous aider dans la nuit'), ('ru', 'Три совета'), ('ja', '三つのこと'), ('en', ''),
+    ]) {
+      expect(guessLanguage(text), code, reason: text);
+    }
   });
 
   testWidgets('video from an idea: scenes, cost first, one failed clip, editable timeline', (t) async {

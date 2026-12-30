@@ -93,7 +93,9 @@ tool("Smart"); tap("^Picture"); time.sleep(1); tap("^Remove flicker"); time.slee
 tap("Smooth slow motion"); time.sleep(6); picture("smooth-slow"); time.sleep(25)
 tap("^Done$"); time.sleep(1); tap("^Undo$"); time.sleep(3)
 tap("^AI Agent$"); time.sleep(2); shot("agent")
-if not [n for n in nodes() if "Connect your server first" in n[0]]: failures.append("the agent does not say that a server is needed")
+if not [n for n in nodes() if "What do you want to make" in n[0]]: failures.append("the AI screen does not come")
+tap("^Edit my video"); time.sleep(3); shot("agent-chat")
+if not [n for n in nodes() if "tell the AI in your own words" in n[0] or "you can tell the AI" in n[0]]: failures.append("the agent does not say what is missing")
 tap("^Done$"); time.sleep(1)
 tool("Audio"); time.sleep(2)
 for _ in range(5):   # the tab lies past the edge: the row itself is swiped, wherever the panel has it

@@ -26,7 +26,7 @@ android {
         // The test app and the one for shops are two apps. Test APKs up to 229 were called com.example.kineo_studio and each had
         // another signature, so nothing can update them; this name lets the new test app stand beside the old one.
         applicationId = store ? "com.cutvex.editor" : "com.cutvex.editor.test"
-        manifestPlaceholders["label"] = store ? "Cutvex Editor" : "Cutvex Test"
+        manifestPlaceholders["label"] = "Cutvex Editor"
         // You can update the following values to match your application needs.
         // For more information, see: https://flutter.dev/to/review-gradle-config.
         minSdk = 24

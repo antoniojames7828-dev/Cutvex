@@ -129,21 +129,40 @@ class _EditorScreenState extends State<EditorScreen>
         onClose: close,
         onVideo: leave,
         onEdit: (wish) async {
-          if (_c!.project.clips.isNotEmpty) {
-            leave();
-            return _talk(wish);
-          }
-          try {
-            final uris = await GalleryScreen.open(context);
-            if (uris.isEmpty || !mounted) return;
-            leave();
-            await _add(uris);
-            if (mounted && _c!.project.clips.isNotEmpty) await _talk(wish);
-          } on PlatformException catch (e) {
-            if (mounted) toast(context, e.message ?? 'The gallery could not be opened');
-          }
+          if (await _withVideo('Choose the video to edit', leave)) await _talk(wish);
+        },
+        onVoice: (uri) async {
+          if (!await _withVideo('Choose the video for the voice', leave)) return;
+          final c = _c!, error = await c.addSound(uri, atUs: 0);
+          if (!mounted) return;
+          c.seek(0);
+          if (error != null) return _say(error);
+          final over = (c.selected?.endUs ?? 0) - c.project.clips.last.endUs;
+          _say(over > 500000
+              ? 'The voice is added. It is ${(over / 1e6).ceil()} s longer than your video: add another clip, or cut the voice.'
+              : 'The voice is added to your video.');
         },
       );
+
+  /// Leaves the AI screen for the open video. Without one it is chosen first; false when nothing was.
+  Future<bool> _withVideo(String title, VoidCallback leave) async {
+    if (_c!.project.clips.isEmpty) {
+      try {
+        final uris = await GalleryScreen.open(context, title: title);
+        if (uris.isEmpty || !mounted) return false;
+        leave();
+        await _add(uris);
+        if (!mounted || _c!.project.clips.isEmpty) return false;
+        _c!.seek(0); // the beginning is what everybody wants to see now
+      } on PlatformException catch (e) {
+        if (mounted) toast(context, e.message ?? 'The gallery could not be opened');
+        return false;
+      }
+    } else {
+      leave();
+    }
+    return true;
+  }
 
   /// The conversation, under the video it changes.
   Future<void> _talk([String wish = '']) async {

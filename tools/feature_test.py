@@ -154,9 +154,8 @@ if now != kept: failures.append(f"the project changed when Android rebuilt the s
 
 # 6 --- AI agent without a server says what is missing
 tap("^AI Agent$"); time.sleep(3); shot("agent")
-if not [q for q, _ in nodes() if "Connect your server first" in q]: failures.append("the agent does not say what it needs")
-tap("^AI settings$"); time.sleep(2); shot("agent-server")
-if not [q for q, _ in nodes() if "What it costs" in q]: failures.append("the guide does not start with the cost")
+if [q for q, _ in nodes() if re.search("server|password|key", q, re.I)]: failures.append("the AI screen speaks of servers, passwords or keys")
+tap("^Edit my video"); time.sleep(3); shot("agent-chat")
 tap("^Done$"); time.sleep(1)
 
 # 7 --- blurred background and a filter, then export

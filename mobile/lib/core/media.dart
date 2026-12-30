@@ -26,6 +26,30 @@ class GalleryItem {
   const GalleryItem(this.uri, this.name, this.durationMs, this.video);
 }
 
+/// The language a text is written in, as far as short, frequent words tell. The user can choose another one.
+String guessLanguage(String text) {
+  for (final (code, letters) in const [('ja', r'[\u3040-\u30ff]'), ('ko', r'[\uac00-\ud7af]'), ('zh', r'[\u4e00-\u9fff]'), ('ru', r'[\u0400-\u04ff]'), ('ar', r'[\u0600-\u06ff]'), ('hi', r'[\u0900-\u097f]')]) {
+    if (RegExp(letters).hasMatch(text)) return code;
+  }
+  final said = text.toLowerCase().split(RegExp(r"[^\p{L}]+", unicode: true));
+  var best = 'en', most = 0;
+  for (final MapEntry(:key, :value) in const {
+    'en': 'the and of to is in you your it that for with this are on have be my we',
+    'it': 'il lo la gli di che è e per un una non con sono del della ti più tuo tua',
+    'de': 'der die das und ist nicht ein eine zu den mit für auf ich du wir dein sie im',
+    'es': 'el los las y que es en un una por con para no del tu más su está como',
+    'fr': 'le les et est un une des pour dans que vous pas avec sur ce votre du je au',
+    'pt': 'o os e que um uma não com para do da em você seu mais é ao no na',
+    'nl': 'de het een en van is niet je dat op met voor zijn ik ook maar te aan',
+    'pl': 'i w nie na się jest to że z do jak ale co po dla twój',
+    'tr': 've bir bu için ile çok da de ne gibi daha en senin var',
+  }.entries) {
+    final words = value.split(' ').toSet(), n = said.where(words.contains).length;
+    if (n > most) (best, most) = (key, n);
+  }
+  return best;
+}
+
 /// Android gallery picker, media information and thumbnails.
 /// The words of [text] with their time, from what the voice of the phone reports: from letter, to letter, time.
 /// Some voices report nothing, or places outside the text; then the words are spread evenly over [longUs].

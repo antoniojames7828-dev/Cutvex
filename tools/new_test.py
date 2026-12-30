@@ -81,9 +81,9 @@ if PART == "editing":
 
 # 4 --- the server and the agent
 if PART == "agent":
-    tap("New Video"); choose("walk.mp4", "cars.mp4"); line_up("^Clip 2"); time.sleep(4)
     def clips(): return [t for t, _ in nodes() if re.match("Clip|Layer", t)]
-    tap("^AI Agent$"); wait("Connect your server first"); shot("agent-no-server"); tap("^Show me how$"); time.sleep(2); shot("guide-cost"); tap("^Start$"); time.sleep(1)
+    b = wait("^Cutvex$")[0][1]; x, y = b[0] // 2, (b[1] + b[3]) // 2   # seven taps on the logo: the owner's page
+    adb("shell", ";".join([f"input tap {x} {y}"] * 7)); wait("^Owner setup$"); time.sleep(1); press(reach("^Show the setup steps$", 16)); time.sleep(2); shot("guide-cost"); tap("^Start$"); time.sleep(1)
     for _ in range(3): tap("^Next"); time.sleep(1)
     shot("guide-connect")
     def fill(k, text):
@@ -93,7 +93,8 @@ if PART == "agent":
             now = [t for t, _ in nodes() if t.startswith("FIELD")][k][6:].strip(); adb("shell", "input keyevent 111", check=False); time.sleep(1.5)
             if now == text or now == "\u2022" * len(text): return
             print("typed wrong:", repr(now))
-    fill(0, "http://10.0.2.2:8000"); fill(1, "testpassword1"); press(reach("^Connect$")); time.sleep(4); press(reach("^Test connection$")); done = wait("models? works?|cannot|does not", 60); shot("models"); print("gap connection:", [t for t, _ in nodes() if "works" in t or "optional" in t]); tap("^Back to the AI$"); time.sleep(1.5); shot("agent-ready")
+    fill(0, "http://10.0.2.2:8000"); fill(1, "testpassword1"); press(reach("^Connect$")); time.sleep(4); press(reach("^Test connection$")); done = wait("models? works?|cannot|does not", 60); shot("models"); print("gap connection:", [t for t, _ in nodes() if "works" in t or "optional" in t]); tap("^Close owner setup$"); time.sleep(1.5)
+    tap("New Video"); choose("walk.mp4", "cars.mp4"); line_up("^Clip 2"); time.sleep(4); tap("^AI Agent$"); time.sleep(3); shot("ai-screen"); tap("^Edit my video"); time.sleep(3); shot("agent-ready")
     def ask(text):
         for _ in range(4):
             boxes = [q for t, q in nodes() if t.startswith("FIELD")]; print("gap fields before:", boxes); press(max(boxes, key=lambda q: q[3])); time.sleep(4)      # the panel moves up with the keyboard
@@ -115,14 +116,12 @@ if PART == "agent":
 # 5 --- a video from an idea
 if PART == "agent":
     tap("^AI video"); time.sleep(3); b = [q for t, q in nodes() if t.startswith("FIELD")][0]; press(b); time.sleep(1.5); adb("shell", "input text 'a%sboy%swho%sloves%sto%sdance'"); time.sleep(1); adb("shell", "input keyevent 111", check=False); time.sleep(1.5)
-    press(reach("^15 s$")); time.sleep(1); press(reach("^Write the scene list$")); wait("Leo dances", 60); time.sleep(1); shot("scenes")
-    press(reach("^Paid$", 14)); time.sleep(1.5); reach("Coming soon"); shot("paid-locked"); press(reach("^Free$", 14, down=False)); time.sleep(1); b = reach("^Yes, make", 14); shot("cost")
-    print("gap cost shown:", [t for t, _ in nodes() if "Estimated" in t or t.startswith("Yes")]); press(b); time.sleep(6); shot("making")
-    press(wait("^Try again$", 40)[0][1]); time.sleep(3); shot("retrying"); wait(r"2 of 2", 90); print("gap jobs:", open("ai.log").read().split("\n"))
-    press(reach("^Put it on the timeline$", 14)); time.sleep(4); done = wait("It is on your timeline|voice|speech|did not", 180); shot("placed"); print("gap placed:", done[0][0])
-    if "It is on" not in done[0][0]:
-        press(reach("^Voice over", 8, down=False)); time.sleep(1); press(reach("^Put it on the timeline")); wait("It is on your timeline", 120); print("gap this emulator has no voice; tried without")
-    tap("^Done$"); time.sleep(3); line_up("^(Clip|Layer) "); print("gap idea on the timeline:", clips(), [t for t, _ in nodes() if t.startswith("Seam")])
+    press(reach("^15 s$")); time.sleep(1); press(reach("^Show me the scenes$")); wait("Leo dances", 60); time.sleep(1); shot("scenes")
+    press(reach("^Looks good, make it$", 14)); time.sleep(6); shot("making")
+    press(wait("^Try again$", 40)[0][1]); time.sleep(3); shot("retrying"); wait("All scenes are ready", 90); print("gap jobs:", open("ai.log").read().split("\n"))
+    press(reach("^Open my video$", 14)); done = wait("^Export$|There is no voice", 240); shot("placed"); print("gap placed:", done[0][0])
+    if done[0][0] != "Export": print("gap this emulator has no voice; the rest is placed"); press(reach("^Open my video$", 8))
+    time.sleep(3); line_up("^(Clip|Layer) "); print("gap idea on the timeline:", clips(), [t for t, _ in nodes() if t.startswith("Seam")])
     go(1); view("idea-1"); go(6); view("idea-6"); go(11); view("idea-11")
     f = export("idea"); ffmpeg("-i", f, "-vf", "fps=1,scale=-2:300,tile=14x1", "-frames:v", "1", f"{OUT}/92-idea-film.png")
     info = json.loads(sh("ffprobe", "-v", "error", "-show_streams", "-of", "json", f)); print("stream idea:", [(s["codec_name"], s.get("width"), s.get("height"), s["duration"]) for s in info["streams"]])

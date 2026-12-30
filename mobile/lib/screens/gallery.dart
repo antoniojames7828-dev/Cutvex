@@ -8,12 +8,15 @@ import '../core/project.dart' as p;
 /// All videos and photos of the phone. Several can be chosen; the numbers show their order.
 class GalleryScreen extends StatefulWidget {
   final bool single, photos;
-  const GalleryScreen({super.key, this.single = false, this.photos = false});
+
+  /// What the choice is for.
+  final String? title;
+  const GalleryScreen({super.key, this.single = false, this.photos = false, this.title});
 
   /// Returns the chosen files in the order they were tapped.
-  static Future<List<String>> open(BuildContext context, {bool single = false, bool photos = false}) async =>
+  static Future<List<String>> open(BuildContext context, {bool single = false, bool photos = false, String? title}) async =>
       await Navigator.of(context).push(MaterialPageRoute<List<String>>(
-          fullscreenDialog: true, builder: (_) => GalleryScreen(single: single, photos: photos))) ??
+          fullscreenDialog: true, builder: (_) => GalleryScreen(single: single, photos: photos, title: title))) ??
       const [];
 
   @override
@@ -116,6 +119,7 @@ class _GalleryScreenState extends State<GalleryScreen> with WidgetsBindingObserv
                   const SizedBox(width: 48),
                 ]),
               ),
+              if (widget.title != null) Padding(padding: const EdgeInsets.fromLTRB(16, 10, 16, 12), child: Text(widget.title!, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700))),
               Expanded(
                 child: switch (_access) {
                   null => const Center(child: CircularProgressIndicator()),

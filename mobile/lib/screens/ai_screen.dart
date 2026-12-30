@@ -12,6 +12,7 @@ import '../core/project.dart' show clock;
 import '../core/server.dart';
 import 'agent_panel.dart' show Notice, mayShare;
 import 'parts.dart';
+import 'smart_sheet.dart' show kLanguages;
 
 enum AiPage { home, idea, picture, voice, account }
 
@@ -24,12 +25,15 @@ class AiScreen extends StatefulWidget {
   /// To the video with the conversation under it. [wish] is sent at once.
   final Future<void> Function(String wish) onEdit;
 
+  /// To the video with this sound file added.
+  final Future<void> Function(String uri) onVoice;
+
   /// Something was put on the timeline: show it.
   final VoidCallback onVideo;
 
   /// Leaves the first page.
   final VoidCallback onClose;
-  const AiScreen({super.key, required this.controller, required this.creation, required this.onEdit, required this.onVideo, required this.onClose, this.start = AiPage.home});
+  const AiScreen({super.key, required this.controller, required this.creation, required this.onEdit, required this.onVoice, required this.onVideo, required this.onClose, this.start = AiPage.home});
   @override
   State<AiScreen> createState() => _AiScreenState();
 }
@@ -141,7 +145,7 @@ class _AiScreenState extends State<AiScreen> {
                       AiPage.home => _home(),
                       AiPage.idea => _Idea(c, k, _wish, widget.onVideo),
                       AiPage.picture => _Picture(c, _wish, widget.onVideo),
-                      AiPage.voice => _Voice(c, _wish),
+                      AiPage.voice => _Voice(c, _wish, widget.onVoice),
                       AiPage.account => _Account(app, waiting: _next != null || _editNext, onSkip: _editNext ? () => widget.onEdit('') : null),
                     },
                   ),
@@ -572,7 +576,8 @@ class _PictureState extends State<_Picture> {
 class _Voice extends StatefulWidget {
   final EditorController c;
   final TextEditingController wish;
-  const _Voice(this.c, this.wish);
+  final Future<void> Function(String uri) onVoice;
+  const _Voice(this.c, this.wish, this.onVoice);
   @override
   State<_Voice> createState() => _VoiceState();
 }
@@ -581,6 +586,10 @@ class _VoiceState extends State<_Voice> {
   int _seconds = 30;
   bool _busy = false;
   String? _text, _said;
+  String _language = 'en';
+
+  /// Spoken already, so that choosing no video costs nothing.
+  (String, String)? _spoken;
   EditorController get c => widget.c;
 
   Future<void> _write() async {
@@ -594,8 +603,28 @@ class _VoiceState extends State<_Voice> {
     });
     try {
       _text = await c.app.studio.script(topic, _seconds, c.app.model('text').id);
+      _language = guessLanguage(_text!);
+      _spoken = null;
     } on ServerException catch (e) {
       _said = e.message;
+    }
+    if (mounted) setState(() => _busy = false);
+  }
+
+  Future<void> _add() async {
+    setState(() {
+      _busy = true;
+      _said = null;
+    });
+    try {
+      if (_spoken?.$1 != _language) {
+        final path = c.app.projectFile(c.draftId, 'speech${DateTime.now().millisecondsSinceEpoch}.wav');
+        await Media.speak(_text!, path, _language, 1, 1);
+        _spoken = (_language, Uri.file(path).toString());
+      }
+      if (mounted) await widget.onVoice(_spoken!.$2);
+    } on PlatformException catch (e) {
+      _said = 'The voice could not be made: ${e.message ?? 'the phone refused it'}. Look for "Text-to-speech" in the settings of your phone and install a voice there.';
     }
     if (mounted) setState(() => _busy = false);
   }
@@ -616,12 +645,21 @@ class _VoiceState extends State<_Voice> {
           decoration: BoxDecoration(color: Look.black.card, borderRadius: BorderRadius.circular(18)),
           child: SelectableText(_text!, style: const TextStyle(fontSize: 16.5, height: 1.45)),
         ),
-        _go('Copy the text', () async {
-          await Clipboard.setData(ClipboardData(text: _text!));
-          if (context.mounted) toast(context, 'Copied');
-        }),
-        const SizedBox(height: 8),
-        Text('To hear it in a video: open the video, tap Audio, then Speech, and paste it.', textAlign: TextAlign.center, style: TextStyle(height: 1.35, color: Look.black.dim)),
+        const Label('Language of the voice'),
+        DropdownButton<String>(
+            value: _language,
+            isExpanded: true,
+            items: [for (final e in kLanguages.entries) DropdownMenuItem(value: e.key, child: Text(e.value))],
+            onChanged: _busy ? null : (v) => setState(() => _language = v!)),
+        _go(_busy ? 'Making the voice...' : 'Add to my video', _add, busy: _busy),
+        const SizedBox(height: 10),
+        OutlinedButton(
+            onPressed: () async {
+              await Clipboard.setData(ClipboardData(text: _text!));
+              if (context.mounted) toast(context, 'Copied');
+            },
+            style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(50)),
+            child: const Text('Copy the text')),
         TextButton(onPressed: () => setState(() => _text = null), child: const Text('Write another one')),
       ],
       if (_said != null) _problem(_said!),
