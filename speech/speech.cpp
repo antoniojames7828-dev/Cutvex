@@ -225,7 +225,8 @@ Heard listen(ModelSource model, const float* pcm, size_t samples, const std::str
     double over = offset;
     for (size_t i = 0; i < words.size(); ++i) {
       auto& w = words[i];
-      const double until = w.start;
+      // Measured against speech with known word times (tools/known_speech.py), the model is late by about this much.
+      const double until = std::max(over, w.start - .08);
       double from = std::max(over, until - .1 - .05 * double(letters(w.text)));
       int still = 0;
       for (long k = long((over - offset) * 50); k < long((until - offset) * 50) - 1 && k < long(level.size()); ++k) {
