@@ -189,6 +189,7 @@ def tool(name):
         hit = [n for n in nodes() if re.match(name + "$", n[0]) and n[1][1] > size[1] * .86 and n[1][2] - n[1][0] > 60]
         if hit: press(hit[0][1]); time.sleep(2); return
         adb("shell", f"input swipe {size[0]*3//4} {line} {size[0]//3} {line} 500"); time.sleep(1)
+    shot("missing"); print("ON SCREEN:", nodes())
     raise SystemExit(f"FAILED: no tool {name}")
 
 

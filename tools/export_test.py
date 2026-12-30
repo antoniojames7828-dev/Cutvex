@@ -27,7 +27,7 @@ for name, short in (("1080p", 1080), ("2K", 1440), ("4K", 2160)):
         print("gap EXPORT", name, "->", done[0][0][:200]); (failures.append(f"{name}: {done[0][0][:120]}") if short == 1080 else None); tap("^Back to editor$"); time.sleep(2); continue
     f = f"{OUT}/{name}.mp4"; adb("pull", adb("shell", "ls -t $(find /sdcard/ -name 'Cutvex_*.mp4')").split()[0], f)
     v = json.loads(sh("ffprobe", "-v", "error", "-count_frames", "-show_streams", "-show_format", "-of", "json", f)); s = next(x for x in v["streams"] if x["codec_type"] == "video"); frames = int(s["nb_read_frames"]); low = min(int(s["width"]), int(s["height"]))
-    print(f"gap EXPORT {name}: {s['width']}x{s['height']}, {frames} frames, {float(v['format']['duration']):.2f} s, {int(v['format']['size']) / 1e6:.1f} MB, took {time.time() - began:.0f} s, memory of the app up to {max([m for m, _ in memory] + [0])} MB, free on the phone at least {min([q for _, q in memory] + [0])} MB", flush=True)
+    print(f"gap EXPORT {name}: {s['width']}x{s['height']}, {frames} frames, {float(v['format']['duration']):.2f} s, {int(v['format']['size']) / 1e6:.1f} MB, took {time.time() - began:.0f} s, memory of the app up to {max([m for m, _ in memory] + [0])} MB, free on the phone at least {min([q for _, q in memory] or [0])} MB", flush=True)
     if abs(frames - 330) > 4: failures.append(f"{name}: {frames} frames instead of 330")
     if low < 1080: failures.append(f"{name}: only {low} high")
     elif low < short: print("gap", name, "was made smaller by the app:", low)
