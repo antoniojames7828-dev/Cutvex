@@ -950,9 +950,9 @@ class _Strip extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     final w = image.width / frames, h = image.height.toDouble();
-    // The middle of the square picture fills the tile without being squashed.
-    final a = size.width / size.height;
-    final sw = a >= 1 ? w : w * a, sh = a >= 1 ? h / a : h;
+    // The middle of the picture fills the tile without being squashed, whatever shape the picture has.
+    final a = size.width / size.height, wide = a >= w / h;
+    final sw = wide ? w : h * a, sh = wide ? w / a : h;
     canvas.drawImageRect(image, Rect.fromCenter(center: Offset((frame.value + .5) * w, h / 2), width: sw - 1, height: sh), Offset.zero & size,
         Paint()..filterQuality = FilterQuality.medium);
   }
