@@ -425,7 +425,7 @@ Where this order differs from an earlier one, this one counts.
 ### 10.16. Order of 29 December, 23:31 (after cutvex-200 on the ZTE; screenshot and Speed report did not arrive)
 1. **Frame:** measured by the code that draws the letters (`Drawn.box`, method `textBox`), for every style, size and angle, and for each group of lines.
 2. **At most four lines:** longer captions are shown in groups (`Lettering.pages`), also in old projects. The caption stays one block on the timeline.
-3. **Cards:** all steps of a moving card are drawn first and scaled together, so that every word stays inside.
+3. **Cards:** all steps of a moving card are drawn first and scaled together, so that every word stays inside. The cut came from the painter of the cards (`_Strip`), which took every picture for a square and left out the top and bottom.
 4. **No blinking:** the engine closes holes of up to 0.3 s between two captions, new captions stay until the next one, and while letters are being drawn the caption before stays.
 5. **Stop before a transition:** seen again on the emulated Android 11 phone. When play was pressed at once, the next clip was opened only half a second before its transition and the clip that ended stood still meanwhile. Now it is opened up to six seconds before, on its own thread, and both clips move. One full video at a time only remains for phones that failed to open a second one. Transitions are drawn once while the video stands still.
 6. **Test:** `tools/frame_test.py` (new, 720 by 1600), a 6 + 6 second project with 2 seconds of Mix in `tools/seam_test.py`.
