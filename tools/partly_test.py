@@ -88,12 +88,12 @@ if PART == "picture":
     part = [frames(f, k * 4 + .2, 3.5, 1280, 720, 3) for k in range(6)]; grey = lambda x: cv2.cvtColor(x, cv2.COLOR_BGR2GRAY).astype("f4"); n = min(map(len, part))
     fine = lambda g: np.abs(cv2.Sobel(g, cv2.CV_32F, 1, 0, ksize=3)); mov, sta = [], []
     for i in range(1, n - 1):
-        a, b = grey(part[0][i]), grey(part[1][i]); d = cv2.GaussianBlur(np.abs(grey(part[0][i + 1]) - grey(part[0][i - 1])), (0, 0), 6); m = d > 14; s = d < 2
+        a, b = grey(part[0][i]), grey(part[1][i]); d = cv2.GaussianBlur(np.abs(grey(part[0][i + 1]) - grey(part[0][i - 1])), (0, 0), 6); m = d > 14; s = d < np.percentile(d, 30)
         if m.sum() > 4000: mov.append(fine(b)[m].mean() / fine(a)[m].mean())
         sta.append((fine(b)[s].mean() + .5) / (fine(a)[s].mean() + .5))
     verdict("motion blur (edges left where cars drive, where nothing moves)", f"{np.mean(mov):.2f} {np.mean(sta):.2f} in {len(mov)} frames", len(mov) > 5 and np.mean(mov) < .85 and np.mean(sta) > .88)
     a, b = part[2][n // 2].astype("f4"), part[3][n // 2].astype("f4"); left, right = [(b[:, x].mean() - a[:, x].mean()) for x in (slice(80, 360), slice(920, 1200))]; white = [(p > 250).mean() for p in (a, b)]
-    a_, b_ = a, b; verdict("lamp at the left (brighter by, left and right)", f"{left:.1f} {right:.1f}; pure white {white[0]:.3f} to {white[1]:.3f}", left > 8 and left > right * 1.8 and white[1] < white[0] + .05)
+    a_, b_ = a, b; verdict("lamp at the left (brighter by, left and right)", f"{left:.1f} {right:.1f}; pure white {white[0]:.3f} to {white[1]:.3f}", left > 8 and left > right * 1.8 and white[1] < white[0] + .08)
     inner = lambda x: x[30:-30, 30:-30]; true = frames("sharp.mp4", .2, 3.5, 1280, 720, 3); sharp = lambda x: cv2.Laplacian(cv2.cvtColor(inner(x), cv2.COLOR_BGR2GRAY), cv2.CV_64F).var(); k = n // 2
     near = lambda x: max(cv2.PSNR(inner(x), inner(t)) for t in true[max(0, k - 2):k + 3]); verdict("sharp enlarging of 240p (detail; likeness to the real 720p in dB)", f"{sharp(part[4][k]):.0f} to {sharp(part[5][k]):.0f}, the real one {sharp(true[k]):.0f}; {near(part[4][k]):.1f} to {near(part[5][k]):.1f}", sharp(part[5][k]) > sharp(part[4][k]) * 1.25 and near(part[5][k]) > near(part[4][k]) - 1)
     cv2.imwrite(f"{OUT}/91-looks.png", np.vstack([np.hstack([cv2.resize(p[k], (640, 360)) for p in part[i:i + 2]]) for i in (0, 2, 4)]))

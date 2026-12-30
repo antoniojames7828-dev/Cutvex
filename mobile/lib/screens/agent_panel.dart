@@ -851,7 +851,8 @@ class _ServerState extends State<_Server> {
       await c.app.studio.deleteMe();
       c.app.signOut();
       _password.clear();
-      _said = 'Your account data is deleted.';
+      _said = null;
+      if (mounted) toast(context, 'Your account data is deleted', above: 340);
     } on ServerException catch (e) {
       _said = e.message;
     }
