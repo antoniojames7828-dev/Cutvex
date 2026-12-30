@@ -118,7 +118,7 @@ for _ in range(30):
 time.sleep(4); print("gap playing the end from", where(), "s of", wait(r"^\d\d:\d\d / ")[0][0]); tap("^Play$"); mark("end-begin"); time.sleep(30); tap("^Pause$", 5) if [1 for t, _ in nodes() if t == "Pause"] else None; time.sleep(3); mark("end-end"); shown("end"); shot("end")
 tap("^Close project$"); time.sleep(5)
 for l in adb("logcat", "-d", check=False).splitlines():
-    if "Cutvex  : stall" in l or "Cutvex: stall" in l or "phone: " in l: print("gap STALL", l.split("Cutvex", 1)[1][:260])
+    if "Cutvex" in l and (": stall" in l or "phone: " in l): print("gap STALL", l.split("Cutvex", 1)[1][:260])
 said = [l for l in adb("logcat", "-d", check=False).splitlines() if "Cutvex speed " in l]
 if not said: raise SystemExit("FAILED: no measurements")
 r = json.loads(said[-1].split("Cutvex speed ", 1)[1]); json.dump(r, open(f"{OUT}/speed.json", "w"))
