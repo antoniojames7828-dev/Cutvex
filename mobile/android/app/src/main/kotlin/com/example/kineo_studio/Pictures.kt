@@ -84,7 +84,12 @@ class SlowPicture(context: Context, uri: Uri, private val maxSide: Int) : Pictur
 }
 
 /** Android's own decoders and encoders that run on the processor. */
-val SOFT_DECODERS = listOf("c2.android.avc.decoder", "OMX.google.h264.decoder")
+fun softDecoders(mime: String) = when (mime) {
+    "video/avc" -> listOf("c2.android.avc.decoder", "OMX.google.h264.decoder")
+    "video/hevc" -> listOf("c2.android.hevc.decoder", "OMX.google.hevc.decoder")
+    "video/x-vnd.on2.vp9" -> listOf("c2.android.vp9.decoder", "OMX.google.vp9.decoder")
+    else -> emptyList()
+}
 val SOFT_ENCODERS = listOf("c2.android.avc.encoder", "OMX.google.h264.encoder")
 
 /**
@@ -173,13 +178,13 @@ class VideoPicture(context: Context, uri: Uri, private val blit: Program, maxSid
         input.setOnFrameAvailableListener({ arrived.release() }, listener)
         val opening = System.nanoTime()
         // A light copy is small enough for the processor. The one video chip of a small phone then stays free.
-        val gentle = if (!soft) null else SOFT_DECODERS.firstNotNullOfOrNull { n ->
+        val gentle = if (!soft || w * h > 1920 * 1088) null else softDecoders(f.getString(MediaFormat.KEY_MIME)!!).firstNotNullOfOrNull { n ->
             try { MediaCodec.createByCodecName(n) } catch (_: Exception) { null }?.let { c ->
                 try { c.configure(f, surface, null, 0); c.start(); c } catch (e: Exception) { android.util.Log.w("Cutvex", "$n", e); c.release(); null } }
         }
         codec = gentle ?: OneChip.open { MediaCodec.createDecoderByType(f.getString(MediaFormat.KEY_MIME)!!) }
         try {
-            if (gentle == null) { codec.configure(f, surface, null, 0); codec.start() }
+            if (gentle == null) { codec.configure(f, surface, null, 0); codec.start(); OneChip.enter(this) }
             android.util.Log.i("Cutvex", "opened ${codec.name} for ${w}x$h in ${(System.nanoTime() - opening) / 1000000} ms")
         } catch (e: Exception) {
             codec.release(); extractor.release()
@@ -235,6 +240,10 @@ class VideoPicture(context: Context, uri: Uri, private val blit: Program, maxSid
     }
 
     // ---- for a thread that works ahead and lays the frames in a row ----
+
+    /** The time of the newest frame that was decoded, and by what. */
+    val place get() = passed
+    val name: String get() = codec.name
 
     val wide get() = width
     val high get() = height
@@ -456,7 +465,7 @@ class VideoPicture(context: Context, uri: Uri, private val blit: Program, maxSid
                     }
                 } while (false)
             }
-            val o = OneChip.use { codec.dequeueOutputBuffer(info, 2000) }
+            val o = if (OneChip.starves(this)) { Thread.sleep(2); -1 } else OneChip.use { codec.dequeueOutputBuffer(info, 2000) }
             if (o == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED || o >= 0) answered = true
             if (o < 0) {
                 if (held >= 0 && held != ASIDE && System.nanoTime() - quietNs > (if (tight) 5000000L else 25000000L)) layAside()
@@ -505,7 +514,7 @@ class VideoPicture(context: Context, uri: Uri, private val blit: Program, maxSid
     /** Lets go of the decoder. That can take a tenth of a second, and may be done on another thread. */
     @Synchronized fun end() {
         if (ended) return
-        ended = true
+        ended = true; OneChip.leave(this)
         try { codec.stop() } catch (_: Exception) {}
         codec.release(); extractor.release()
     }

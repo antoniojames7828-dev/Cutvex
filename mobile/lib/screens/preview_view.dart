@@ -519,6 +519,22 @@ class _PreviewViewState extends State<PreviewView> {
                       ? const SizedBox.shrink()
                       : IgnorePointer(child: ColoredBox(color: Colors.black, child: Image(image: _c.poster!, fit: BoxFit.contain, gaplessPlayback: true))),
                 ),
+                ValueListenableBuilder<int?>(
+                  valueListenable: _c.preparing,
+                  builder: (_, percent, __) => percent == null
+                      ? const SizedBox.shrink()
+                      : Align(
+                          alignment: Alignment.bottomCenter,
+                          child: IgnorePointer(
+                            child: Container(
+                              margin: const EdgeInsets.all(8),
+                              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                              decoration: BoxDecoration(color: Colors.black.withValues(alpha: .62), borderRadius: BorderRadius.circular(14)),
+                              child: Text('Preparing video $percent%', maxLines: 1, style: const TextStyle(color: Colors.white, fontSize: 12)),
+                            ),
+                          ),
+                        ),
+                ),
                 if (_c.importing)
                   const Center(
                       child: SizedBox.square(dimension: 26, child: CircularProgressIndicator(strokeWidth: 2.5))),

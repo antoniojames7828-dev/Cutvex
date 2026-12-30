@@ -47,6 +47,9 @@ class EditorController extends ChangeNotifier {
   bool get heavy => weak || _heavy;
   bool _heavy = false;
 
+  /// How much of the light copies for the preview is ready, in percent. Null when nothing is being prepared.
+  final preparing = ValueNotifier<int?>(null);
+
   /// An old or small phone: calmer panels all the time.
   bool weak = false;
 
@@ -1028,6 +1031,10 @@ class EditorController extends ChangeNotifier {
   void _onPlayer(dynamic raw) {
     if (_closed) return;
     final e = raw as Map<dynamic, dynamic>;
+    if (e['preparing'] case final int p) {
+      preparing.value = p < 0 ? null : p;
+      return;
+    }
     if (e['stall'] != null) {
       Speed.stall((e['stall'] as Map).cast<String, dynamic>());
       return;
@@ -1134,6 +1141,7 @@ class EditorController extends ChangeNotifier {
     engine.close();
     playhead.dispose();
     drawn.dispose();
+    preparing.dispose();
     super.dispose();
   }
 }

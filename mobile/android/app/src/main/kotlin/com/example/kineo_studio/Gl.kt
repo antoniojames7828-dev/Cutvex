@@ -174,7 +174,15 @@ class Maker(egl: Egl, private val done: () -> Unit) {
 object OneChip {
     @Volatile var openMs = 0L; private set
     val lock = Any()
-    fun look(context: Context) { openMs = try { java.io.File(context.filesDir, "one-chip").readText().trim().toLong() } catch (_: Exception) { 0L } }
+    // "700" is a phone whose decoders wait for each other while one opens, "700 one" one whose chip serves only the video that was opened first.
+    private var one = false; private val open = ArrayList<Any>()
+    fun look(context: Context) {
+        val t = try { java.io.File(context.filesDir, "one-chip").readText().trim().split(" ") } catch (_: Exception) { listOf("0") }
+        openMs = t[0].toLongOrNull() ?: 0L; one = t.size > 1
+    }
+    fun enter(v: Any) { synchronized(open) { open.add(v) } }
+    fun leave(v: Any) { synchronized(open) { open.remove(v) } }
+    fun starves(v: Any) = one && synchronized(open) { val i = open.indexOf(v); i > 0 }
     inline fun <T> use(work: () -> T): T = if (openMs == 0L) work() else synchronized(lock) { work() }
     inline fun <T> open(work: () -> T): T = if (openMs == 0L) work() else synchronized(lock) { Thread.sleep(openMs); work() }
 }

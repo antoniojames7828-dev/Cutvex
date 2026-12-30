@@ -56,11 +56,15 @@ class Compositor(private val context: Context, private val exporting: Boolean = 
     private fun reel(l: JSONObject, maxSide: Int): Reel {
         val source = l.getString("source")
         val room = synchronized(empty) { empty.removeLastOrNull() } ?: Room(context, reels!!).also { rooms.add(it) }
-        return Reel(context, Uri.parse(source), copies?.of(source), room, maxSide) { synchronized(empty) { empty.add(it) } }
+        // The video chip of a small phone may only serve one full video at a time: the second one is read by the processor.
+        val gentle = lean && copies?.of(source) == null && pictures.values.any { it is Reel && it.original && !it.gentle && !it.handed }
+        return Reel(context, Uri.parse(source), copies?.of(source), room, maxSide, gentle) { synchronized(empty) { empty.add(it) } }
     }
 
     /** What the videos are read from and what kept their threads busy, for the speed report. */
-    fun videos(): List<String> = pictures.values.filterIsInstance<Reel>().map { r -> r.about + (r.busy.most()?.takeIf { it.second > 40 }?.let { ", ${it.first} ${it.second} ms" } ?: "") + ", ${r.ahead} frames ready" }
+    fun videos(): List<String> = pictures.values.filterIsInstance<Reel>().map { r -> r.about + (if (r.original) copies?.about(r.source)?.let { ", $it" } ?: "" else "") + (r.busy.most()?.takeIf { it.second > 40 }?.let { ", ${it.first} ${it.second} ms" } ?: "") + ", ${r.ahead} frames ready" }
+    /** New light copies are there: full files that are still open make room for them. */
+    fun renew() { if (!live) for (k in pictures.keys.filter { (pictures[it] as? Reel)?.let { r -> r.original && copies?.of(r.source) != null } == true }) pictures.remove(k)!!.release() }
     fun calm() = pictures.values.forEach { (it as? Reel)?.busy?.clear() }
 
     private var tidied = Long.MIN_VALUE / 2
@@ -810,7 +814,7 @@ class Compositor(private val context: Context, private val exporting: Boolean = 
             // Both move, as long as frames of the next one keep coming.
             if (other.ahead > 0) { starving = 0; return }
             if (starving == 0L) starving = now
-            if (now - starving < 1500000000L) return
+            if (now - starving < 400000000L) return
         }
         starving = 0
         Log.i("Cutvex", "a clip stands during its transition")

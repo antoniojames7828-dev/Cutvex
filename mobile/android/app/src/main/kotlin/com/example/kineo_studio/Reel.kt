@@ -24,7 +24,7 @@ class Room(context: Context, egl: Egl) {
  * the drawing thread only takes what is there and never waits. A phone with one small video chip stops all decoders while it opens
  * another one: the row is there for exactly that time.
  */
-class Reel(context: Context, uri: Uri, private val copy: LightCopy?, private val room: Room, maxSide: Int, private val done: (Room) -> Unit) : Picture {
+class Reel(context: Context, uri: Uri, private val copy: LightCopy?, private val room: Room, maxSide: Int, val gentle: Boolean = false, private val done: (Room) -> Unit) : Picture {
     private class Frame(val us: Long, val tex: Tex)
 
     override val limit = maxSide
@@ -32,7 +32,8 @@ class Reel(context: Context, uri: Uri, private val copy: LightCopy?, private val
     /** The full file is read, not a light copy of it. */
     val original get() = copy == null
     /** What was read, for the speed report. */
-    val about get() = if (copy != null) "light copy" else "original ${video?.size ?: ""}"
+    val about get() = if (copy != null) "light copy" else "original ${video?.size ?: ""}${video?.name?.let { " ($it)" } ?: ""}"
+    val source = uri.toString()
     val busy = Busy()
 
     @Volatile private var video: VideoPicture? = null
@@ -65,7 +66,7 @@ class Reel(context: Context, uri: Uri, private val copy: LightCopy?, private val
 
     init {
         room.work.post {
-            try { room.problem?.let { throw it }; busy.with("opening the video") { video = if (copy != null) VideoPicture(context, Uri.fromFile(copy.file), room.blit, maxSide * 2, soft = lean) else VideoPicture(context, uri, room.blit, maxSide) } }
+            try { room.problem?.let { throw it }; busy.with("opening the video") { video = if (copy != null) VideoPicture(context, Uri.fromFile(copy.file), room.blit, maxSide * 2, soft = lean) else VideoPicture(context, uri, room.blit, maxSide, soft = gentle) } }
             catch (e: Exception) { Log.w("Cutvex", "opening a video", e); problem = e }
         }
     }

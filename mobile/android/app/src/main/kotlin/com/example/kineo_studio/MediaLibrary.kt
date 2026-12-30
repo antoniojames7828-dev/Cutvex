@@ -515,9 +515,11 @@ class MediaLibrary(var activity: Activity, messenger: BinaryMessenger) {
             paths.forEach { write(bitmap, it) }
             return true
         }
-        retriever(uri) { r ->
+        // From the light copy when there is one: it is quick, exact, and leaves the video chip alone.
+        val copy = LightCopies.made["$uri"]?.takeIf { it.file.exists() && height <= 360 }
+        retriever(copy?.let { Uri.fromFile(it.file) } ?: uri) { r ->
             times.forEachIndexed { i, t ->
-                small(r, t, height)?.let { write(shrink(it, height), paths[i]) }
+                small(r, maxOf(0, t - (copy?.shiftUs ?: 0)), height)?.let { write(shrink(it, height), paths[i]) }
             }
         }
         return true

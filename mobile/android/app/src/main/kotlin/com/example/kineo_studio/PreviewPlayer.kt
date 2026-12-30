@@ -256,7 +256,7 @@ class PreviewPlayer(activity: Activity, messenger: BinaryMessenger, private val 
         private val weak = Phone.weak(context)
         private val lean = Phone.lean(context)
         /** A new light copy: the video that stands still is read from it from now on. */
-        private val light = LightCopies(context, if (lean) 360 else if (weak) 540 else 720) { gl.post { if (!closed && speaker == null && !waiting) soon(30) } }
+        private val light = LightCopies(context, if (lean) 360 else if (weak) 540 else 720, { p -> main.post { if (!closed) sink?.success(mapOf("preparing" to (p ?: -1))) } }) { gl.post { if (!closed && speaker == null && !waiting) { compositor?.renew(); soon(30) } } }
         private var want = 720     // as many pixels as the picture has on the screen, so that it is sharp there
         // What this phone can draw in time while playing, remembered from last time.
         private val memory = context.getSharedPreferences("preview", Context.MODE_PRIVATE)
@@ -335,7 +335,7 @@ class PreviewPlayer(activity: Activity, messenger: BinaryMessenger, private val 
         fun play(us: Long, range: Pair<Long, Long>?, number: Long?) = onDrawing { turn = number ?: turn; start(us, range) }
 
         private fun start(us: Long, range: Pair<Long, Long>?) {
-            stopSound()
+            stopSound(); compositor?.renew()
             loop = range?.takeIf { it.second - it.first > 60000 }; calm(); rest(); light.plays(true)
             pressed = System.nanoTime(); compositor?.busy?.clear(); waiting = true; moving = false
             compositor?.repeat(loop, forget = loop == null)
