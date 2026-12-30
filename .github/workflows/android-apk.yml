@@ -95,6 +95,9 @@ jobs:
       - name: Test signature
         run: |
           mkdir -p ~/.android
+          # GitHub forgets a cache after a week without builds. An APK with another signature would not install over the last one,
+          # so this stops instead of making one quietly.
+          if [ ! -f ~/.android/debug.keystore ] && [ "$GITHUB_REF_NAME" = phase-6 ]; then echo "::error::The test signature is gone. A new one means deleting the old app first."; exit 1; fi
           test -f ~/.android/debug.keystore || keytool -genkeypair -keystore ~/.android/debug.keystore -storepass android -keypass android -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Cutvex Test"
           keytool -list -v -keystore ~/.android/debug.keystore -storepass android | grep SHA256:
       - name: Build APK
