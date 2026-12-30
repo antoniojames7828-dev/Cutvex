@@ -5,6 +5,9 @@ plugins {
     id "dev.flutter.flutter-gradle-plugin"
 }
 
+// A version for an app shop is made with CUTVEX_STORE=1. Its key comes from outside and is never in this repository.
+def store = System.getenv("CUTVEX_STORE") == "1"
+
 android {
     namespace = "com.example.kineo_studio"
     compileSdk = flutter.compileSdkVersion
@@ -20,17 +23,22 @@ android {
     }
 
     defaultConfig {
-        // TODO: Specify your own unique Application ID (https://developer.android.com/studio/build/application-id.html).
-        applicationId = "com.example.kineo_studio"
+        // The test APKs keep this name, so that they install over each other. Shops refuse "com.example": their version has its own.
+        applicationId = store ? "com.cutvex.editor" : "com.example.kineo_studio"
         // You can update the following values to match your application needs.
         // For more information, see: https://flutter.dev/to/review-gradle-config.
         minSdk = 24
-        targetSdk = flutter.targetSdkVersion
+        targetSdk = store ? 36 : flutter.targetSdkVersion
         versionCode = flutter.versionCode
         versionName = flutter.versionName
         externalNativeBuild {
-            cmake { arguments "-DANDROID_STL=c++_static", "-DCUTVEX_TESTS=OFF" }
+            cmake {
+                arguments "-DANDROID_STL=c++_static", "-DCUTVEX_TESTS=OFF"
+                // Google Play wants libraries that also fit phones with memory pages of 16 KB.
+                if (store) arguments "-DCMAKE_SHARED_LINKER_FLAGS=-Wl,-z,max-page-size=16384"
+            }
         }
+        if (store) ndk { abiFilters "armeabi-v7a", "arm64-v8a", "x86_64" }
     }
 
     // The C++ timeline engine, packaged as libcutvex.so and called through dart:ffi.
@@ -41,11 +49,21 @@ android {
     // Read straight from the APK, without unpacking.
     androidResources { noCompress "bin", "tflite" }
 
+    signingConfigs {
+        shop {
+            if (store) {
+                storeFile = file(System.getenv("STORE_KEY_FILE"))
+                storeType = "PKCS12"
+                storePassword = System.getenv("STORE_KEY_PASSWORD")
+                keyAlias = "cutvex"
+                keyPassword = System.getenv("STORE_KEY_PASSWORD")
+            }
+        }
+    }
+
     buildTypes {
         release {
-            // TODO: Add your own signing config for the release build.
-            // Signing with the debug keys for now, so `flutter run --release` works.
-            signingConfig = signingConfigs.debug
+            signingConfig = store ? signingConfigs.shop : signingConfigs.debug
             minifyEnabled true
             shrinkResources true
             proguardFiles getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro"

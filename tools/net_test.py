@@ -20,7 +20,7 @@ for _ in range(60):
 
 j = begin("talk.mp4"); clip = j["tracks"][0]["clips"][0]; caps = []
 for i, (at, t) in enumerate(((.5, "Good morning my friends"), (2, "we walk down a sunny street"), (6, "and later I drive the car"))):
-    c = json.loads(json.dumps(clip)); c.pop("transition", None); c.update(id=f"cap{i}", type="text", source="", text=t, startUs=int(at * S), sourceInUs=0, sourceOutUs=14 * S // 10, durationUs=14 * S // 10, sourceDurationUs=0, hasAudio=False, width=0, height=0, props={"y": -.22}, style={"caption": True, "wordsUs": [int(k * .3 * S) for k in range(len(t.split()))], "font": "asset:Poppins", "size": .08, "color": "#FFFFFF"}); caps.append(c)
+    c = json.loads(json.dumps(clip)); c.pop("transition", None); c.update(id=f"cap{i}", type="text", source="", text=t, startUs=int(at * S), sourceInUs=0, sourceOutUs=(14 + 6 * (i == 2)) * S // 10, durationUs=(14 + 6 * (i == 2)) * S // 10, sourceDurationUs=0, hasAudio=False, width=0, height=0, props={"y": -.22}, style={"caption": True, "wordsUs": [int(k * .3 * S) for k in range(len(t.split()))], "font": "asset:Poppins", "size": .08, "color": "#FFFFFF"}); caps.append(c)
 j["tracks"].append({"kind": "text", "muted": False, "hidden": False, "clips": caps}); where_ = f"/data/data/{APP}/app_flutter/settings.json"
 def settings(**k):
     old = adb("shell", f"cat {where_}", check=False); m = json.loads(old) if old.startswith("{") else {}; m.update(k); open("settings.json", "w").write(json.dumps(m)); adb("push", "settings.json", where_); adb("shell", f"chown $(stat -c %u:%g {base}) {where_}; restorecon {where_}; chcon $(stat -c %C {base}) {where_}")

@@ -60,6 +60,19 @@ class Media {
   /// Opens a page in the phone's browser.
   static Future<void> openLink(String url) => _channel.invokeMethod('openLink', {'url': url});
 
+  /// The size of a file and a name made from its content.
+  static Future<({int bytes, String name})> describe(String uri) async {
+    final m = (await _channel.invokeMapMethod<String, dynamic>('describe', {'uri': uri}))!;
+    return (bytes: m['bytes'] as int, name: m['name'] as String);
+  }
+
+  static Future<Uint8List> readPart(String uri, int at, int length) async => (await _channel.invokeMethod<Uint8List>('readPart', {'uri': uri, 'at': at, 'length': length}))!;
+
+  static Future<String> fingerprint(String text) async => (await _channel.invokeMethod<String>('fingerprint', {'text': text}))!;
+
+  /// The link with which the browser came back to the app, once.
+  static Future<String?> takeLink() => _channel.invokeMethod<String>('takeLink');
+
   static Future<void> appSettings() => _channel.invokeMethod('appSettings');
 
   /// Newest first. Kind is video or image.

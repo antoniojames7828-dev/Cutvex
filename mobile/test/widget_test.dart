@@ -23,6 +23,8 @@ void main() {
   var noVoice = false;
   var access = 'full';
   final exports = <Map<dynamic, dynamic>>[];
+  String? link; // the browser came back with this
+  final opened = <String>[];
   Map<String, dynamic>? heard; // what the speech recognition was given
 
   setUp(() {
@@ -68,6 +70,18 @@ void main() {
         heard = jsonDecode((((c.arguments as Map)['choices'] as List).first as Map)['json'] as String) as Map<String, dynamic>;
         return '{"language":"it","error":"","words":[["Ciao",0.4,0.7],["a",0.7,0.8],["tutti,",0.8,1.2],["oggi",2.0,2.4],["andiamo",2.4,2.9],["al",2.9,3.0],["mare.",3.0,3.5]]}';
       }
+      if (c.method == 'takeLink') {
+        final l = link;
+        link = null;
+        return l;
+      }
+      if (c.method == 'openLink') opened.add((c.arguments as Map)['url'] as String);
+      if (c.method == 'fingerprint') return 'print-of-${((c.arguments as Map)['text'] as String).length}';
+      if (c.method == 'describe') {
+        final u = (c.arguments as Map)['uri'] as String;
+        return {'bytes': 5, 'name': '${u.hashCode.toRadixString(16).padLeft(40, '0')}.${u.split('.').last}'};
+      }
+      if (c.method == 'readPart') return Uint8List.fromList([1, 2, 3, 4, 5]);
       if (c.method == 'colors') return <double>[.4, .4, .4, .2, .2];
       if (c.method == 'faces') return '[{"t":0,"b":[[0.5,0.4,0.1,0.1]]}]';
       if (c.method == 'peaks') return Uint8List(200);
@@ -88,6 +102,9 @@ void main() {
   });
   tearDown(() {
     StudioServer.stand = null;
+    StudioServer.standUpload = null;
+    link = null;
+    opened.clear();
     dir.deleteSync(recursive: true);
   });
 
@@ -1442,6 +1459,153 @@ Object? fx(Clip c) => (c.look['effect'] as Map?)?['id'];
     await t.tap(find.byTooltip('Undo')); // one step
     await settle(t);
     expect(jsonEncode(saved().json['tracks']), jsonEncode(birthday.json['tracks']));
+    await close(t);
+  });
+
+  testWidgets('B-roll: finds clips for what is said, adds only the chosen ones, under the captions, one undo', (t) async {
+    final asked = <Map<String, dynamic>>[];
+    Map<String, dynamic> film(int n) => {'id': 'pixabay-$n', 'url': 'https://x/$n.mp4', 'width': 720, 'height': 1280, 'bytes': 9, 'seconds': 9, 'thumb': '', 'by': 'Mia', 'page': 'https://p/$n', 'from': 'Pixabay'};
+    connected((path, body) async {
+      asked.add(body);
+      return {
+        'moments': [
+          {'start': 1.0, 'seconds': 2.0, 'search': 'sea waves', 'clips': [film(1), film(2)]},
+          {'start': 4.0, 'seconds': 2.0, 'search': 'old city', 'clips': [film(3)]},
+        ]
+      };
+    });
+    final stand = StudioServer.stand!;
+    StudioServer.stand = (m, p, j) async => {...await stand(m, p, j), if (p == 'status') 'footage': true};
+    await start(t);
+    await tool(t, 'Captions');
+    await t.tap(find.text('Create captions'));
+    await settle(t);
+    await t.tap(find.bySemanticsLabel('Done').first);
+    await settle(t);
+    final before = saved();
+    await t.tap(find.bySemanticsLabel('AI Agent'));
+    await settle(t);
+    await t.dragUntilVisible(find.text('Make a new video or picture'), find.text('Make it faster and add music'), const Offset(0, -60));
+    await settle(t);
+    await t.tap(find.text('Make a new video or picture'));
+    await settle(t);
+    await t.scrollUntilVisible(find.text('Add B-roll'), 80, scrollable: find.descendant(of: find.byKey(const ValueKey('create')), matching: find.byType(Scrollable)).first);
+    await settle(t);
+    await t.tap(find.text('Add B-roll'));
+    await settle(t);
+    await t.tap(find.text('Find clips'));
+    await settle(t);
+    expect(((asked.single['lines'] as List).first as Map)['text'], contains('Ciao'));
+    expect(find.textContaining('sea waves'), findsOneWidget);
+    expect(jsonEncode(saved().json['tracks']), jsonEncode(before.json['tracks'])); // nothing yet
+    await t.tap(find.bySemanticsLabel('Another clip'));
+    await t.tap(find.byType(Checkbox).last);
+    await settle(t);
+    await t.runAsync(() async {
+      await t.tap(find.text('Add 1 clip'));
+      await Future<void>.delayed(const Duration(milliseconds: 300));
+    });
+    await settle(t);
+    final p = saved(), k = p.layers[1].clips.single;
+    expect((p.layers[1].kind, k.source.split('/').last, k.muted, k.startUs, k.durationUs), ('overlay', 'broll_pixabay-2.mp4', true, 1000000, 2000000));
+    expect(p.layers.skip(2).any((l) => l.kind == 'text'), isTrue); // the captions stay on top
+    await t.dragUntilVisible(find.textContaining('Mia on Pixabay'), find.byKey(const ValueKey('films')), const Offset(0, -60));
+    await t.tap(find.byTooltip('Undo'));
+    await settle(t);
+    expect(jsonEncode(saved().json['tracks']), jsonEncode(before.json['tracks']));
+    await close(t);
+  });
+
+  testWidgets('cloud backup: sends every file, restores as a new project, never overwrites', (t) async {
+    final there = <String, dynamic>{}, sent = <String>[];
+    connected((path, body) async => const {});
+    final stand = StudioServer.stand!;
+    StudioServer.standUpload = (url, data) async => sent.add('$url ${data.length}');
+    StudioServer.stand = (m, p, j) async {
+      if (p == 'status') return stand(m, p, j);
+      final id = p.split('/').elementAtOrNull(1), b = (jsonDecode(jsonEncode(j ?? const <String, dynamic>{})) as Map).cast<String, dynamic>();
+      if (p == 'cloud') {
+        return {'ready': true, 'missing': const <String>[], 'bytes': 10, 'room': 1000, 'projects': [for (final e in there.entries) {'id': e.key, 'title': (e.value as Map)['title'], 'edited': (e.value as Map)['edited'], 'bytes': 10}]};
+      }
+      if (p.endsWith('/start')) return {'send': [for (final f in b['files'] as List) {'name': (f as Map)['name'], 'url': 'https://put/${f['name']}'}]};
+      if (p.endsWith('/finish')) there[id!] = b;
+      if (m == 'GET') return {'draft': (there[id] as Map)['draft'], 'files': [for (final f in (there[id] as Map)['files'] as List) {'name': (f as Map)['name'], 'url': 'https://get/x'}]};
+      if (m == 'DELETE') there.remove(id);
+      return const {};
+    };
+    await start(t);
+    final first = saved();
+    await t.tap(find.byTooltip('Close project'));
+    await settle(t);
+    await t.tap(find.text('Projects'));
+    await settle(t);
+    await t.tap(find.text('Cloud backup'));
+    await settle(t);
+    expect(find.text('Not in the cloud'), findsOneWidget);
+    Future<void> slowly(Finder f) async {
+      await t.runAsync(() async {
+        await t.tap(f);
+        await Future<void>.delayed(const Duration(milliseconds: 300));
+      });
+      await settle(t);
+    }
+
+    await t.tap(find.text('Back up'));
+    await settle(t);
+    expect(sent, isEmpty); // asks first
+    await slowly(find.text('Send it'));
+    expect(sent.length, greaterThanOrEqualTo(2));
+    expect(sent.first, endsWith(' 5'));
+    expect(jsonEncode(there.values.single), isNot(contains('content://')));
+    expect(find.text('Saved in the cloud'), findsWidgets);
+    await slowly(find.text('Restore'));
+    final all = Directory('${dir.path}/projects').listSync().whereType<Directory>().toList()..sort((a, b) => a.path.compareTo(b.path));
+    expect(all, hasLength(2));
+    final back = Project.fromJson(jsonDecode(File('${all.last.path}/draft.json').readAsStringSync()) as Map<String, dynamic>);
+    expect([for (final c in back.clips) (c.startUs, c.durationUs)], [for (final c in first.clips) (c.startUs, c.durationUs)]);
+    expect(back.clips.every((c) => c.source.startsWith('file://${all.last.path}/') && File(Uri.parse(c.source).toFilePath()).existsSync()), isTrue);
+    await t.pump(const Duration(seconds: 4));
+    await t.tap(find.bySemanticsLabel('Delete backup'));
+    await settle(t);
+    await t.tap(find.text('Delete'));
+    await settle(t);
+    expect(there, isEmpty);
+    await close(t);
+  });
+
+  testWidgets('signing in happens in the browser; only the phone that began can finish it', (t) async {
+    var asked = const <String, dynamic>{};
+    connected((path, body) async {
+      if (path == 'signin') return {'google': true};
+      if (path == 'signin/token') {
+        asked = body;
+        return {'session': 's.xyz', 'email': 'ann@example.com'};
+      }
+      return const {};
+    });
+    link = 'cutvex://signin?code=stranger'; // nobody was signing in: ignored
+    await start(t);
+    Map<String, dynamic> settings() => jsonDecode(File('${dir.path}/settings.json').readAsStringSync()) as Map<String, dynamic>;
+    expect(settings()['password'], 'p');
+    await t.tap(find.bySemanticsLabel('AI Agent'));
+    await settle(t);
+    await t.tap(find.bySemanticsLabel('AI settings'));
+    await settle(t);
+    await t.tap(find.textContaining('sign in with Google'));
+    await settle(t);
+    expect(opened.single, startsWith('https://x.example/v1/signin/start?challenge=print-of-'));
+    link = 'cutvex://signin?code=abc.def';
+    t.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    t.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await settle(t);
+    expect(asked['code'], 'abc.def');
+    expect((asked['verifier'] as String).length, greaterThanOrEqualTo(43));
+    expect((settings()['password'], settings()['account'], settings()['signingIn']), ('s.xyz', 'ann@example.com', null));
+    expect(find.text('Signed in as ann@example.com'), findsWidgets);
+    await t.pump(const Duration(seconds: 4));
+    await t.tap(find.text('Sign out'));
+    await settle(t);
+    expect(settings().containsKey('password'), isFalse);
     await close(t);
   });
 

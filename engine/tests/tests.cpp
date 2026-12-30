@@ -339,6 +339,14 @@ static void pasting() {
   CHECK(err(e, "pasteClips", {{"clips", {{{"id", "x"}}}}}) == "BAD_PARAM" && err(e, "copyClips", {{"clipIds", json::array()}}) == "BAD_PARAM");
   (void)d;
 }
+static void underTexts() {
+  CutvexEngine e; const json film{{"type", "video"}, {"source", "b.mp4"}, {"width", 9}, {"height", 16}, {"sourceDurationSec", 5}, {"durationSec", 2}, {"underTexts", true}};
+  ok(e, "addClip", {{"type", "video"}, {"source", "a.mp4"}, {"width", 9}, {"height", 16}, {"sourceDurationSec", 20}});
+  ok(e, "addClip", {{"type", "text"}, {"text", "Hi"}, {"startSec", 1}, {"durationSec", 8}});
+  auto at = [&](double s) { json f = film; f["startSec"] = s; return ok(e, "addClip", f)["trackIndex"]; };
+  CHECK(at(1) == 1 && at(4) == 1); auto p = e.snapshot(); CHECK(p.tracks.size() == 3 && p.tracks[1].kind == "overlay" && p.tracks[1].clips.size() == 2 && p.tracks[2].kind == "text");
+  CHECK(at(2) == 1); p = e.snapshot(); CHECK(p.tracks.size() == 4 && p.tracks[1].clips.size() == 1 && p.tracks[3].kind == "text");
+}
 static void timing(const fs::path& dir) {
   using C = std::chrono::steady_clock;
   CutvexEngine e; e.open((dir / "big.json").string());
@@ -357,7 +365,7 @@ static void timing(const fs::path& dir) {
 }
 int main(int argc, char** argv) {
   char t[] = "/tmp/cutvexXXXXXX"; fs::path dir = mkdtemp(t);
-  timeline(); speedReverseKeyframes(); transitions(); removingKeyframes(); panels(); pasting(); overlaysAndCuts(); sound(); captionHoles(); looks(); agent(); persistence(dir);
+  timeline(); speedReverseKeyframes(); transitions(); removingKeyframes(); panels(); pasting(); overlaysAndCuts(); sound(); captionHoles(); underTexts(); looks(); agent(); persistence(dir);
   random(argc > 1 ? unsigned(std::atoi(argv[1])) : 200); timing(dir);
   fs::remove_all(dir);
   std::printf("%d checks, %d failures\n", checks, failures);

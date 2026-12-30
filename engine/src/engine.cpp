@@ -110,7 +110,12 @@ json addClip(Ctx& c) {
   else if (k.type == "text" || k.type == "sticker" || k.type == "adjust") start = p.playheadUs;
 
   size_t ti = 0;
-  if (a.contains("trackIndex")) {
+  if (a.value("underTexts", false) && start && kindFor(k.type) == "overlay") {
+    // Right above the main track: captions, stickers and pictures stay on top of it.
+    if (p.tracks.size() < 2 || p.tracks[1].kind != "overlay" || !isFree(p.tracks[1], *start, *start + k.durationUs()))
+      insertAt(p.tracks, 1, Track{"overlay", false, false, {}});
+    ti = 1;
+  } else if (a.contains("trackIndex")) {
     ti = a["trackIndex"].get<size_t>();
     if (ti > p.tracks.size()) fail("TRACK_NOT_FOUND", "no such track");
     if (ti == p.tracks.size()) p.tracks.push_back({kindFor(k.type), false, false, {}});
@@ -550,6 +555,7 @@ const std::vector<Command>& commands() {
       {"durationSec", "number", "Length to use", false, 0.016, kMaxSeconds}, {"hasAudio", "boolean", "Whether a video has sound"},
       track, {"index", "integer", "Position on the main track", false, 0, 100000},
       {"startSec", "number", "Start time on any track above 0", false, 0, kMaxSeconds},
+      {"underTexts", "boolean", "With startSec: lay it right above the main track, below texts and other layers"},
       {"style", "object", "Text style, passed to the text renderer"}}, addClip},
     {"deleteClip", "Remove a clip. The main track closes the gap by itself.", Kind::Edit, {id}, [](Ctx& c) -> json {
        auto r = clipArg(c); eraseAt(c.p.tracks[r.track].clips, r.index); c.p.relayout(); return json::object(); }},

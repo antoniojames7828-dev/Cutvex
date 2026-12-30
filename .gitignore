@@ -1,1 +1,6 @@
 __pycache__/
+
+# Signing keys never belong here.
+*.p12
+*.jks
+*.keystore

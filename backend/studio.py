@@ -5,7 +5,6 @@ answers 503 and says which setting it needs. It never returns made-up results.
 """
 import asyncio
 import base64
-import hmac
 import json
 import os
 import re
@@ -13,10 +12,12 @@ import time
 from typing import Literal
 
 import httpx
-from fastapi import APIRouter, Depends, Header, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field, ValidationError
 
+import cloud
 import limits
+from accounts import signed_in
 from models import MODELS, awake, chain, find, key, locked, missing, public, rest, resting, until_reset, wake, wake_all
 
 router = APIRouter(prefix="/v1")
@@ -48,17 +49,6 @@ def model(kind: str, wanted: str = "") -> dict:
     if gone := missing(m):
         raise HTTPException(503, f"This tool is not set up yet. The server needs {', '.join(gone)}.")
     return m
-
-
-def signed_in(authorization: str = Header("")) -> None:
-    """Without a password anyone who finds the address could spend your AI credit."""
-    token = key("APP_TOKEN")
-    if not token:
-        raise HTTPException(503, "Set APP_TOKEN on the server first.")
-    if len(token) < 10:
-        raise HTTPException(503, "The password on the server (APP_TOKEN) is too short. Use at least 10 letters and numbers.")
-    if not hmac.compare_digest(authorization.encode(), f"Bearer {token}".encode()):
-        raise HTTPException(401, "The server password in the app is wrong.")
 
 
 USED_UP = "The free AI pictures of today are used up. They start again at midnight UTC. Your own photos and editing by hand always work."
@@ -198,7 +188,7 @@ def fal() -> dict:
 
 @router.get("/status", dependencies=[Depends(signed_in)])
 def status():
-    return {"models": [public(m) for m in MODELS]}
+    return {"models": [public(m) for m in MODELS], "footage": bool(key("PIXABAY_API_KEY") or key("PEXELS_API_KEY")), "cloud": not cloud.missing()}
 
 
 @router.post("/test", dependencies=[Depends(signed_in), Depends(limits.text)])
@@ -231,6 +221,22 @@ async def test():
         except httpx.HTTPError:
             line["problem"] = "it could not be reached"
         line["ms"] = round((time.monotonic() - began) * 1000)
+    more = []
+    if key("PIXABAY_API_KEY") or key("PEXELS_API_KEY"):
+        from extras import footage
+        try:
+            await footage("sea", True)
+            more.append(("Free footage", "Pixabay" if key("PIXABAY_API_KEY") else "Pexels", ""))
+        except HTTPException as e:
+            more.append(("Free footage", "Pixabay" if key("PIXABAY_API_KEY") else "Pexels", str(e.detail)))
+    if not cloud.missing():
+        try:
+            await cloud.write("usage/test.json", {"ok": True})
+            ok = await cloud.read("usage/test.json") == {"ok": True}
+            more.append(("Cloud backup", "your storage", "" if ok else "it does not keep what is sent"))
+        except cloud.CloudError as e:
+            more.append(("Cloud backup", "your storage", str(e)))
+    out += [{"id": n, "kind": "more", "name": n, "company": c, "missing": [], "works": not p, "problem": p, "ms": 0} for n, c, p in more]
     return {"results": out}
 
 

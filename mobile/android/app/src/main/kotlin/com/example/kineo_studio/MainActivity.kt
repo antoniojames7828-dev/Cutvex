@@ -36,6 +36,21 @@ class MainActivity : FlutterActivity() {
         return s.engine
     }
 
+    override fun onCreate(savedInstanceState: android.os.Bundle?) {
+        keep(intent)
+        super.onCreate(savedInstanceState)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        keep(intent)
+        super.onNewIntent(intent)
+    }
+
+    private fun keep(intent: Intent?) {
+        val d = intent?.data ?: return
+        if (d.scheme == "cutvex") Sending.link = d.toString()
+    }
+
     override fun onDestroy() {
         val closing = isFinishing && studio?.library?.activity === this
         super.onDestroy()

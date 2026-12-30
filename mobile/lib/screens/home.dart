@@ -10,6 +10,7 @@ import '../core/media.dart';
 import '../core/project.dart' as p;
 import '../core/template_kit.dart';
 import 'editor.dart';
+import 'backup_screen.dart';
 import 'gallery.dart';
 import 'templates_screen.dart';
 import 'tools_screen.dart';
@@ -21,7 +22,37 @@ class HomeScreen extends StatefulWidget {
   State<HomeScreen> createState() => _HomeScreenState();
 }
 
-class _HomeScreenState extends State<HomeScreen> {
+class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _signedIn();
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) _signedIn();
+  }
+
+  /// The browser may just have come back from signing in.
+  Future<void> _signedIn() async {
+    try {
+      final said = await _s.finishSignIn();
+      if (said != null && mounted) toast(context, said);
+    } on PlatformException catch (_) {
+      // Nobody was signing in.
+    } on MissingPluginException catch (_) {
+      // Tests have no Android behind them.
+    }
+  }
+
   int _tab = 0;
   bool _picking = false;
   AppState get _s => widget.state;
@@ -254,8 +285,14 @@ class _HomeScreenState extends State<HomeScreen> {
   // ------------------------------------------------------------- Projects
 
   Widget _projects(Look k) => ListView(padding: const EdgeInsets.fromLTRB(16, 20, 16, 24), children: [
-        _title('Projects', k),
-        const SizedBox(height: 14),
+        Row(children: [
+          Expanded(child: _title('Projects', k)),
+          TextButton.icon(
+              onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => BackupScreen(_s))),
+              icon: const Icon(Icons.cloud_outlined, size: 19),
+              label: const Text('Cloud backup')),
+        ]),
+        const SizedBox(height: 8),
         if (_s.drafts.isEmpty)
           Text('No projects yet. Start one with New Video in Studio.', style: TextStyle(color: k.dim))
         else

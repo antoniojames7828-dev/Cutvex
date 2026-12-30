@@ -127,6 +127,76 @@ jobs:
       - name: Show download link
         run: echo "### [Download cutvex-${{ github.run_number }}.apk](${{ steps.upload.outputs.artifact-url }})" >> "$GITHUB_STEP_SUMMARY"
 
+  # The version for an app shop, only when a commit message says [store]. It is signed with the permanent key from the repository's
+  # secrets STORE_KEY and STORE_KEY_PASSWORD. Without them it is built and checked with a key that is thrown away, and not kept.
+  store:
+    if: contains(github.event.head_commit.message, '[store]')
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      CUTVEX_STORE: '1'
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v5
+        with: { distribution: temurin, cache: gradle, java-version: '17' }
+      - uses: subosito/flutter-action@v2
+        with: { flutter-version: '3.27.0', channel: 'stable', cache: true }
+      - name: The key
+        env:
+          STORE_KEY: ${{ secrets.STORE_KEY }}
+          STORE_PW: ${{ secrets.STORE_KEY_PASSWORD }}
+        run: |
+          umask 077; F=$RUNNER_TEMP/store.p12
+          if [ -n "$STORE_KEY" ] && [ -n "$STORE_PW" ]; then
+            printf %s "$STORE_KEY" | base64 -d > "$F"; echo "STORE_KEY_PASSWORD=$STORE_PW" >> "$GITHUB_ENV"; echo "REAL_KEY=yes" >> "$GITHUB_ENV"
+          else
+            PW=$(openssl rand -hex 16); echo "::add-mask::$PW"; keytool -genkeypair -storetype PKCS12 -keystore "$F" -storepass "$PW" -alias cutvex -keyalg RSA -keysize 2048 -validity 2 -dname "CN=Thrown away"
+            echo "STORE_KEY_PASSWORD=$PW" >> "$GITHUB_ENV"; echo "REAL_KEY=no" >> "$GITHUB_ENV"
+          fi
+          echo "STORE_KEY_FILE=$F" >> "$GITHUB_ENV"
+      - run: tools/get_speech_model.sh
+      - name: Build
+        working-directory: mobile
+        run: |
+          flutter pub get
+          MORE="--release --build-number=${{ github.run_number }} --dart-define=CUTVEX_SERVER=https://cutvex-server.onrender.com"
+          flutter build appbundle $MORE || (sleep 60 && flutter build appbundle $MORE)
+          flutter build apk $MORE --target-platform android-x64
+          cp build/app/outputs/bundle/release/app-release.aab ../cutvex-store-${{ github.run_number }}.aab
+          cp build/app/outputs/flutter-apk/app-release.apk ../store-emulator.apk
+      - name: What a shop looks at
+        run: |
+          keytool -printcert -jarfile cutvex-store-*.aab | grep -E "Owner|SHA256:"
+          A=$(ls -d $ANDROID_HOME/build-tools/* | sort -V | tail -1); $A/aapt2 dump badging store-emulator.apk | grep -E "^package|targetSdk|uses-permission"
+          mkdir so && cd so && unzip -q ../cutvex-store-*.aab 'base/lib/*'; BAD=0
+          # Google Play wants every library ready for memory pages of 16 KB.
+          for f in $(find . -path '*64*' -name '*.so'); do P=$(readelf -lW $f | awk '$1=="LOAD"{print $NF}' | sort -u | head -1); echo "$P $f"; [ $((P)) -ge 16384 ] || BAD=1; done
+          test $BAD = 0 || echo "::warning::some libraries are not ready for 16 KB pages"
+      - name: Keep the signed bundle
+        if: env.REAL_KEY == 'yes'
+        uses: actions/upload-artifact@v7
+        with: { path: 'cutvex-store-*.aab', archive: false }
+      - name: Allow the emulator to use KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      - name: Try it on Android 16
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 36
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          cores: 4
+          ram-size: 4096M
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
+          script: |
+            command -v ffmpeg || (sudo apt-get update -q && sudo apt-get install -yq ffmpeg)
+            APP_ID=com.cutvex.editor python3 tools/phone_test.py store-emulator.apk
+      - name: Show screenshots in the log
+        if: always()
+        run: test -d phone-test && pip install -q pillow && python3 tools/contact_sheet.py phone-test || true
+
   # Which phone tests run: all of them, or only those a commit message names, as in "[only speed_test tools_test]".
   plan:
     runs-on: ubuntu-latest
@@ -139,7 +209,7 @@ jobs:
         run: |
           python3 - <<'P' >> "$GITHUB_OUTPUT"
           import json, os, re
-          every = [("phone_test", ""), ("feature_test", ""), ("panels_test", ""), ("tools_test", ""), ("speed_test", ""), ("styles_test", ""), ("sound_test", ""), ("seam_test", ""), ("seam_test", "light"), ("caption_test", ""), ("caption_test", "light"), ("frame_test", "light"), ("copy_test", "light"), ("words_test", "light"), ("partly_test", "sound"), ("partly_test", "picture"), ("partly_test", "edit"), ("export_test", "light"), ("new_test", "templates"), ("new_test", "editing"), ("new_test", "agent")]
+          every = [("phone_test", ""), ("feature_test", ""), ("panels_test", ""), ("tools_test", ""), ("speed_test", ""), ("styles_test", ""), ("sound_test", ""), ("seam_test", ""), ("seam_test", "light"), ("caption_test", ""), ("caption_test", "light"), ("frame_test", "light"), ("copy_test", "light"), ("words_test", "light"), ("partly_test", "sound"), ("partly_test", "picture"), ("partly_test", "edit"), ("export_test", "light"), ("net_test", ""), ("new_test", "templates"), ("new_test", "editing"), ("new_test", "agent")]
           only = re.search(r"\[only ([\w ]+)\]", os.environ.get("MESSAGE") or "")
           names = only.group(1).split() if only else None
           print("tests=" + json.dumps([{"test": t, "part": p} for t, p in every if names is None or t in names or p and p in names]))

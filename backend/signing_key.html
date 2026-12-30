@@ -1,0 +1,80 @@
+<!DOCTYPE html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Cutvex signing key</title>
+<style>
+body{font:17px/1.45 system-ui,sans-serif;background:#0d0e12;color:#eee;max-width:640px;margin:0 auto;padding:22px}
+h1{font-size:24px}h2{font-size:18px;margin-top:30px}
+button,a.b{display:inline-block;font:inherit;font-weight:600;background:#4f8cff;color:#000;border:0;border-radius:12px;padding:12px 18px;margin:6px 0;text-decoration:none}
+button:disabled{opacity:.45}code{background:#22242d;padding:2px 6px;border-radius:6px}
+.w{border:1.5px solid #ffb86b;border-radius:14px;padding:12px 16px}#out[hidden]{display:none}
+</style>
+<h1>The permanent key of your app</h1>
+<p>This page makes the key inside your browser. Nothing is sent anywhere: the page is not allowed to use the network.</p>
+<p class="w"><b>Do this once.</b> Do not send the key or its password to anybody, also not to a helper or a chat.</p>
+<button id="go">Make my key</button> <span id="busy"></span>
+<div id="out" hidden>
+<h2>1. Keep a copy</h2>
+<p>Save the file and write down the password. Keep both in a safe place, for example your Google Drive and a note.</p>
+<a class="b" id="file" download="cutvex-store-key.p12">Save the key file</a>
+<p>Password: <code id="pw"></code></p>
+<h2>2. Give them to GitHub</h2>
+<p>Open your Cutvex page on GitHub, then <b>Settings</b>, <b>Secrets and variables</b>, <b>Actions</b>, <b>New repository secret</b>. Make two:</p>
+<p>Name <code>STORE_KEY</code><br><button data-n="key">Copy the secret</button></p>
+<p>Name <code>STORE_KEY_PASSWORD</code><br><button data-n="pw">Copy the secret</button></p>
+<p>GitHub hides them at once. Nobody can read them there again, not even you.</p>
+<p>Fingerprint of the key (not secret): <code id="print" style="word-break:break-all"></code></p>
+</div>
+<script>
+/*make*/
+const subtle = crypto.subtle, enc = new TextEncoder();
+const cat = (...a) => { const o = new Uint8Array(a.reduce((n, x) => n + x.length, 0)); let i = 0; for (const x of a) { o.set(x, i); i += x.length; } return o; };
+const tlv = (t, ...c) => { const b = cat(...c), n = b.length; return cat(Uint8Array.from(n < 128 ? [t, n] : n < 256 ? [t, 129, n] : n < 65536 ? [t, 130, n >> 8, n & 255] : [t, 131, n >> 16, n >> 8 & 255, n & 255]), b); };
+const seq = (...c) => tlv(48, ...c), set = (...c) => tlv(49, ...c), oct = b => tlv(4, b), nul = Uint8Array.of(5, 0), ctx = (n, ...c) => tlv(160 + n, ...c);
+const int = v => { let b = v instanceof Uint8Array ? v : Uint8Array.from((v.toString(16).length % 2 ? '0' : '').concat(v.toString(16)).match(/../g), h => parseInt(h, 16)); while (b.length > 1 && !b[0] && b[1] < 128) b = b.slice(1); return tlv(2, b[0] > 127 ? cat(Uint8Array.of(0), b) : b); };
+const oid = s => { const p = s.split('.').map(Number), o = [p[0] * 40 + p[1]]; for (let n of p.slice(2)) { const g = [n & 127]; while (n >= 128) { n = Math.floor(n / 128); g.unshift(n & 127 | 128); } o.push(...g); } return tlv(6, Uint8Array.from(o)); };
+const bmp = s => Uint8Array.from([...s].flatMap(c => [c.charCodeAt(0) >> 8, c.charCodeAt(0) & 255]));
+const sha = async b => new Uint8Array(await subtle.digest('SHA-256', b)), rnd = n => crypto.getRandomValues(new Uint8Array(n));
+// The way PKCS #12 makes the key of its seal from a password (RFC 7292, appendix B).
+async function seal(pw, salt, rounds) {
+  const v = 64, fill = b => { const o = new Uint8Array(Math.ceil(b.length / v) * v); for (let i = 0; i < o.length; i++) o[i] = b[i % b.length]; return o; };
+  let a = cat(new Uint8Array(v).fill(3), fill(salt), fill(cat(bmp(pw), new Uint8Array(2))));
+  for (let i = 0; i < rounds; i++) a = await sha(a);
+  return a;
+}
+async function make(name, password) {
+  const pair = await subtle.generateKey({name: 'RSASSA-PKCS1-v1_5', modulusLength: 4096, publicExponent: Uint8Array.of(1, 0, 1), hash: 'SHA-256'}, true, ['sign', 'verify']);
+  const pkcs8 = new Uint8Array(await subtle.exportKey('pkcs8', pair.privateKey)), spki = new Uint8Array(await subtle.exportKey('spki', pair.publicKey));
+  const who = seq(set(seq(oid('2.5.4.3'), tlv(12, enc.encode(name))))), rsa = seq(oid('1.2.840.113549.1.1.11'), nul), now = new Date();
+  const day = (y, d) => tlv(23, enc.encode(String(y % 100).padStart(2, '0') + d + '000000Z')), serial = rnd(8); serial[0] = serial[0] & 127 | 1;
+  const md = String(now.getUTCMonth() + 1).padStart(2, '0') + String(Math.min(28, now.getUTCDate())).padStart(2, '0');
+  const y1 = now.getUTCFullYear(), to = Math.min(2049, y1 + 30);
+  const tbs = seq(ctx(0, int(2)), int(serial), rsa, who, seq(day(y1, md), day(to, md)), who, spki);
+  const cert = seq(tbs, rsa, tlv(3, Uint8Array.of(0), new Uint8Array(await subtle.sign('RSASSA-PKCS1-v1_5', pair.privateKey, tbs))));
+  const salt = rnd(20), iv = rnd(16), rounds = 100000;
+  const k = await subtle.deriveKey({name: 'PBKDF2', salt, iterations: rounds, hash: 'SHA-256'}, await subtle.importKey('raw', enc.encode(password), 'PBKDF2', false, ['deriveKey']), {name: 'AES-CBC', length: 256}, false, ['encrypt']);
+  const hidden = new Uint8Array(await subtle.encrypt({name: 'AES-CBC', iv}, k, pkcs8));
+  const pbes = seq(oid('1.2.840.113549.1.5.13'), seq(seq(oid('1.2.840.113549.1.5.12'), seq(oct(salt), int(rounds), int(32), seq(oid('1.2.840.113549.2.9'), nul))), seq(oid('2.16.840.1.101.3.4.1.42'), oct(iv))));
+  const print = await sha(cert), tag = set(seq(oid('1.2.840.113549.1.9.20'), set(tlv(30, bmp('cutvex')))), seq(oid('1.2.840.113549.1.9.21'), set(oct(print.slice(0, 20)))));
+  const data = b => seq(oid('1.2.840.113549.1.7.1'), ctx(0, oct(b)));
+  const safe = seq(data(seq(seq(oid('1.2.840.113549.1.12.10.1.2'), ctx(0, seq(pbes, oct(hidden))), tag))),
+    data(seq(seq(oid('1.2.840.113549.1.12.10.1.3'), ctx(0, seq(oid('1.2.840.113549.1.9.22.1'), ctx(0, oct(cert)))), tag))));
+  const ms = rnd(20), mr = 10000, mk = await subtle.importKey('raw', await seal(password, ms, mr), {name: 'HMAC', hash: 'SHA-256'}, false, ['sign']);
+  const mac = new Uint8Array(await subtle.sign('HMAC', mk, safe));
+  return {file: seq(int(3), data(safe), seq(seq(seq(oid('2.16.840.1.101.3.4.2.1'), nul), oct(mac)), oct(ms), int(mr))), print: [...print].map(x => x.toString(16).padStart(2, '0').toUpperCase()).join(':')};
+}
+function word(n) { const l = 'abcdefghjkmnpqrstuvwxyzABCDEFGHJKMNPQRSTUVWXYZ23456789'; let o = ''; while (o.length < n) { const b = rnd(1)[0]; if (b < 256 - 256 % l.length) o += l[b % l.length]; } return o; }
+/*end*/
+const $ = id => document.getElementById(id), kept = {};
+$('go').onclick = async () => {
+  $('go').disabled = true; $('busy').textContent = 'One moment...';
+  try {
+    kept.pw = word(24); const r = await make('Cutvex Editor', kept.pw);
+    let s = ''; for (const b of r.file) s += String.fromCharCode(b); kept.key = btoa(s);
+    $('file').href = URL.createObjectURL(new Blob([r.file], {type: 'application/x-pkcs12'})); $('pw').textContent = kept.pw; $('print').textContent = r.print; $('out').hidden = false; $('busy').textContent = '';
+  } catch (e) { $('busy').textContent = 'This browser cannot do it. Try Chrome. ' + e.message; $('go').disabled = false; }
+};
+document.querySelectorAll('[data-n]').forEach(b => b.onclick = async () => { await navigator.clipboard.writeText(kept[b.dataset.n]); b.textContent = 'Copied'; });
+</script>
+</html>

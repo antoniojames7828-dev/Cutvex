@@ -21,6 +21,9 @@ class StudioServer {
 
   bool get isSet => address.isNotEmpty && password.isNotEmpty;
 
+  /// Signed in with an account, instead of the password of the server's owner.
+  bool get account => password.startsWith('s.');
+
   /// Stands in for the network in tests.
   static Future<Map<String, dynamic>> Function(String method, String path, Object? json)? stand;
 
@@ -75,10 +78,79 @@ class StudioServer {
   }
 
   /// The models of the server, with what they cost and what is still missing.
-  Future<List<AiModel>> status() async => [
-        for (final m in (await _send('GET', 'status'))['models'] as List? ?? const [])
-          AiModel.fromJson((m as Map).cast<String, dynamic>())
+  Future<List<AiModel>> status() async => (await look()).models;
+
+  /// The same, and whether free footage and the cloud backup are set up.
+  Future<({List<AiModel> models, bool footage, bool cloud})> look() async {
+    final r = await _send('GET', 'status');
+    return (
+      models: [for (final m in r['models'] as List? ?? const []) AiModel.fromJson((m as Map).cast<String, dynamic>())],
+      footage: r['footage'] == true,
+      cloud: r['cloud'] == true
+    );
+  }
+
+  /// Whether people can sign in with Google here.
+  Future<bool> signsIn() async => (await _send('GET', 'signin'))['google'] == true;
+
+  /// Changes the code from the browser for a session. Only the phone that began knows the [verifier].
+  Future<({String session, String email})> exchange(String code, String verifier) async {
+    final r = await _send('POST', 'signin/token', json: {'code': code, 'verifier': verifier});
+    return (session: r['session'] as String, email: r['email'] as String);
+  }
+
+  Future<Map<String, dynamic>> me() => _send('GET', 'me');
+  /// Tells the maker of the app about a bad result of the AI.
+  Future<void> report(String text) => _send('POST', 'report', json: {'text': text});
+  Future<void> deleteMe() => _send('DELETE', 'me');
+
+  /// Moments of what is said that are better shown, each with free clips to choose from.
+  Future<List<Map<String, dynamic>>> broll(List<({double start, double end, String text})> lines, bool tall, String model) async => [
+        for (final m in (await _send('POST', 'broll', json: {
+          'lines': [for (final l in lines) {'start': l.start, 'end': l.end, 'text': l.text}], 'tall': tall, 'model': model,
+        }))['moments'] as List)
+          (m as Map).cast<String, dynamic>()
       ];
+
+  Future<Map<String, dynamic>> cloud() => _send('GET', 'cloud');
+  Future<Map<String, dynamic>> cloudStart(String project, List<Map<String, Object>> files) => _send('POST', 'cloud/$project/start', json: {'files': files});
+  Future<void> cloudFinish(String project, Map<String, Object?> what) => _send('POST', 'cloud/$project/finish', json: what);
+  Future<Map<String, dynamic>> cloudFetch(String project) => _send('GET', 'cloud/$project');
+  Future<void> cloudDelete(String project) => _send('DELETE', 'cloud/$project');
+
+  /// Sends one file to the address the server signed, piece by piece.
+  static Future<void> upload(String url, int bytes, Future<List<int>> Function(int at, int length) read, void Function(int sent) onSent) async {
+    if (standUpload != null) return standUpload!(url, await read(0, bytes));
+    final uri = Uri.parse(url);
+    if (uri.scheme != 'https' && uri.host != '10.0.2.2') throw const ServerException('The cloud storage has an unsafe address.');
+    final client = HttpClient()..connectionTimeout = const Duration(seconds: 20);
+    try {
+      final q = await client.putUrl(uri);
+      q.contentLength = bytes;
+      q.headers.set('content-type', 'application/octet-stream');
+      Stream<List<int>> parts() async* {
+        for (var at = 0; at < bytes;) {
+          final p = await read(at, 512 * 1024);
+          if (p.isEmpty) throw const ServerException('A file changed while it was being sent. Please try again.');
+          yield p;
+          onSent(at += p.length);
+        }
+      }
+
+      await q.addStream(parts());
+      final r = await q.close().timeout(const Duration(minutes: 2));
+      await r.drain<void>();
+      if (r.statusCode >= 300) throw ServerException('The cloud storage did not take a file (${r.statusCode}).');
+    } on TimeoutException {
+      throw const ServerException('The cloud storage took too long to answer. Please try again.');
+    } on IOException {
+      throw const ServerException('The connection was lost. Try again: files that arrived are not sent twice.');
+    } finally {
+      client.close(force: true);
+    }
+  }
+
+  static Future<void> Function(String url, List<int> data)? standUpload;
 
   /// Asks every model that has a key for one word.
   Future<List<ModelCheck>> test() async => [
@@ -138,7 +210,7 @@ class StudioServer {
 
   static Duration pause = const Duration(seconds: 5);
 
-  static Future<void> download(String url, File to) async {
+  static Future<void> download(String url, File to, [void Function(int bytes)? onGot]) async {
     if (url.startsWith('data:image/')) {
       to.writeAsBytesSync(base64Decode(url.substring(url.indexOf(',') + 1)));
       return;
@@ -153,7 +225,18 @@ class StudioServer {
     try {
       final r = await (await client.getUrl(uri)).close();
       if (r.statusCode != 200) throw const ServerException('The result could not be downloaded.');
-      await r.pipe(to.openWrite());
+      final out = to.openWrite();
+      try {
+        await for (final p in r) {
+          out.add(p);
+          onGot?.call(p.length);
+          // Not faster than the phone can write, or a large video would fill its memory.
+          await out.flush();
+        }
+      } finally {
+        await out.close();
+      }
+      if (r.contentLength > 0 && to.lengthSync() != r.contentLength) throw const ServerException('The download was cut off. Please try again.');
     } on IOException {
       throw const ServerException('The result could not be downloaded.');
     } finally {

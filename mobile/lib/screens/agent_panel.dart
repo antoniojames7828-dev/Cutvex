@@ -5,6 +5,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../core/agent.dart';
+import '../core/app_state.dart';
+import '../core/broll.dart';
 import '../core/creation.dart';
 import '../core/editor_controller.dart';
 import '../core/look.dart';
@@ -21,7 +23,7 @@ class AgentPanel extends StatefulWidget {
   final AgentChat chat;
   final Creation creation;
 
-  /// 0 conversation, 1 create, 2 server.
+  /// 0 conversation, 1 create, 2 server, 3 B-roll.
   final int start;
   const AgentPanel({super.key, required this.controller, required this.chat, required this.creation, this.start = 0});
   @override
@@ -54,13 +56,14 @@ class _AgentPanelState extends State<AgentPanel> {
             else
               IconButton(onPressed: () => _to(0), icon: const Icon(Icons.arrow_back_rounded, semanticLabel: 'Back to the AI')),
             Expanded(
-                child: Text(const ['AI', 'Create with AI', 'AI settings'][_page],
+                child: Text(const ['AI', 'Create with AI', 'AI settings', 'B-roll'][_page],
                     maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700))),
             if (_page == 0) IconButton(onPressed: () => _to(2), icon: Icon(Icons.settings_outlined, size: 21, color: Look.black.dim, semanticLabel: 'AI settings')),
           ]),
           child: switch (_page) {
             0 => _Chat(c, widget.chat, () => _to(2), () => _to(1)),
-            1 => _Create(c, widget.creation, () => _to(2)),
+            1 => _Create(c, widget.creation, () => _to(2), () => _to(3)),
+            3 => _Films(c, () => _to(2)),
             _ => _Server(c),
           },
         ),
@@ -379,8 +382,8 @@ class _ChatState extends State<_Chat> {
 class _Create extends StatefulWidget {
   final EditorController c;
   final Creation creation;
-  final VoidCallback onServer;
-  const _Create(this.c, this.creation, this.onServer);
+  final VoidCallback onServer, onFilms;
+  const _Create(this.c, this.creation, this.onServer, this.onFilms);
   @override
   State<_Create> createState() => _CreateState();
 }
@@ -643,8 +646,102 @@ class _CreateState extends State<_Create> {
       _tool('Make a video', 'video', Icons.movie_creation_rounded, () => _one(video: true)),
       _tool('Bring the selected photo to life', 'animate', Icons.animation_rounded, () => _one(animate: true)),
       _tool('Write a voiceover text', 'text', Icons.notes_rounded, _script),
+      const Divider(height: 30),
+      ListTile(
+        contentPadding: EdgeInsets.zero,
+        leading: Icon(Icons.movie_filter_rounded, color: c.app.footage ? kBlue : Look.black.dim),
+        title: const Text('Add B-roll', style: TextStyle(fontSize: 14.5)),
+        subtitle: Text(c.app.footage ? 'Free clips over the moments you talk about them' : 'Your server needs PIXABAY_API_KEY'),
+        trailing: const Icon(Icons.chevron_right_rounded),
+        enabled: c.app.footage,
+        onTap: widget.onFilms,
+      ),
     ]);
   }
+}
+
+// ------------------------------------------------------------------------ B-roll
+
+class _Films extends StatefulWidget {
+  final EditorController c;
+  final VoidCallback onServer;
+  const _Films(this.c, this.onServer);
+  @override
+  State<_Films> createState() => _FilmsState();
+}
+
+class _FilmsState extends State<_Films> {
+  late final _work = Broll(widget.c);
+
+  @override
+  void dispose() {
+    _work.dispose();
+    super.dispose();
+  }
+
+  Widget _moment(Moment m) => Opacity(
+        opacity: m.on ? 1 : .45,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 6),
+          child: Row(children: [
+            Container(
+              width: 84,
+              height: 64,
+              clipBehavior: Clip.antiAlias,
+              decoration: BoxDecoration(color: Look.black.line, borderRadius: BorderRadius.circular(10)),
+              child: m.film.thumb.isEmpty ? const Icon(Icons.movie_outlined) : Image.network(m.film.thumb, fit: BoxFit.cover, errorBuilder: (_, __, ___) => const Icon(Icons.movie_outlined)),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text('${clock((m.start * 1e6).round())}  ${m.search}', maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w600)),
+                Text('${m.seconds.toStringAsFixed(1)} s, by ${m.film.by.isEmpty ? 'an unnamed maker' : m.film.by} on ${m.film.from}', maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12, color: Look.black.dim)),
+              ]),
+            ),
+            if (m.films.length > 1) IconButton(onPressed: _work.busy == null ? () => _work.change(m, step: 1) : null, icon: const Icon(Icons.refresh_rounded, size: 20, semanticLabel: 'Another clip')),
+            Checkbox(value: m.on, onChanged: _work.busy == null ? (v) => _work.change(m, on: v) : null),
+          ]),
+        ),
+      );
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+        listenable: _work,
+        builder: (context, _) {
+          final c = widget.c, on = _work.moments.where((m) => m.on).length, made = _work.credits;
+          return ListView(key: const ValueKey('films'), padding: const EdgeInsets.fromLTRB(16, 6, 16, 18), children: [
+            if (!c.app.studio.isSet) ConnectFirst('Then free clips can be found for what you say.', widget.onServer),
+            Text('The AI reads your captions and looks for free clips that show what you talk about. You choose, nothing is added before that.', style: TextStyle(color: Look.black.dim)),
+            const SizedBox(height: 10),
+            if (_work.moments.isEmpty)
+              FilledButton(
+                onPressed: _work.busy != null || !c.app.footage ? null : () async {
+                  if (await mayShare(context, c) && mounted) await _work.find();
+                },
+                child: Text(_work.busy ?? 'Find clips'),
+              )
+            else ...[
+              for (final m in _work.moments) _moment(m),
+              const SizedBox(height: 6),
+              FilledButton(onPressed: _work.busy != null || on == 0 ? null : _work.place, child: Text(_work.busy ?? 'Add $on ${on == 1 ? 'clip' : 'clips'}')),
+            ],
+            if (_work.said != null) Padding(padding: const EdgeInsets.only(top: 10), child: Text(_work.said!)),
+            if (made.isNotEmpty) ...[
+              const Label('Who made the clips in this project'),
+              for (final l in made) Text(l, style: TextStyle(fontSize: 12, color: Look.black.dim)),
+              Align(
+                alignment: Alignment.centerLeft,
+                child: TextButton(
+                    onPressed: () async {
+                      await Clipboard.setData(ClipboardData(text: made.join('\n')));
+                      if (context.mounted) toast(context, 'Copied', above: 340);
+                    },
+                    child: const Text('Copy the names')),
+              ),
+            ],
+          ]);
+        },
+      );
 }
 
 // ------------------------------------------------------------------------ server
@@ -720,7 +817,89 @@ class _ServerState extends State<_Server> {
         ]),
       );
 
-  Widget _form() => Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+  Future<void> _signIn() async {
+    FocusManager.instance.primaryFocus?.unfocus();
+    setState(() {
+      _busy = true;
+      _said = 'Asking the server. A sleeping one needs about a minute.';
+    });
+    try {
+      await c.app.beginSignIn(_address.text);
+      _said = 'Sign in in your browser. It brings you back here.';
+    } on ServerException catch (e) {
+      _said = e.message;
+    } on PlatformException catch (e) {
+      _said = e.message ?? 'No browser was found on this phone.';
+    }
+    if (mounted) setState(() => _busy = false);
+  }
+
+  Future<void> _forget() async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Delete your account?'),
+        content: const Text('Your cloud backups and everything the server keeps about you are deleted, and you are signed out. Projects on this phone stay. This cannot be undone.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Keep')),
+          TextButton(onPressed: () => Navigator.pop(context, true), child: const Text('Delete')),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    try {
+      await c.app.studio.deleteMe();
+      c.app.signOut();
+      _password.clear();
+      _said = 'Your account data is deleted.';
+    } on ServerException catch (e) {
+      _said = e.message;
+    }
+    if (mounted) setState(() {});
+  }
+
+  Future<void> _report() async {
+    final words = TextEditingController();
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Report a bad AI result'),
+        content: SingleChildScrollView(
+          child: TextField(controller: words, minLines: 2, maxLines: 6, inputFormatters: [LengthLimitingTextInputFormatter(2000)], decoration: const InputDecoration(border: OutlineInputBorder(), hintText: 'What did you ask, and what was wrong with the answer?')),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')),
+          FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Send')),
+        ],
+      ),
+    );
+    if (ok != true || words.text.trim().length < 3) return;
+    try {
+      await c.app.studio.report(words.text.trim());
+      _said = 'Thank you, your report was sent.';
+    } on ServerException catch (e) {
+      _said = e.message;
+    }
+    if (mounted) setState(() {});
+  }
+
+  Widget _account() => Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Text('Signed in as ${c.app.account}', style: const TextStyle(fontWeight: FontWeight.w600)),
+        const SizedBox(height: 6),
+        Wrap(spacing: 8, children: [
+          OutlinedButton(
+              onPressed: () {
+                c.app.signOut();
+                _password.clear();
+                setState(() => _said = null);
+              },
+              child: const Text('Sign out')),
+          TextButton(onPressed: _forget, child: const Text('Delete my account')),
+        ]),
+        if (_said != null) Padding(padding: const EdgeInsets.only(top: 8), child: Text(_said!)),
+      ]);
+
+  Widget _form() => c.app.account.isNotEmpty ? _account() : Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         Text('Enter the address of your server and the password you made. No other key belongs here.', style: TextStyle(color: Look.black.dim)),
         const SizedBox(height: 10),
         TextField(
@@ -732,6 +911,7 @@ class _ServerState extends State<_Server> {
             decoration: const InputDecoration(border: OutlineInputBorder(), labelText: 'Server password (APP_TOKEN)')),
         const SizedBox(height: 10),
         FilledButton(onPressed: _busy ? null : _connect, child: Text(_busy ? 'Connecting...' : 'Connect')),
+        TextButton(onPressed: _busy ? null : _signIn, child: const Text('Or sign in with Google, without a password')),
         if (c.app.models != null) ...[
           const SizedBox(height: 6),
           OutlinedButton.icon(onPressed: _busy ? null : _test, icon: const Icon(Icons.wifi_tethering_rounded, size: 18), label: const Text('Test connection')),
@@ -742,6 +922,15 @@ class _ServerState extends State<_Server> {
 
   @override
   Widget build(BuildContext context) {
+    // A version from the app store knows its server: there is nothing to set up, only to sign in.
+    if (AppState.homeServer.isNotEmpty && !c.app.studio.isSet) {
+      return ListView(key: const ValueKey('sign in'), padding: const EdgeInsets.all(18), children: [
+        Text('Sign in to use the AI. Everybody gets a free share each day. Editing works without it.', style: TextStyle(color: Look.black.dim)),
+        const SizedBox(height: 14),
+        FilledButton(onPressed: _busy ? null : _signIn, child: const Text('Sign in with Google')),
+        if (_said != null) Padding(padding: const EdgeInsets.only(top: 10), child: Text(_said!)),
+      ]);
+    }
     if (c.app.models == null && !c.app.studio.isSet || _guide) {
       return ServerGuide(onPassword: (v) => _password.text = v, connect: _form(), start: 0);
     }
@@ -757,6 +946,7 @@ class _ServerState extends State<_Server> {
       ],
       const SizedBox(height: 8),
       TextButton(onPressed: () => setState(() => _guide = true), child: const Text('Show the setup steps')),
+      if (c.app.models != null) TextButton(onPressed: _report, child: const Text('Report a bad AI result')),
     ]);
   }
 }

@@ -34,6 +34,7 @@ class AppState extends ChangeNotifier {
 
   /// The start-up work shown by the splash screen's loading bar.
   Future<void> warmUp() async {
+    server = homeServer;
     root = await getApplicationDocumentsDirectory();
     cache = await getTemporaryDirectory();
     CutvexEngine().close(); // loads the native library before the first edit
@@ -42,8 +43,10 @@ class AppState extends ChangeNotifier {
       try {
         final m = jsonDecode(settings.readAsStringSync()) as Map;
         white = m['white'] == true;
-        server = m['server'] as String? ?? '';
+        server = m['server'] as String? ?? homeServer;
         password = m['password'] as String? ?? '';
+        account = m['account'] as String? ?? '';
+        _verifier = m['signingIn'] as String? ?? '';
         chosen = ((m['models'] as Map?) ?? const {}).cast<String, String>();
         shares = m['shares'] == true;
         _device = m['device'] as String? ?? '';
@@ -84,8 +87,57 @@ class AppState extends ChangeNotifier {
   void setServer(String address, String secret) {
     server = address.trim().replaceFirst(RegExp(r'/+$'), '');
     password = secret.trim();
+    account = '';
     _saveSettings();
   }
+
+  /// The address built into a version for the app store, so that nobody has to type one.
+  static const homeServer = String.fromEnvironment('CUTVEX_SERVER');
+
+  /// The account that is signed in, or empty.
+  String account = '';
+  String _verifier = '';
+
+  /// Opens Google's page in the browser. The app itself never sees a password.
+  Future<void> beginSignIn(String address) async {
+    final at = address.trim().replaceFirst(RegExp(r'/+$'), '');
+    if (!await StudioServer(at, '-').signsIn()) throw const ServerException('Signing in is not set up on this server yet.');
+    final r = math.Random.secure();
+    server = at;
+    _verifier = base64Url.encode([for (var i = 0; i < 36; i++) r.nextInt(256)]);
+    _write(); // Android may close the app while the browser is open
+    await Media.openLink('$at/v1/signin/start?challenge=${await Media.fingerprint(_verifier)}');
+  }
+
+  /// Called whenever the app comes to the front. Returns what to tell, or null when nobody was signing in.
+  Future<String?> finishSignIn() async {
+    final link = await Media.takeLink();
+    final code = link == null ? null : Uri.tryParse(link)?.queryParameters['code'];
+    if (code == null || _verifier.isEmpty) return null;
+    final secret = _verifier;
+    _verifier = '';
+    try {
+      final r = await StudioServer(server, '-', studio.device).exchange(code, secret);
+      account = r.email;
+      password = r.session;
+      _saveSettings();
+      await loadModels();
+      return modelsError ?? 'Signed in as ${r.email}';
+    } on ServerException catch (e) {
+      _write();
+      return e.message;
+    }
+  }
+
+  void signOut() {
+    account = password = '';
+    models = modelsError = null;
+    footage = cloud = false;
+    _saveSettings();
+  }
+
+  /// What else the server offers besides the models.
+  bool footage = false, cloud = false;
 
   /// The user has read what is sent to the AI companies and agreed.
   bool shares = false;
@@ -118,7 +170,9 @@ class AppState extends ChangeNotifier {
       return;
     }
     try {
-      final all = await studio.status();
+      final found = await studio.look(), all = found.models;
+      footage = found.footage;
+      cloud = found.cloud;
       if (!const ['text', 'image', 'video', 'animate'].every((k) => all.any((m) => m.kind == k))) {
         throw const ServerException('Your server runs an older version of Cutvex. Open it at your host and deploy it again.');
       }
@@ -149,7 +203,7 @@ class AppState extends ChangeNotifier {
 
   void _write() {
     File('${root.path}/settings.json').writeAsStringSync(
-        jsonEncode({'white': white, if (timelineShare != kTimeline) 'timelineSize': timelineShare, if (kept.isNotEmpty) 'kept': kept, if (server.isNotEmpty) 'server': server, if (password.isNotEmpty) 'password': password, if (chosen.isNotEmpty) 'models': chosen, if (shares) 'shares': true, if (server.isNotEmpty && _device.isNotEmpty) 'device': _device}));
+        jsonEncode({'white': white, if (timelineShare != kTimeline) 'timelineSize': timelineShare, if (kept.isNotEmpty) 'kept': kept, if (server.isNotEmpty) 'server': server, if (password.isNotEmpty) 'password': password, if (account.isNotEmpty) 'account': account, if (_verifier.isNotEmpty) 'signingIn': _verifier, if (chosen.isNotEmpty) 'models': chosen, if (shares) 'shares': true, if (server.isNotEmpty && _device.isNotEmpty) 'device': _device}));
   }
 
   Directory get _projects => Directory('${root.path}/projects');
