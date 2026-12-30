@@ -290,7 +290,7 @@ def begin(*files):
     """Makes a project with these files from the gallery, closes the app and returns the project as it was saved."""
     global home, base
     adb("root", check=False); time.sleep(4); install(*files); adb("root"); time.sleep(4)
-    adb("shell", f"am start -W -n {APP}/com.example.kineo_studio.MainActivity"); tap("New Video", 90); choose(*[f for f in files if not f.endswith((".ttf", ".wav"))]); line_up("^Clip 1"); time.sleep(6)
+    adb("shell", f"am start -W -n {APP}/com.example.kineo_studio.MainActivity"); tap("New Video", 90); choose(*[f for f in files if not f.endswith((".ttf", ".wav"))]); line_up("^Clip "); time.sleep(6)
     tap("^Close project$"); time.sleep(4); adb("shell", f"am force-stop {APP}")
     base = f"/data/data/{APP}/app_flutter/projects"; home = sys.modules["__main__"].home = f"{base}/{adb('shell', f'ls {base}').split()[0]}"; sys.modules["__main__"].base = base
     return draft()

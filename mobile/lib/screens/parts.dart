@@ -13,6 +13,8 @@ class PanelHost extends InheritedWidget {
   /// Closes the drawer this widget is in, wherever it is shown.
   static void close(BuildContext c, [Object? result]) {
     final host = _of(c);
+    // The keyboard of a search field goes with its drawer.
+    FocusManager.instance.primaryFocus?.unfocus();
     host == null ? Navigator.pop(c, result) : host.onClose(result);
   }
 
