@@ -102,6 +102,8 @@ jobs:
           keytool -list -v -keystore ~/.android/debug.keystore -storepass android | grep SHA256:
       - name: Build APK
         # The run number makes every build count as newer than the last one.
+        env:
+          TEST_KEY_FILE: /home/runner/.android/debug.keystore
         run: |
           # One small APK for each kind of processor instead of a large one for all.
           build() { flutter build apk --release --split-per-abi --build-number=${{ github.run_number }}; }
@@ -111,6 +113,17 @@ jobs:
           cp app-armeabi-v7a-release.apk $TO/cutvex-$N-32bit.apk
           cp app-x86_64-release.apk $TO/cutvex-$N-emulator.apk
           ls -la $TO/*.apk; unzip -lv $TO/cutvex-$N.apk | sort -k3 -n -r | head -25
+      # The key file alone proves nothing: what counts is the signature inside the finished APKs.
+      - name: Is it really the one signature of all test APKs
+        working-directory: .
+        env:
+          WANT: 261f3b080f4009059fbd69a8b734df76b4953762b65848d9214ee64b500b6ec1
+        run: |
+          B=$(ls -d $ANDROID_HOME/build-tools/* | sort -V | tail -1)
+          for f in cutvex-*.apk; do
+            GOT=$($B/apksigner verify --print-certs $f | sed -n 's/.*certificate SHA-256 digest: //p' | head -1); echo "$f $GOT"
+            test "$GOT" = "$WANT" || { echo "::error::$f has another signature and would not install over the last APK"; exit 1; }
+          done
       - name: Upload APK
         id: upload
         uses: actions/upload-artifact@v7
@@ -271,10 +284,10 @@ jobs:
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
           script: |
             command -v ffmpeg || (sudo apt-get update -q && sudo apt-get install -yq ffmpeg)
-            test ${{ matrix.test }} != speed_test || { echo "SPEED BEFORE"; python3 tools/speed_test.py before/cutvex-167-emulator.apk; echo "SPEED AFTER"; adb uninstall com.example.kineo_studio; rm -rf phone-test files; } || true
-            test ${{ matrix.test }} != seam_test || { KIND=warm python3 tools/seam_test.py cutvex-${{ github.run_number }}-emulator.apk ${{ matrix.part }}; adb uninstall com.example.kineo_studio; rm -rf files phone-test; } || true
+            test ${{ matrix.test }} != speed_test || { echo "SPEED BEFORE"; python3 tools/speed_test.py before/cutvex-167-emulator.apk; echo "SPEED AFTER"; adb uninstall com.cutvex.editor.test; adb uninstall com.example.kineo_studio; rm -rf phone-test files; } || true
+            test ${{ matrix.test }} != seam_test || { KIND=warm python3 tools/seam_test.py cutvex-${{ github.run_number }}-emulator.apk ${{ matrix.part }}; adb uninstall com.cutvex.editor.test; adb uninstall com.example.kineo_studio; rm -rf files phone-test; } || true
             python3 tools/${{ matrix.test }}.py cutvex-${{ github.run_number }}-emulator.apk ${{ matrix.part }}
-            test ${{ matrix.test }} != seam_test || { adb uninstall com.example.kineo_studio; rm -rf files; KIND=before python3 tools/seam_test.py before/cutvex-200-emulator.apk ${{ matrix.part }}; } || true
+            test ${{ matrix.test }} != seam_test || { adb uninstall com.cutvex.editor.test; adb uninstall com.example.kineo_studio; rm -rf files; KIND=before python3 tools/seam_test.py before/cutvex-200-emulator.apk ${{ matrix.part }}; } || true
       - name: Show screenshots in the log
         if: always()
         working-directory: .

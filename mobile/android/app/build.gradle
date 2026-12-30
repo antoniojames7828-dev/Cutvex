@@ -23,8 +23,10 @@ android {
     }
 
     defaultConfig {
-        // The test APKs keep this name, so that they install over each other. Shops refuse "com.example": their version has its own.
-        applicationId = store ? "com.cutvex.editor" : "com.example.kineo_studio"
+        // The test app and the one for shops are two apps. Test APKs up to 229 were called com.example.kineo_studio and each had
+        // another signature, so nothing can update them; this name lets the new test app stand beside the old one.
+        applicationId = store ? "com.cutvex.editor" : "com.cutvex.editor.test"
+        manifestPlaceholders["label"] = store ? "Cutvex Editor" : "Cutvex Test"
         // You can update the following values to match your application needs.
         // For more information, see: https://flutter.dev/to/review-gradle-config.
         minSdk = 24
@@ -50,6 +52,9 @@ android {
     androidResources { noCompress "bin", "tflite" }
 
     signingConfigs {
+        // Without this the build tools look for the key in a folder of their own and make a new one each time.
+        def testKey = System.getenv("TEST_KEY_FILE")
+        if (testKey) debug { storeFile = file(testKey) }
         shop {
             if (store) {
                 storeFile = file(System.getenv("STORE_KEY_FILE"))

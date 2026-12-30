@@ -8,7 +8,7 @@ After changing a status, edit `tools/status.txt` and run `python3 tools/progress
 
 ## KNOWN ISSUES
 
-0. **The signature of the test APKs lies only in GitHub's build cache.** If it is lost, the next APK does not install over the old app. The build then stops and says so. Export finished videos before any larger change
+0. **Test APKs up to 229 cannot be updated.** Each was signed with another key, because the build tools ignored the kept one; found on 30 December when 229 did not install over 209 on the ZTE. Those keys are lost. The test app since then is called "Cutvex Test", has its own name (`com.cutvex.editor.test`) and stands beside the old app, whose projects stay. The build now checks the signature inside every APK and stops if it is not the usual one. That key lies only in GitHub's build cache, which is emptied after a week without builds. The ZTE A7040 runs 32-bit Android and always needs the 32-bit APK
 
 1. **Freezing on the ZTE A7040 is not proven fixed.** On an emulated phone with 3 GB, Android 11 and a video chip that serves one video at a time the cause was found and repaired: light copies were never made (0 of 3 after 151 s), now 3 of 3 in 17 to 34 s although a finger keeps moving. Playing with them: no stop over 0.2 s, 358 to 414 new pictures in 22 s. Right after opening, before the copies are ready, stops of 0.2 to 0.6 s are left. Only the real phone can confirm it.
 2. **Caption times:** a word at the end of a sentence can light up up to 0.4 s late.
@@ -63,7 +63,7 @@ something is missing, or it has not been checked with real footage. The preview 
    | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `SESSION_SECRET`, `TESTERS` | Signing in, before other people use the app | yes |
 
 3. **Paid models and services are locked** (13, 14, 22, 23, 25). The list is in `backend/models.json`.
-4. **A permanent signing key** before the app goes into a shop: open `/signing-key` on your server. The rest is in `STORE.md`. Test APKs from now on share one signature, so they install over each other.
+4. **A permanent signing key** before the app goes into a shop: open `/signing-key` on your server. The rest is in `STORE.md`. The test APKs have a key of their own, see known issues.
 
 **Totals:** Done: 79, Not done (waiting for you): 12, Partly done: 9
 

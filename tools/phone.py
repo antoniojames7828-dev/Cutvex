@@ -2,7 +2,7 @@
 import json, os, re, subprocess, sys, time
 import xml.etree.ElementTree as ET
 
-APK, OUT, APP = sys.argv[1], "phone-test", os.environ.get("APP_ID", "com.example.kineo_studio")
+APK, OUT, APP = sys.argv[1], "phone-test", os.environ.get("APP_ID", "com.example.kineo_studio" if "before/" in sys.argv[1] else "com.cutvex.editor.test")
 os.makedirs(OUT, exist_ok=True)
 
 
