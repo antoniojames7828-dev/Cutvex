@@ -4,10 +4,23 @@ import 'dart:io';
 
 part 'models.g.dart';
 
-/// Talks to the user's own Cutvex server (see backend/). Messages are safe to show.
+/// Something the server, or the way to it, could not do.
 class ServerException implements Exception {
-  final String message;
-  const ServerException(this.message);
+  /// What exactly happened. Only the hidden owner page shows this: it can name settings and companies.
+  final String detail;
+  const ServerException(this.detail);
+
+  /// The same for everybody else, without servers, keys, passwords or names of models.
+  String get message {
+    if (detail.contains('cannot be reached') || detail.contains('could not be reached')) return 'No connection to the AI. Check your internet and try again.';
+    if (detail.contains('too long')) return 'The AI took too long to answer. Please try again.';
+    if (detail.contains('No AI model answered')) return 'The AI is very busy right now. Please try again in a minute.';
+    if (detail.contains('is not set up')) return 'This is coming soon.';
+    if (_inside.hasMatch(detail)) return 'This does not work right now. Please try again later.';
+    return detail;
+  }
+
+  static final _inside = RegExp(r'server|password|\bkeys?\b|\bmodel|\bhost\b|https?:|[A-Z]{2,}_[A-Z]|bucket', caseSensitive: false);
   @override
   String toString() => message;
 }
@@ -90,8 +103,11 @@ class StudioServer {
     );
   }
 
-  /// Whether people can sign in with Google here.
-  Future<bool> signsIn() async => (await _send('GET', 'signin'))['google'] == true;
+  /// Whether people can sign in with Google here, and which tools they will find. Needs no account.
+  Future<({bool open, Set<String>? works})> signsIn() async {
+    final r = await _send('GET', 'signin');
+    return (open: r['google'] == true, works: (r['works'] as List?)?.cast<String>().toSet());
+  }
 
   /// Changes the code from the browser for a session. Only the phone that began knows the [verifier].
   Future<({String session, String email})> exchange(String code, String verifier) async {

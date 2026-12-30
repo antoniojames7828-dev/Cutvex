@@ -230,7 +230,7 @@ class Creation extends ChangeNotifier {
         try {
           url = await studio.finished(s.job!, stopped: () => _closed);
         } on ServerException catch (e) {
-          if (e.message != 'Stopped.' && !e.message.contains('cannot be reached') && !e.message.contains('too long')) s.job = null; // the company gave up on it
+          if (e.detail != 'Stopped.' && !e.detail.contains('cannot be reached') && !e.detail.contains('too long')) s.job = null; // the company gave up on it
           rethrow;
         }
       }

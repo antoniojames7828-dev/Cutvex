@@ -18,6 +18,7 @@ import '../core/speed.dart';
 import '../core/template_kit.dart';
 import '../core/thumbs.dart';
 import 'agent_panel.dart';
+import 'ai_screen.dart';
 import 'audio_sheet.dart';
 import 'caption_panel.dart';
 import 'cutout_panels.dart';
@@ -41,16 +42,13 @@ class EditorScreen extends StatefulWidget {
   final List<String> importUris;
   final String? hint;
 
-  /// Opens with the AI Agent drawer.
-  final bool agent;
-
-  /// Opens with the drawer for videos from an idea; no files are needed.
-  final bool create;
+  /// Begins with the full AI screen. The editor itself appears only when there is a video to show.
+  final AiPage? ai;
 
   /// Fills this template with the files of [importUris].
   final VideoTemplate? template;
   const EditorScreen(
-      {super.key, required this.state, required this.draftId, this.importUris = const [], this.hint, this.agent = false, this.create = false, this.template});
+      {super.key, required this.state, required this.draftId, this.importUris = const [], this.hint, this.ai, this.template});
   @override
   State<EditorScreen> createState() => _EditorScreenState();
 }
@@ -72,6 +70,7 @@ class _EditorScreenState extends State<EditorScreen>
       _c = EditorController(widget.state, widget.draftId, this);
       _c!.addListener(() => _thumbs.resting = _c!.playing);
       Speed.place = () => _panel?.kind;
+      _ai = widget.ai ?? (_creation.shots.isNotEmpty && !_creation.placed ? AiPage.idea : null);
       _begin();
     } on EngineException catch (e) {
       _openError = e.message;
@@ -87,9 +86,6 @@ class _EditorScreenState extends State<EditorScreen>
     } else if (widget.importUris.isNotEmpty) {
       await _add(widget.importUris);
     }
-    // A video that was being made when the project was closed goes on.
-    if (mounted && (widget.create || _creation.shots.isNotEmpty && !_creation.placed)) unawaited(_agent(1));
-    if (mounted && widget.agent && c.project.clips.isNotEmpty) await _agent();
     if (mounted && widget.hint != null && c.project.clips.isNotEmpty) toast(context, widget.hint!, above: kEditorPanel);
   }
 
@@ -121,6 +117,41 @@ class _EditorScreenState extends State<EditorScreen>
       curve.removeListener(step);
       curve.dispose();
     }
+  }
+
+  /// The page of the AI screen that is shown instead of the editor. A video that was being made when the project was closed goes on there.
+  AiPage? _ai;
+
+  Widget _aiScreen(AiPage page, {required VoidCallback leave, required VoidCallback close}) => AiScreen(
+        controller: _c!,
+        creation: _creation,
+        start: page,
+        onClose: close,
+        onVideo: leave,
+        onEdit: (wish) async {
+          if (_c!.project.clips.isNotEmpty) {
+            leave();
+            return _talk(wish);
+          }
+          try {
+            final uris = await GalleryScreen.open(context);
+            if (uris.isEmpty || !mounted) return;
+            leave();
+            await _add(uris);
+            if (mounted && _c!.project.clips.isNotEmpty) await _talk(wish);
+          } on PlatformException catch (e) {
+            if (mounted) toast(context, e.message ?? 'The gallery could not be opened');
+          }
+        },
+      );
+
+  /// The conversation, under the video it changes.
+  Future<void> _talk([String wish = '']) async {
+    if (_c!.playing) _c!.pause();
+    await _show<void>(
+        'agent',
+        () => AgentPanel(controller: _c!, chat: _chat, wish: wish, onAll: () => _agent(AiPage.home), onSignIn: () => _agent(AiPage.account)),
+        share: .56);
   }
 
   late final _chat = AgentChat(_c!);
@@ -331,9 +362,17 @@ class _EditorScreenState extends State<EditorScreen>
     await _open('adjust', (id) => LookSheet(controller: _c!, clipId: id), fits: (k) => k.isAdjust);
   }
 
-  Future<void> _agent([int start = 0]) async {
+  /// The AI button: back into a conversation that has begun, otherwise the full AI screen on top of the editor.
+  Future<void> _agent([AiPage? page]) async {
     if (_c!.playing) _c!.pause();
-    await _show<void>('agent', () => AgentPanel(key: ValueKey('agent $start'), controller: _c!, chat: _chat, creation: _creation, start: start), share: .56);
+    if (page == null && (_chat.lines.isNotEmpty || _chat.busy != null)) return _talk();
+    await Navigator.of(context).push(MaterialPageRoute<void>(builder: (route) {
+      void back() => Navigator.of(route).pop();
+      return _aiScreen(page ?? AiPage.home, leave: () {
+        back();
+        _closePanel();
+      }, close: back);
+    }));
   }
 
   Future<void> _sticker() async {
@@ -388,6 +427,12 @@ class _EditorScreenState extends State<EditorScreen>
           ),
         ),
       );
+    }
+    if (_ai != null) {
+      return _aiScreen(_ai!, leave: () => setState(() => _ai = null), close: () {
+        c.saveNow();
+        c.project.clips.isEmpty ? Navigator.of(context).pop() : setState(() => _ai = null);
+      });
     }
     // The Scaffold takes this away from what is inside it.
     final typing = MediaQuery.viewInsetsOf(context).bottom > 80;

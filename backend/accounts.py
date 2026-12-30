@@ -96,8 +96,11 @@ def _home(request: Request) -> str:
 
 @router.get("/signin")
 def signin():
-    """What the app asks before it shows the button."""
-    return {"google": not _ready() and len(key("APP_TOKEN")) >= 10}
+    """What the app asks before anybody has signed in: whether that is open, and which tools work, so that it shows no others."""
+    from models import MODELS, locked, missing
+    has = {m["kind"] for m in MODELS if not locked(m) and not missing(m)}
+    works = [n for n, needs in (("idea", {"text", "video"}), ("picture", {"image"}), ("voice", {"text"})) if needs <= has]
+    return {"google": not _ready() and len(key("APP_TOKEN")) >= 10, "works": works}
 
 
 @router.get("/signin/start")

@@ -57,7 +57,7 @@ class ToolsScreen extends StatelessWidget {
                   final (word, color) = switch (f.state) {
                     FeatureState.ready => ('Ready', const Color(0xFF7BE0C3)),
                     FeatureState.partly => ('Ready, with limits', const Color(0xFFFFD60A)),
-                    FeatureState.server => ('Needs your server', kBlue),
+                    FeatureState.server => ('Coming soon', kBlue),
                     FeatureState.planned => ('Not built yet', Look.black.dim),
                   };
                   return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -67,7 +67,7 @@ class ToolsScreen extends StatelessWidget {
                       padding: const EdgeInsets.symmetric(vertical: 7),
                       child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
                         SizedBox(width: 34, child: Text('${f.id}', style: TextStyle(color: Look.black.dim))),
-                        Expanded(child: Text(f.name)),
+                        Expanded(child: Text(f.name.replaceFirst(RegExp(r' \(Cloudflare.*\)$'), ''))),
                         const SizedBox(width: 10),
                         if (f.isLocked) const Padding(padding: EdgeInsets.only(right: 5), child: Icon(Icons.lock_rounded, size: 15)),
                         Text(word, style: TextStyle(fontSize: 12.5, color: color)),

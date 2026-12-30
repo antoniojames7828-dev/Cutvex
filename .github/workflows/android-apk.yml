@@ -106,7 +106,7 @@ jobs:
           TEST_KEY_FILE: /home/runner/.android/debug.keystore
         run: |
           # One small APK for each kind of processor instead of a large one for all.
-          build() { flutter build apk --release --split-per-abi --build-number=${{ github.run_number }}; }
+          build() { flutter build apk --release --split-per-abi --build-number=${{ github.run_number }} --dart-define=CUTVEX_SERVER=https://cutvex-server.onrender.com; }
           build || (sleep 60 && build)   # a library server is sometimes unreachable for a moment
           cd build/app/outputs/flutter-apk && N=${{ github.run_number }} && TO=$GITHUB_WORKSPACE
           cp app-arm64-v8a-release.apk $TO/cutvex-$N.apk
@@ -175,7 +175,7 @@ jobs:
         working-directory: mobile
         run: |
           flutter pub get
-          MORE="--release --build-number=${{ github.run_number }} --dart-define=CUTVEX_SERVER=https://cutvex-server.onrender.com"
+          MORE="--release --build-number=${{ github.run_number }} --dart-define=CUTVEX_SERVER=https://cutvex-server.onrender.com --dart-define=CUTVEX_OWNER=no"
           flutter build appbundle $MORE || (sleep 60 && flutter build appbundle $MORE)
           flutter build apk $MORE --target-platform android-x64
           cp build/app/outputs/bundle/release/app-release.aab ../cutvex-store-${{ github.run_number }}.aab

@@ -7,6 +7,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:kineo_studio/core/agent.dart';
 import 'package:kineo_studio/core/app_state.dart';
 import 'package:kineo_studio/core/features.dart';
+import 'package:kineo_studio/core/look.dart' show CutvexLogo;
 import 'package:kineo_studio/core/project.dart';
 import 'package:kineo_studio/core/server.dart';
 import 'package:kineo_studio/core/speed.dart';
@@ -123,6 +124,22 @@ void main() {
     expect(find.text('New Video'), findsNothing); // the splash lasts three seconds
     await settle(t);
     expect(find.text('New Video'), findsOneWidget);
+  }
+
+  /// Nobody but the owner reads about the server, passwords, keys or models.
+  void plain(WidgetTester t) {
+    final words = [for (final w in t.widgetList<Text>(find.byType(Text))) w.data ?? w.textSpan?.toPlainText() ?? ''].join(' | ');
+    expect(RegExp(r'server|password|\bkeys?\b|API|_TOKEN|onrender|\bmodels?\b', caseSensitive: false).firstMatch(words)?.group(0), isNull, reason: words);
+  }
+
+  /// Seven taps on the logo.
+  Future<void> owner(WidgetTester t) async {
+    for (var i = 0; i < 7; i++) {
+      await t.tap(find.byType(CutvexLogo));
+      await t.pump(const Duration(milliseconds: 20));
+    }
+    await settle(t);
+    expect(find.text('Owner setup'), findsOneWidget);
   }
 
   Future<void> close(WidgetTester t) async {
@@ -540,13 +557,23 @@ void main() {
     await close(t);
   });
 
-  testWidgets('the agent says what is missing, polish works, and the theme is remembered', (t) async {
+  testWidgets('the AI screen comes without an editor, shows only what works, and the theme is remembered', (t) async {
     await launch(t);
-    await t.tap(find.text('AI Agent'));
+    plain(t);
+    await t.tap(find.text('Make with AI'));
+    await settle(t);
+    expect(find.text('What do you want to make?'), findsOneWidget);
+    expect(find.text('Export'), findsNothing);
+    expect(find.byType(Texture), findsNothing);
+    expect(find.text('Picture'), findsNothing); // signing in is not open: a card would promise too much
+    expect(find.textContaining('Coming soon: video from an idea, pictures, voiceover texts'), findsOneWidget);
+    plain(t);
+    await t.tap(find.text('Edit my video'));
     await settle(t);
     await choose(t);
     await settle(t);
-    expect(find.text('Connect your server first'), findsOneWidget);
+    expect(find.textContaining('Soon you can tell the AI'), findsOneWidget);
+    plain(t);
     await t.tap(find.textContaining('Polish the whole video'));
     await settle(t);
     expect(saved().clips.first.transition, isNotNull);
@@ -626,6 +653,8 @@ void main() {
     final ai = t.getRect(find.bySemanticsLabel('AI Agent'));
     expect((ai.left < 40, ai.width >= 48), (true, true));
     await t.tap(find.bySemanticsLabel('AI Agent'));
+    await settle(t);
+    await t.tap(find.text('Edit my video'));
     await settle(t);
     expect(find.textContaining('Polish the whole video'), findsOneWidget);
     await t.tap(find.bySemanticsLabel('Done'));
@@ -1066,11 +1095,11 @@ Object? fx(Clip c) => (c.look['effect'] as Map?)?['id'];
     await close(t);
   });
 
-  testWidgets('the server guide tells the cost first and refuses secret keys', (t) async {
-    await start(t);
-    await t.tap(find.bySemanticsLabel('AI Agent'));
-    await settle(t);
-    await t.tap(find.bySemanticsLabel('AI settings'));
+  testWidgets('the hidden owner page: the guide tells the cost first and refuses secret keys', (t) async {
+    await launch(t);
+    await owner(t);
+    await t.ensureVisible(find.text('Show the setup steps'));
+    await t.tap(find.text('Show the setup steps'));
     await settle(t);
     expect(find.textContaining('What it costs'), findsOneWidget);
     await t.tap(find.text('Start'));
@@ -1107,7 +1136,8 @@ Object? fx(Clip c) => (c.look['effect'] as Map?)?['id'];
                   'id': m.id, 'kind': m.kind, 'tier': m.free ? 'free' : 'paid', 'name': m.name, 'company': m.company, 'unit': m.unit, 'usd': m.usd, 'note': m.note,
                   'still': m.still, 'character': m.character, 'locked': m.locked && !paidOpen, 'ready': m.id != 'groq', 'missing': m.id == 'groq' ? ['GROQ_API_KEY'] : const <String>[],
                 }
-            ]
+            ],
+            'cloud': true,
           }
         : await answer(path, (jsonDecode(jsonEncode(json ?? const <String, dynamic>{})) as Map).cast<String, dynamic>());
   }
@@ -1143,6 +1173,8 @@ Object? fx(Clip c) => (c.look['effect'] as Map?)?['id'];
     });
     await start(t);
     await t.tap(find.bySemanticsLabel('AI Agent'));
+    await settle(t);
+    await t.tap(find.text('Edit my video'));
     await settle(t);
     Future<void> say(String s) async {
       await t.enterText(find.byType(TextField), s);
@@ -1226,6 +1258,8 @@ Object? fx(Clip c) => (c.look['effect'] as Map?)?['id'];
     await start(t);
     await t.tap(find.bySemanticsLabel('AI Agent'));
     await settle(t);
+    await t.tap(find.text('Edit my video'));
+    await settle(t);
     // Nothing is sent before the user agrees.
     await t.enterText(find.byType(TextField), 'Cut it');
     await t.tap(find.bySemanticsLabel('Send'));
@@ -1241,8 +1275,11 @@ Object? fx(Clip c) => (c.look['effect'] as Map?)?['id'];
     expect(asked, ['agent']);
     expect(find.text('Which clip?'), findsOneWidget);
     expect(find.textContaining('GPT-OSS'), findsNothing); // switching to another model is not worth a word
-    await t.tap(find.bySemanticsLabel('AI settings'));
-    await settle(t);
+    plain(t);
+    await close(t);
+    // Everything about models is on the owner's page.
+    await launch(t);
+    await owner(t);
     final page = find.descendant(of: find.byKey(const ValueKey('server')), matching: find.byType(Scrollable)).first;
     await t.scrollUntilVisible(find.text('Test connection'), 60, scrollable: page);
     await settle(t);
@@ -1292,23 +1329,19 @@ Object? fx(Clip c) => (c.look['effect'] as Map?)?['id'];
     expect(plainly('Clip 2 [the last one] is now first.').text, 'Clip 2 [the last one] is now first.');
   });
 
-  testWidgets('Typing to the agent after typing the password of the server', (t) async {
+  testWidgets('Typing to the agent after typing on the AI screen', (t) async {
     connected((path, body) async => {'message': 'Which clip?', 'commands': <Map<String, dynamic>>[]});
     await start(t);
     await t.tap(find.bySemanticsLabel('AI Agent'));
     await settle(t);
-    await t.tap(find.bySemanticsLabel('AI settings'));
-    await settle(t);
-    final password = find.byWidgetPredicate((w) => w is TextField && w.obscureText);
-    await t.ensureVisible(password);
-    await settle(t);
-    await t.tap(password);
+    await t.tap(find.byType(TextField));
     await t.pump();
     t.view.viewInsets = const FakeViewPadding(bottom: 800);
     await settle(t);
     t.view.viewInsets = FakeViewPadding.zero;
     await settle(t);
-    await t.tap(find.bySemanticsLabel('Back to the AI'));
+    await t.ensureVisible(find.text('Edit my video'));
+    await t.tap(find.text('Edit my video'));
     await settle(t);
     final field = find.byType(TextField);
     expect(field, findsOneWidget);
@@ -1356,42 +1389,36 @@ Object? fx(Clip c) => (c.look['effect'] as Map?)?['id'];
       }
       return {'ready': true, 'url': 'https://x/$path.mp4'};
     }, paidOpen: true);
+    final settings = File('${dir.path}/settings.json');
+    settings.writeAsStringSync(settings.readAsStringSync().replaceFirst('{', '{"models":{"video":"fal-h3-character"},'));
     await launch(t);
     await t.tap(find.text('AI video'));
     await settle(t);
     await t.enterText(find.byType(TextField).first, 'a boy who loves to dance');
     await t.tap(find.text('15 s'));
     await settle(t);
-    await t.ensureVisible(find.text('Write the scene list'));
-    await t.tap(find.text('Write the scene list'));
+    expect(find.text('Export'), findsNothing);
+    await t.ensureVisible(find.text('Show me the scenes'));
+    await t.tap(find.text('Show me the scenes'));
     await settle(t);
     expect((storyboards, starts), (1, 0));
-    final list = find.descendant(of: find.byKey(const ValueKey('create')), matching: find.byType(Scrollable)).first;
-    await t.scrollUntilVisible(find.text('Paid'), 80, scrollable: list);
-    await settle(t);
-    await t.tap(find.text('Paid'));
-    await settle(t);
-    await t.scrollUntilVisible(find.textContaining('same character'), 60, scrollable: list);
-    await settle(t);
-    await t.tap(find.textContaining('same character'));
-    await settle(t);
+    final list = find.descendant(of: find.byKey(const ValueKey('idea')), matching: find.byType(Scrollable)).first;
     await t.scrollUntilVisible(find.textContaining('Yes, make it for'), 80, scrollable: list);
     // 8 s with the character, 7 s without, and one picture.
     expect(find.text(r'Yes, make it for $0.92'), findsOneWidget);
-    expect(find.textContaining('Clips: 2'), findsOneWidget);
     expect(starts, 0); // still nothing made
     await settle(t);
     await t.tap(find.textContaining('Yes, make it for'));
     await settle(t);
-    await t.scrollUntilVisible(find.text('Try again'), -80, scrollable: list);
+    await t.scrollUntilVisible(find.text('Try again'), 80, scrollable: list);
     expect(find.textContaining('refused this description'), findsOneWidget);
     await settle(t);
     await t.tap(find.text('Try again'));
     await settle(t);
     expect(starts, 3); // the good clip was not made twice
-    await t.scrollUntilVisible(find.text('Put it on the timeline'), 80, scrollable: list);
+    await t.scrollUntilVisible(find.text('Open my video'), 80, scrollable: list);
     await settle(t);
-    await t.tap(find.text('Put it on the timeline'));
+    await t.tap(find.text('Open my video'));
     await settle(t);
     await settle(t);
     final p = saved();
@@ -1404,9 +1431,14 @@ Object? fx(Clip c) => (c.look['effect'] as Map?)?['id'];
     // A phone without a voice: everything else is still placed, and the app says what is missing.
     noVoice = true;
     addTearDown(() => noVoice = false);
-    await t.scrollUntilVisible(find.text('Put it on the timeline again'), 80, scrollable: list);
+    expect(find.text('Export'), findsOneWidget); // the editor, with the video
+    await t.tap(find.bySemanticsLabel('AI Agent'));
     await settle(t);
-    await t.tap(find.text('Put it on the timeline again'));
+    await t.tap(find.text('Video from an idea'));
+    await settle(t);
+    await t.scrollUntilVisible(find.text('Add it to my video again'), 80, scrollable: list);
+    await settle(t);
+    await t.tap(find.text('Add it to my video again'));
     await settle(t);
     await settle(t);
     final q = saved();
@@ -1485,13 +1517,11 @@ Object? fx(Clip c) => (c.look['effect'] as Map?)?['id'];
     final before = saved();
     await t.tap(find.bySemanticsLabel('AI Agent'));
     await settle(t);
-    await t.dragUntilVisible(find.text('Make a new video or picture'), find.text('Make it faster and add music'), const Offset(0, -60));
+    await t.tap(find.text('Edit my video'));
     await settle(t);
-    await t.tap(find.text('Make a new video or picture'));
+    await t.dragUntilVisible(find.text('Add free clips that fit what I say'), find.text('Make it faster and add music'), const Offset(0, -60));
     await settle(t);
-    await t.scrollUntilVisible(find.text('Add B-roll'), 80, scrollable: find.descendant(of: find.byKey(const ValueKey('create')), matching: find.byType(Scrollable)).first);
-    await settle(t);
-    await t.tap(find.text('Add B-roll'));
+    await t.tap(find.text('Add free clips that fit what I say'));
     await settle(t);
     await t.tap(find.text('Find clips'));
     await settle(t);
@@ -1589,9 +1619,18 @@ Object? fx(Clip c) => (c.look['effect'] as Map?)?['id'];
     expect(settings()['password'], 'p');
     await t.tap(find.bySemanticsLabel('AI Agent'));
     await settle(t);
-    await t.tap(find.bySemanticsLabel('AI settings'));
+    await t.tap(find.bySemanticsLabel('Your account'));
     await settle(t);
-    await t.tap(find.textContaining('sign in with Google'));
+    await t.tap(find.text('Sign out'));
+    await settle(t);
+    await t.tap(find.bySemanticsLabel('Back to all AI tools'));
+    await settle(t);
+    await t.enterText(find.byType(TextField), 'a red boat');
+    await t.ensureVisible(find.text('Picture'));
+    await t.tap(find.text('Picture'));
+    await settle(t);
+    expect(find.text('Sign in once to use this'), findsOneWidget);
+    await t.tap(find.text('Sign in with Google'));
     await settle(t);
     expect(opened.single, startsWith('https://x.example/v1/signin/start?challenge=print-of-'));
     link = 'cutvex://signin?code=abc.def';
@@ -1601,8 +1640,13 @@ Object? fx(Clip c) => (c.look['effect'] as Map?)?['id'];
     expect(asked['code'], 'abc.def');
     expect((asked['verifier'] as String).length, greaterThanOrEqualTo(43));
     expect((settings()['password'], settings()['account'], settings()['signingIn']), ('s.xyz', 'ann@example.com', null));
-    expect(find.text('Signed in as ann@example.com'), findsWidgets);
+    expect(find.text('Make my picture'), findsOneWidget); // on to what was wanted, with the words
+    expect(find.text('a red boat'), findsOneWidget);
+    plain(t);
     await t.pump(const Duration(seconds: 4));
+    await t.tap(find.bySemanticsLabel('Your account'));
+    await settle(t);
+    expect(find.text('Signed in as ann@example.com'), findsWidgets);
     await t.tap(find.text('Sign out'));
     await settle(t);
     expect(settings().containsKey('password'), isFalse);

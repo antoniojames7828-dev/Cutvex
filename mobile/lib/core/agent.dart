@@ -505,13 +505,13 @@ class AgentChat extends ChangeNotifier {
     try {
       r = await c.app.studio.agent(talk, summaryOf(c), tools, model);
     } on ServerException catch (e) {
-      if (!RegExp('No AI model answered|unreadable answer|tool that does not exist').hasMatch(e.message)) rethrow;
+      if (!RegExp('No AI model answered|unreadable answer|tool that does not exist').hasMatch(e.detail)) rethrow;
       await Future<void>.delayed(StudioServer.pause ~/ 2);
       try {
         r = await c.app.studio.agent(talk, summaryOf(c), tools, model);
       } on ServerException catch (e) {
-        if (!e.message.contains('No AI model answered')) rethrow;
-        throw const ServerException('The free AI models are too busy at the moment. Please try again in a minute. Nothing was changed.');
+        if (!e.detail.contains('No AI model answered')) rethrow;
+        throw const ServerException('The AI is very busy right now. Please try again in a minute. Nothing was changed.');
       }
     }
     final said = plainly(r.message);

@@ -9,9 +9,11 @@ import '../core/templates.dart' show kTemplates;
 import '../core/media.dart';
 import '../core/project.dart' as p;
 import '../core/template_kit.dart';
-import 'editor.dart';
+import 'ai_screen.dart' show AiPage;
 import 'backup_screen.dart';
+import 'editor.dart';
 import 'gallery.dart';
+import 'owner_screen.dart';
 import 'templates_screen.dart';
 import 'tools_screen.dart';
 
@@ -28,6 +30,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _signedIn();
+    _s.lookAround(); // so that only what works is shown
   }
 
   @override
@@ -53,17 +56,30 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     }
   }
 
+  /// Seven quick taps on the logo open the setup of the person who runs the server. Nobody else needs to know.
+  static const _owner = String.fromEnvironment('CUTVEX_OWNER') != 'no';
+  int _knocks = 0;
+  DateTime _knocked = DateTime(0);
+  void _knock() {
+    final now = DateTime.now();
+    _knocks = now.difference(_knocked).inMilliseconds < 1500 ? _knocks + 1 : 1;
+    _knocked = now;
+    if (!_owner || _knocks < 7) return;
+    _knocks = 0;
+    Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => OwnerScreen(_s)));
+  }
+
   int _tab = 0;
   bool _picking = false;
   AppState get _s => widget.state;
 
-  Future<void> _newVideo({String? hint, bool agent = false}) async {
+  Future<void> _newVideo({String? hint}) async {
     if (_picking) return;
     _picking = true;
     try {
       final uris = await GalleryScreen.open(context);
       if (uris.isEmpty || !mounted) return;
-      await _open(_s.newDraftId(), uris: uris, hint: hint, agent: agent);
+      await _open(_s.newDraftId(), uris: uris, hint: hint);
     } on PlatformException catch (e) {
       if (mounted) toast(context, e.message ?? 'The gallery could not be opened');
     } finally {
@@ -88,9 +104,9 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     }
   }
 
-  Future<void> _open(String id, {List<String> uris = const [], String? hint, bool agent = false, bool create = false, VideoTemplate? template}) async {
+  Future<void> _open(String id, {List<String> uris = const [], String? hint, AiPage? ai, VideoTemplate? template}) async {
     await Navigator.of(context).push(MaterialPageRoute<void>(
-        builder: (_) => EditorScreen(state: _s, draftId: id, importUris: uris, hint: hint, agent: agent, create: create, template: template)));
+        builder: (_) => EditorScreen(state: _s, draftId: id, importUris: uris, hint: hint, ai: ai, template: template)));
     // Nothing could be imported: leave no empty project behind.
     _s.reload();
     if (!_s.drafts.any((d) => d.id == id)) _s.delete(id);
@@ -134,7 +150,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
 
   Widget _studio(Look k) => ListView(padding: const EdgeInsets.fromLTRB(16, 12, 16, 24), children: [
         Row(children: [
-          const CutvexLogo(size: 34),
+          GestureDetector(onTap: _knock, child: const CutvexLogo(size: 34)),
           const SizedBox(width: 10),
           Expanded(
             child: Text('Cutvex',
@@ -145,11 +161,11 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           _themeSwitch(k),
         ]),
         const SizedBox(height: 22),
-        Row(children: [
+        IntrinsicHeight(child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           Expanded(
             child: _BigCard(
               title: 'New Video',
-              text: 'Pick photos and videos',
+              text: 'From your gallery',
               icon: Icons.add_rounded,
               gradient: kBrand,
               onTap: _newVideo,
@@ -158,22 +174,21 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           const SizedBox(width: 12),
           Expanded(
             child: _BigCard(
-              title: 'AI Agent',
-              text: _s.server.isEmpty ? 'Polishes your clips' : 'Edits for you',
+              title: 'Make with AI',
+              text: 'Say what you want',
               icon: Icons.auto_awesome_rounded,
               color: k.card,
               border: k.line,
               ink: k.text,
-              onTap: () => _newVideo(agent: true),
+              onTap: () => _open(_s.newDraftId(), ai: AiPage.home),
             ),
           ),
-        ]),
+        ])),
         const SizedBox(height: 12),
-        Row(children: [
-          Expanded(child: _wide('Templates', '${kTemplates.length} designs to fill', Icons.dashboard_customize_rounded, k, _template)),
-          const SizedBox(width: 12),
-          Expanded(child: _wide('AI video', 'From an idea', Icons.movie_filter_rounded, k, () => _open(_s.newDraftId(), create: true))),
-        ]),
+        IntrinsicHeight(child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Expanded(child: _wide('Templates', '${kTemplates.length} designs', Icons.dashboard_customize_rounded, k, _template)),
+          if (_s.can('idea') != false) ...[const SizedBox(width: 12), Expanded(child: _wide('AI video', 'From an idea', Icons.movie_filter_rounded, k, () => _open(_s.newDraftId(), ai: AiPage.idea)))],
+        ])),
         const SizedBox(height: 26),
         Row(children: [
           Expanded(child: _title('Quick tools', k)),
@@ -226,8 +241,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
               const SizedBox(width: 11),
               Expanded(
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Text(name, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontWeight: FontWeight.w700, color: k.text)),
-                  Text(about, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12, color: k.dim)),
+                  Text(name, style: TextStyle(fontWeight: FontWeight.w700, color: k.text)),
+                  Text(about, style: TextStyle(fontSize: 12, color: k.dim)),
                 ]),
               ),
             ]),
@@ -287,10 +302,11 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   Widget _projects(Look k) => ListView(padding: const EdgeInsets.fromLTRB(16, 20, 16, 24), children: [
         Row(children: [
           Expanded(child: _title('Projects', k)),
-          TextButton.icon(
-              onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => BackupScreen(_s))),
-              icon: const Icon(Icons.cloud_outlined, size: 19),
-              label: const Text('Cloud backup')),
+          if (_s.cloud && _s.studio.isSet) // only when it works
+            TextButton.icon(
+                onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => BackupScreen(_s))),
+                icon: const Icon(Icons.cloud_outlined, size: 19),
+                label: const Text('Cloud backup')),
         ]),
         const SizedBox(height: 8),
         if (_s.drafts.isEmpty)
@@ -463,7 +479,6 @@ class _BigCard extends StatelessWidget {
   Widget build(BuildContext context) => Material(
         color: Colors.transparent,
         child: Ink(
-          height: 164,
           decoration: BoxDecoration(
             gradient: gradient,
             color: color,
@@ -473,21 +488,19 @@ class _BigCard extends StatelessWidget {
           child: InkWell(
             borderRadius: BorderRadius.circular(22),
             onTap: onTap,
-            child: Padding(
+            child: Container(
+              constraints: const BoxConstraints(minHeight: 164),
               padding: const EdgeInsets.all(16),
-              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
                 Icon(icon, size: 34, color: ink),
-                const Spacer(),
-                FittedBox(
-                  fit: BoxFit.scaleDown,
-                  child: Text(title,
-                      style: TextStyle(fontSize: 19, fontWeight: FontWeight.w800, color: ink)),
+                Padding(
+                  padding: const EdgeInsets.only(top: 14),
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Text(title, style: TextStyle(fontSize: 19, height: 1.15, fontWeight: FontWeight.w800, color: ink)),
+                    const SizedBox(height: 4),
+                    Text(text, style: TextStyle(fontSize: 13, color: ink)),
+                  ]),
                 ),
-                const SizedBox(height: 3),
-                Text(text,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(fontSize: 13, color: ink)),
               ]),
             ),
           ),

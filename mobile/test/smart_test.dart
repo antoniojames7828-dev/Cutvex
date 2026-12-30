@@ -68,8 +68,8 @@ void main() {
     final at = 'http://127.0.0.1:${s.port}';
     final m = (await StudioServer(at, 'pw').status()).single;
     expect((m.free, m.ready, m.missing.single), (false, false, 'OPENAI_API_KEY'));
-    await expectLater(StudioServer(at, 'no').status(), throwsA(predicate((e) => '$e'.contains('password'))));
-    await expectLater(const StudioServer('http://example.com', 'pw').status(), throwsA(predicate((e) => '$e'.contains('https'))));
+    await expectLater(StudioServer(at, 'no').status(), throwsA(predicate((e) => (e as ServerException).detail.contains('password') && !'$e'.contains('password'))));
+    await expectLater(const StudioServer('http://example.com', 'pw').status(), throwsA(predicate((e) => (e as ServerException).detail.contains('https'))));
     await s.close();
   });
 

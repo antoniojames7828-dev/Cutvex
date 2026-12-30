@@ -37,7 +37,7 @@ class _BackupScreenState extends State<BackupScreen> {
       final r = await _s.studio.cloud();
       if (!mounted) return;
       if (r['ready'] != true) {
-        setState(() => _error = 'The cloud backup is not set up yet. Your server still needs ${(r['missing'] as List).join(', ')}.');
+        setState(() => _error = 'The cloud backup is coming soon.');
         return;
       }
       setState(() {
@@ -84,7 +84,7 @@ class _BackupScreenState extends State<BackupScreen> {
         context: context,
         builder: (context) => AlertDialog(
           title: const Text('Copy this project to your cloud?'),
-          content: const Text('The project with all its videos, photos and sounds is sent to the storage that is connected to your server. '
+          content: const Text('The project with all its videos, photos and sounds is sent to the cloud storage of Cutvex. '
               'Use Wi-Fi: this can be a lot of data. You can delete it there at any time.'),
           actions: [
             TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')),
@@ -159,12 +159,12 @@ class _BackupScreenState extends State<BackupScreen> {
             Expanded(
               child: ListView(padding: const EdgeInsets.fromLTRB(16, 4, 16, 24), children: [
                 if (!_s.studio.isSet)
-                  Text('Connect your server first: open any project, tap AI, then the gear. The backup uses the storage that is connected to it.', style: TextStyle(color: k.dim))
+                  Text('Sign in first: go back, tap Make with AI, then the round picture at the top.', style: TextStyle(color: k.dim))
                 else if (_error != null) ...[
                   Text(_error!, style: TextStyle(color: k.dim)),
                   Align(alignment: Alignment.centerLeft, child: TextButton(onPressed: _load, child: const Text('Try again'))),
                 ] else if (_there == null)
-                  Text('Asking your server. A sleeping one needs about a minute...', style: TextStyle(color: k.dim))
+                  Text('One moment. This can take a minute...', style: TextStyle(color: k.dim))
                 else ...[
                   Text('${fileSize(_bytes)} of ${fileSize(_room)} used. Projects on this phone stay here as well.', style: TextStyle(color: k.dim)),
                   head('On this phone'),

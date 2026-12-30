@@ -43,12 +43,16 @@ class AppState extends ChangeNotifier {
       try {
         final m = jsonDecode(settings.readAsStringSync()) as Map;
         white = m['white'] == true;
-        server = m['server'] as String? ?? homeServer;
+        server = m['server'] as String? ?? '';
+        if (server.isEmpty) server = homeServer;
         password = m['password'] as String? ?? '';
         account = m['account'] as String? ?? '';
         _verifier = m['signingIn'] as String? ?? '';
         chosen = ((m['models'] as Map?) ?? const {}).cast<String, String>();
         shares = m['shares'] == true;
+        signInOpen = m['signInOpen'] as bool?;
+        works = (m['works'] as List?)?.cast<String>().toSet();
+        cloud = m['cloud'] == true;
         _device = m['device'] as String? ?? '';
         timelineShare = ((m['timelineSize'] as num?) ?? timelineShare).toDouble();
         kept = ((m['kept'] as Map?) ?? const {}).map((k, v) => MapEntry(k as String, (v as List).toList()));
@@ -82,7 +86,7 @@ class AppState extends ChangeNotifier {
     _saveSettings();
   }
 
-  /// Your own Cutvex server for the paid AI tools. The AI keys stay there, never in the app.
+  /// The Cutvex server. The AI keys stay there, never in the app. The password is the session of an account, or what the owner typed.
   String server = '', password = '';
   void setServer(String address, String secret) {
     server = address.trim().replaceFirst(RegExp(r'/+$'), '');
@@ -101,7 +105,11 @@ class AppState extends ChangeNotifier {
   /// Opens Google's page in the browser. The app itself never sees a password.
   Future<void> beginSignIn(String address) async {
     final at = address.trim().replaceFirst(RegExp(r'/+$'), '');
-    if (!await StudioServer(at, '-').signsIn()) throw const ServerException('Signing in is not set up on this server yet.');
+    final can = await StudioServer(at, '-').signsIn();
+    signInOpen = can.open;
+    works = can.works ?? works;
+    notifyListeners();
+    if (!can.open) throw const ServerException('Signing in opens soon. You can already edit your videos without it.');
     final r = math.Random.secure();
     server = at;
     _verifier = base64Url.encode([for (var i = 0; i < 36; i++) r.nextInt(256)]);
@@ -127,6 +135,38 @@ class AppState extends ChangeNotifier {
       _write();
       return e.message;
     }
+  }
+
+  /// Whether signing in is open, and which tools work after it. Null until the answer has come.
+  bool? signInOpen;
+  Set<String>? works;
+
+  /// Asks quietly what the AI can do, so that only that is shown.
+  Future<void> lookAround() async {
+    if (studio.isSet) return models == null ? loadModels() : null;
+    if (server.isEmpty) {
+      signInOpen = false;
+      return;
+    }
+    try {
+      final can = await StudioServer(server, '-').signsIn();
+      signInOpen = can.open;
+      works = can.works;
+      _saveSettings();
+    } on ServerException {
+      // No internet: what was known before stays.
+    }
+  }
+
+  /// Whether a tool works: 'idea', 'picture' or 'voice'. Null while nobody knows.
+  bool? can(String tool) {
+    if (studio.isSet) {
+      if (models == null) return null;
+      bool has(String kind) => models!.any((m) => m.kind == kind && m.ready && !m.locked);
+      return switch (tool) { 'idea' => has('text') && has('video'), 'picture' => has('image'), _ => has('text') };
+    }
+    if (signInOpen == null) return null;
+    return signInOpen! && (works?.contains(tool) ?? true);
   }
 
   void signOut() {
@@ -160,6 +200,9 @@ class AppState extends ChangeNotifier {
   List<AiModel>? models;
   String? modelsError;
 
+  /// The same for the hidden owner page, with every detail.
+  String? modelsDetail;
+
   /// The model chosen for text, image and video.
   Map<String, String> chosen = {};
 
@@ -177,9 +220,11 @@ class AppState extends ChangeNotifier {
         throw const ServerException('Your server runs an older version of Cutvex. Open it at your host and deploy it again.');
       }
       models = all;
+      _write();
     } on ServerException catch (e) {
       models = null;
       modelsError = e.message;
+      modelsDetail = e.detail;
     }
     notifyListeners();
   }
@@ -203,7 +248,7 @@ class AppState extends ChangeNotifier {
 
   void _write() {
     File('${root.path}/settings.json').writeAsStringSync(
-        jsonEncode({'white': white, if (timelineShare != kTimeline) 'timelineSize': timelineShare, if (kept.isNotEmpty) 'kept': kept, if (server.isNotEmpty) 'server': server, if (password.isNotEmpty) 'password': password, if (account.isNotEmpty) 'account': account, if (_verifier.isNotEmpty) 'signingIn': _verifier, if (chosen.isNotEmpty) 'models': chosen, if (shares) 'shares': true, if (server.isNotEmpty && _device.isNotEmpty) 'device': _device}));
+        jsonEncode({'white': white, if (timelineShare != kTimeline) 'timelineSize': timelineShare, if (kept.isNotEmpty) 'kept': kept, if (server.isNotEmpty) 'server': server, if (password.isNotEmpty) 'password': password, if (account.isNotEmpty) 'account': account, if (_verifier.isNotEmpty) 'signingIn': _verifier, if (chosen.isNotEmpty) 'models': chosen, if (shares) 'shares': true, if (signInOpen != null && server.isNotEmpty) 'signInOpen': signInOpen, if (works != null) 'works': works!.toList(), if (cloud) 'cloud': true, if (server.isNotEmpty && _device.isNotEmpty) 'device': _device}));
   }
 
   Directory get _projects => Directory('${root.path}/projects');

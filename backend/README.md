@@ -10,7 +10,7 @@ Your keys stay on the server. Never type them into the app, into this repository
 3. **Server.** Open <https://render.com/deploy?repo=https://github.com/antoniojames7828-dev/Cutvex/tree/phase-6> and sign in with GitHub.
    Render shows two empty boxes. Paste your Google key at `GEMINI_API_KEY` and your password at `APP_TOKEN`. Then press the button to deploy.
 4. **Address.** After a few minutes the service is *Live*. Copy its address, which ends with `onrender.com`.
-5. **App.** Open a project, tap **AI**, then the gear. Type the address and the password, tap **Connect**, then **Test connection**.
+5. **App.** On the first screen tap the scissors logo seven times quickly: the hidden owner page opens. Type the address and the password, tap **Connect**, then **Test connection**.
 
 The free server falls asleep after 15 minutes without use. The next request then takes about a minute.
 
@@ -61,7 +61,7 @@ Pexels gives out no new keys at the moment. If you already have one, `PEXELS_API
 
 The same storage keeps the counts of the day, so that the limits survive when the free server falls asleep.
 
-After each change: in the app open **AI**, the gear, **Test connection**. It says what works.
+After each change: in the app open the hidden owner page (seven quick taps on the logo), **Test connection**. It says what works.
 
 ## Signing in with Google (only needed before other people use the app; no bank card)
 
