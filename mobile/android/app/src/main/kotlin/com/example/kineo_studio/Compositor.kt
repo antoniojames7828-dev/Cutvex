@@ -256,6 +256,8 @@ class Compositor(private val context: Context, private val exporting: Boolean = 
         } else scene(main.lastOrNull(), bg, canvas, used)
         if (late) { pool.give(canvas); return false }
         for (l in upper) place(l, canvas, used)   // one that is not ready is left out for the moment
+        // The picture of a video that stands still has to be complete: it is asked for again.
+        if (late && !live && !exporting && into == null) { pool.give(canvas); return false }
 
         if (into != null) into.target() else { glBindFramebuffer(GL_FRAMEBUFFER, 0); glViewport(0, 0, w, h) }
         // Blending over opaque black keeps the result opaque even where a layer was see-through.
@@ -781,8 +783,8 @@ class Compositor(private val context: Context, private val exporting: Boolean = 
     /** Opens a video that will be needed soon and lays its first frames ready. */
     private fun begin(timeline: NativeTimeline, l: JSONObject, k: String, at: Long, notBefore: Long, maxSide: Int): Boolean {
         if ((lost[k] ?: 0) > 1) return true  // no decoder left for it now: opened when it is needed
-        // In light mode a second full video is only opened while the first has many frames ready, so that this never stops the picture.
-        if (lean && copies?.of(l.getString("source")) == null && pictures.values.any { it is Reel && it.original && !it.handed && it.ahead < 8 && !it.over }) {
+        // Only a phone that failed to open a second full video gets one at a time from then on. All others open it early, on a thread of its own.
+        if (lean && (lost[k] ?: 0) > 0 && copies?.of(l.getString("source")) == null && pictures.values.any { it is Reel && it.original && !it.handed && it.ahead < 8 && !it.over }) {
             // Its thread is made now, while there is time.
             if (rooms.size < 2) reels?.let { e -> Room(context, e).let { rooms.add(it); synchronized(empty) { empty.add(it) } } }
             // Half a second before the cut a slow phone has not read the first one to its end: then both are open for a moment.
@@ -804,11 +806,11 @@ class Compositor(private val context: Context, private val exporting: Boolean = 
         val k = key(a) ?: return; val p = pictures[k] as? Reel ?: return
         if (!p.original || p.handed && p.time < 0 || b.getString("type") != "video" || copies?.of(b.getString("source")) != null || a.optBoolean("reversed")) return
         val other = pictures[key(b)] as? Reel; val now = System.nanoTime()
-        if (other != null && other.settled && !other.bad && !p.handed) {
+        if (other != null && !other.bad && !p.handed) {
             // Both move, as long as frames of the next one keep coming.
             if (other.ahead > 0) { starving = 0; return }
             if (starving == 0L) starving = now
-            if (now - starving < 400000000L) return
+            if (now - starving < 1500000000L) return
         }
         starving = 0
         Log.i("Cutvex", "a clip stands during its transition")
@@ -889,14 +891,14 @@ class Compositor(private val context: Context, private val exporting: Boolean = 
     private fun tidy(timeline: NativeTimeline, us: Long, used: MutableSet<String>, maxSide: Int) {
         if (!exporting) {
             drop(used)
-            // Early and only while there is time for it: the next clip never has to be opened in a hurry just before its transition.
+            // Seconds before it is needed: the next clip never has to be opened in a hurry just before its transition.
             if (weak && live && piece == null) next(timeline, us)?.let { (k, at) ->
-                if (at > us && at < us + 6000000 && k !in pictures && k !in coming && k !in broken && k !in failed && reels != null && pictures.values.all { it !is Reel || it.ahead >= 8 || it.over })
+                if (at > us && at < us + 6000000 && k !in pictures && k !in coming && k !in broken && k !in failed && reels != null)
                     main(timeline, at).firstOrNull { key(it) == k && !it.optBoolean("reversed") }?.let { begin(timeline, it, k, at, us, maxSide) }
             }
             if (lean && live && piece == null) next(timeline, us)?.let { (k, at) ->
                 val open = (pictures[k] as? Reel)?.bad == false
-                val l = if (!open && at > us && at < us + 1500000) main(timeline, at - 1000).firstOrNull() else null
+                val l = if (!open && (lost[k] ?: 0) > 0 && at > us && at < us + 1500000) main(timeline, at - 1000).firstOrNull() else null
                 if (l != null && !l.optBoolean("reversed") && l.getString("type") == "video") (pictures[key(l)] as? Reel)?.until = l.getLong("sourceTimeUs")
             }
             for (later in if (weak) longArrayOf(500000, 1100000, 1700000) else longArrayOf(500000, 1000000, 1600000, 2300000)) {

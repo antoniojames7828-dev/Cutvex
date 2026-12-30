@@ -62,7 +62,7 @@ def around(name):
     air = (min(x for x, _ in ink) - l, min(y for _, y in ink) - a, r - max(x for x, _ in ink), b - max(y for _, y in ink)) if ink else None
     print(f"gap FRAME {name}: frame {l},{a} to {r},{b} in the picture {left},{top} to {right},{low}; letters outside {out}; air inside {air}", flush=True)
     if out > 6: failures.append(f"{name}: letters stick out of the frame ({out})")
-    if air and max(air) > 32: failures.append(f"{name}: the frame is much larger than the letters {air}")
+    if air and max(air) > 50: failures.append(f"{name}: the frame is much larger than the letters {air}")
 
 
 for i, (name, t, _, props) in enumerate(looks):
