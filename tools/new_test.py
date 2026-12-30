@@ -20,7 +20,7 @@ for _ in range(60):
     except OSError: time.sleep(1)
 PART = sys.argv[2]
 install("walk.mp4", "face.mp4", "cars.mp4", "person.jpg")
-adb("shell", f"am start -W -n {APP}/.MainActivity"); wait("New Video", 60); shot("home")
+adb("shell", f"am start -W -n {APP}/com.example.kineo_studio.MainActivity"); wait("New Video", 60); shot("home")
 tap("^All 100 tools$"); time.sleep(2); shot("all-tools"); tap("^Close list$"); time.sleep(1)
 
 # 1 --- templates: the previews, then one with real footage

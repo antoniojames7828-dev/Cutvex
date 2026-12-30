@@ -7,7 +7,7 @@ here = os.path.dirname(os.path.abspath(__file__))
 for n, v in (("loud", "-3dB"), ("quiet", "-27dB")):
     ffmpeg("-f", "lavfi", "-i", f"testsrc2=s=640x360:r=30:d=9", "-stream_loop", "-1", "-i", f"{here}/english.m4a", "-t", "9", "-af", f"loudnorm=I=-16:TP=-2,volume={v}", "-ar", "48000", "-c:v", "libx264", "-preset", "veryfast", "-g", "30", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "192k", f"{n}.mp4")
 install("loud.mp4", "quiet.mp4", f"{here}/person.jpg")
-adb("shell", f"am start -W -n {APP}/.MainActivity")
+adb("shell", f"am start -W -n {APP}/com.example.kineo_studio.MainActivity")
 
 
 def lufs(f, a, b):

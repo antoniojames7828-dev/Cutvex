@@ -10,14 +10,14 @@ ffmpeg("-stream_loop", "-1", "-i", "files/face-demographics-walking.mp4", "-f", 
        "-pix_fmt", "yuv420p", "-c:a", "aac", "beach.mp4")
 adb("root", check=False); time.sleep(4)
 install("beach.mp4"); adb("root"); time.sleep(4)
-adb("shell", f"am start -W -n {APP}/.MainActivity"); tap("New Video", 90); choose("beach.mp4"); line_up("^Clip 1"); time.sleep(6)
+adb("shell", f"am start -W -n {APP}/com.example.kineo_studio.MainActivity"); tap("New Video", 90); choose("beach.mp4"); line_up("^Clip 1"); time.sleep(6)
 tap("^Close project$"); time.sleep(4); adb("shell", f"am force-stop {APP}")
 base = f"/data/data/{APP}/app_flutter/projects"; pid = adb("shell", f"ls {base}").split()[0]; home = f"{base}/{pid}"; S = 1000000
 
 
 def draft(): return json.loads(adb("shell", f"cat {home}/draft.json"))
 def own(path): adb("shell", f"chown -R $(stat -c %u:%g {base}) {path}; restorecon -R {path}; chcon -R $(stat -c %C {base}) {path}")
-def open_it(): adb("shell", f"am start -W -n {APP}/.MainActivity"); time.sleep(5); tap("^Open project", 60); wait("^Clip 1", 60); time.sleep(8)
+def open_it(): adb("shell", f"am start -W -n {APP}/com.example.kineo_studio.MainActivity"); time.sleep(5); tap("^Open project", 60); wait("^Clip 1", 60); time.sleep(8)
 def close_it(): tap("^Close project$"); time.sleep(4)
 
 

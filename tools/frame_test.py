@@ -6,7 +6,7 @@ ffmpeg("-f", "lavfi", "-i", "color=0x808080:s=1080x1920:r=30:d=27", "-f", "lavfi
 adb("root", check=False); time.sleep(4)
 install("gray.mp4"); adb("root"); time.sleep(4)
 adb("shell", "wm size 720x1600; wm density 320"); size[:] = [720, 1600]; time.sleep(5)
-adb("shell", f"am start -W -n {APP}/.MainActivity"); tap("New Video", 90); choose("gray.mp4"); line_up("^Clip 1"); time.sleep(6)
+adb("shell", f"am start -W -n {APP}/com.example.kineo_studio.MainActivity"); tap("New Video", 90); choose("gray.mp4"); line_up("^Clip 1"); time.sleep(6)
 tap("^Close project$"); time.sleep(4); adb("shell", f"am force-stop {APP}")
 base = f"/data/data/{APP}/app_flutter/projects"; pid = adb("shell", f"ls {base}").split()[0]; home = f"{base}/{pid}"; S = 1000000
 plain = {"font": "asset:Poppins", "bold": False, "caps": False, "size": .075, "color": "#FFFFFF", "color2": "", "stroke": 0.0, "strokeColor": "#000000", "shadow": 0.0, "shadowColor": "#000000", "box": "",
@@ -31,7 +31,7 @@ for i, (name, t, look, props) in enumerate(looks):
 j["tracks"].append({**{k: v for k, v in j["tracks"][0].items() if k not in ("clips", "id")}, "kind": "text", "clips": caps}); j["playheadUs"] = 0
 open("draft.json", "w").write(json.dumps(j)); adb("push", "draft.json", f"{home}/draft.json"); adb("shell", f"rm -f {home}/draft.json.bak")
 adb("shell", f"chown -R $(stat -c %u:%g {base}) {home}; restorecon -R {home}; chcon -R $(stat -c %C {base}) {home}")
-adb("shell", f"am start -W -n {APP}/.MainActivity"); time.sleep(5); tap("^Open project", 60); line_up("^Clip 1"); time.sleep(8)
+adb("shell", f"am start -W -n {APP}/com.example.kineo_studio.MainActivity"); time.sleep(5); tap("^Open project", 60); line_up("^Clip 1"); time.sleep(8)
 
 
 def pixels():

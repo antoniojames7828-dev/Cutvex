@@ -12,7 +12,7 @@ for i, n in enumerate(("face-demographics-walking", "car-detection", "people-det
 ffmpeg("-f", "lavfi", "-i", "sine=220:d=180,tremolo=3:0.8", "-c:a", "aac", "music.m4a")
 ffmpeg("-stream_loop", "-1", "-i", f"{here}/english.m4a", "-t", "170", "-c:a", "aac", "voice.m4a")
 install(*[f"part{i+1}.mp4" for i in range(6)])
-adb("shell", f"am start -W -n {APP}/.MainActivity")
+adb("shell", f"am start -W -n {APP}/com.example.kineo_studio.MainActivity")
 tap("New Video", 90); choose(*[f"part{i+1}.mp4" for i in range(6)]); line_up("^Clip 6"); time.sleep(8)
 tap("^Close project$"); time.sleep(4); adb("shell", f"am force-stop {APP}")
 
@@ -37,7 +37,7 @@ j["tracks"] += [{"kind": k, "muted": False, "hidden": False, "clips": c} for k, 
 j["nextId"] = n + 10; j["playheadUs"] = 0
 open("draft.json", "w").write(json.dumps(j)); adb("push", "draft.json", f"{home}/draft.json")
 adb("shell", f"rm -f {home}/draft.json.bak; chown -R $(stat -c %u:%g {base}) {home}; restorecon -R {home}; chcon -R $(stat -c %C {base}) {home}")
-adb("shell", f"am start -W -n {APP}/.MainActivity"); time.sleep(8)
+adb("shell", f"am start -W -n {APP}/com.example.kineo_studio.MainActivity"); time.sleep(8)
 opened = [b for t, b in wait(r"03:0\d|3:0\d", 60)]; press(opened[0])
 wait("^Clip 1", 60); time.sleep(15); shot("long-project")
 import phone

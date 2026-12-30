@@ -5,7 +5,7 @@ from phone import *
 ffmpeg("-f", "lavfi", "-i", "testsrc2=s=720x1280:r=30:d=6", "-f", "lavfi", "-i", "sine=440:d=6", "-pix_fmt", "yuv420p", "-c:v", "libx264", "-c:a", "aac", "one.mp4")
 ffmpeg("-f", "lavfi", "-i", "gradients=s=720x1280:r=30:d=5:c0=orange:c1=navy:c2=teal:n=3:speed=0.05", "-f", "lavfi", "-i", "sine=220:d=5", "-pix_fmt", "yuv420p", "-c:v", "libx264", "-c:a", "aac", "two.mp4")
 install("one.mp4", "two.mp4")
-adb("shell", f"am start -W -n {APP}/.MainActivity --ez checkStyles true")
+adb("shell", f"am start -W -n {APP}/com.example.kineo_studio.MainActivity --ez checkStyles true")
 said = ""
 for _ in range(120):
     said = "\n".join(l for l in adb("logcat", "-d", check=False).splitlines() if "Cutvex" in l and "styles" in l)
@@ -14,7 +14,7 @@ for _ in range(120):
 print("gap", said[-1500:])
 if "styles tried" not in said: failures.append("the styles were not checked")
 elif "broken: []" not in said: failures.append("some styles do not work on this phone")
-adb("shell", f"am force-stop {APP}"); adb("shell", f"am start -W -n {APP}/.MainActivity")
+adb("shell", f"am force-stop {APP}"); adb("shell", f"am start -W -n {APP}/com.example.kineo_studio.MainActivity")
 tap("New Video", 90); choose("one.mp4", "two.mp4"); line_up("^Clip 2"); time.sleep(5); shot("start")
 
 # the edge between video and timeline

@@ -40,7 +40,7 @@ ORDER = ["shaky.mp4", "lamp.mp4", "face.mp4", "noisy.mp4", "body.mp4", "cars.mp4
 open("swap.cube", "w").write("TITLE \"Swap\"\nLUT_3D_SIZE 2\n" + "\n".join(f"{b} {g} {r}" for b in (0, 1) for g in (0, 1) for r in (0, 1)))   # red and blue change places
 adb("push", "swap.cube", "/sdcard/Download/swap.cube")
 install(*ORDER, "clean.mp4", f"{here}/person.jpg")
-adb("shell", f"am start -W -n {APP}/.MainActivity"); tap("New Video", 60); choose(*ORDER); line_up("^Clip 6"); time.sleep(5)
+adb("shell", f"am start -W -n {APP}/com.example.kineo_studio.MainActivity"); tap("New Video", 60); choose(*ORDER); line_up("^Clip 6"); time.sleep(5)
 
 
 def smart(second, name, tab="Picture", wait_for=None, seconds=120):

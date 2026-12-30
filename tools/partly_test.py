@@ -25,7 +25,7 @@ if PART == "sound":
     VOICES = ["none", "deep", "chipmunk", "robot", "monster", "echo", "hall", "phone", "radio"]; L = 4
     pic = ["-loop", "1", "-i", f"{here}/person.jpg"]; enc = ["-vf", "scale=720:720", "-r", "30", "-pix_fmt", "yuv420p", "-c:v", "libx264", "-preset", "veryfast", "-g", "30", "-c:a", "aac", "-b:a", "256k", "-ar", "48000"]
     # Three seconds of speech and one of silence, where only an echo or a hall can be heard.
-    ffmpeg(*pic, "-i", f"{here}/english.m4a", "-t", str(L), "-map", "0:v", "-map", "1:a", "-af", "atrim=0:2.6,afade=t=out:st=2.5:d=.1,volume=-4dB,apad", *enc, "speech.mp4")
+    ffmpeg(*pic, "-i", f"{here}/english.m4a", "-t", str(L), "-map", "0:v", "-map", "1:a", "-af", "atrim=0:2.6,afade=t=out:st=2.5:d=0.1,volume=-4dB,apad", *enc, "speech.mp4")
     TONES = [60, 230, 910, 3600, 14000]
     ffmpeg(*pic, *sum((["-f", "lavfi", "-i", f"sine={t}:r=48000:d={L}"] for t in TONES), []), "-t", str(L), "-filter_complex", "".join(f"[{i + 1}]" for i in range(5)) + "amix=inputs=5:normalize=0,volume=.12[a]", "-map", "0:v", "-map", "[a]", *enc, "tones.mp4")
     ffmpeg("-f", "lavfi", "-i", "sine=7000:r=48000:d=8", "-af", "volume=.8", "-ar", "48000", "-ac", "2", "music.wav")
@@ -61,9 +61,9 @@ if PART == "sound":
 if PART == "picture":
     footage("head-pose-face-detection-female", "car-detection")
     # The camera looks past the face: it wanders from the right side of the picture to the left one.
-    ffmpeg("-ss", "20", "-t", "6", "-i", "files/head-pose-face-detection-female.mp4", "-f", "lavfi", "-i", "sine=300:d=6", "-vf", "scale=2048:1152,crop=1280:720:'min(768,768*t/5.8)':216,fps=30", "-pix_fmt", "yuv420p", "-c:v", "libx264", "-g", "30", "-c:a", "aac", "wander.mp4")
+    ffmpeg("-ss", "60", "-t", "6", "-i", "files/head-pose-face-detection-female.mp4", "-f", "lavfi", "-i", "sine=300:d=6", "-vf", "scale=2048:1152,crop=1280:720:'min(768,768*t/5.8)':216,fps=30", "-pix_fmt", "yuv420p", "-c:v", "libx264", "-g", "30", "-c:a", "aac", "wander.mp4")
     ffmpeg("-ss", "5", "-t", "4", "-i", "files/car-detection.mp4", "-f", "lavfi", "-i", "sine=300:d=4", "-vf", "scale=1280:720,fps=30", "-pix_fmt", "yuv420p", "-c:v", "libx264", "-crf", "16", "-g", "30", "-c:a", "aac", "cars.mp4")
-    ffmpeg("-ss", "40", "-t", "4", "-i", "files/head-pose-face-detection-female.mp4", "-f", "lavfi", "-i", "sine=300:d=4", "-vf", "scale=1280:720,fps=30", "-pix_fmt", "yuv420p", "-c:v", "libx264", "-crf", "16", "-g", "30", "-c:a", "aac", "face.mp4")
+    ffmpeg("-ss", "60", "-t", "4", "-i", "files/head-pose-face-detection-female.mp4", "-f", "lavfi", "-i", "sine=300:d=4", "-vf", "scale=1280:720,fps=30", "-pix_fmt", "yuv420p", "-c:v", "libx264", "-crf", "16", "-g", "30", "-c:a", "aac", "face.mp4")
     ffmpeg("-i", "face.mp4", "-vf", "scale=426:240", "-pix_fmt", "yuv420p", "-c:v", "libx264", "-crf", "18", "-g", "30", "-c:a", "aac", "tiny.mp4")
     faces = cv2.CascadeClassifier(cv2.data.haarcascades + "haarcascade_frontalface_default.xml")
     def seen(f, w, h, length):

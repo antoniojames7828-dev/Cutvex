@@ -9,7 +9,7 @@ ffmpeg("-f", "lavfi", "-i", "mandelbrot=s=1080x1080:r=30:end_scale=0.05", "-f", 
 # A bright disc on black: with Screen the black must vanish.
 ffmpeg("-f", "lavfi", "-i", "color=black:s=640x640:r=30:d=5,geq=lum='if(lt(hypot(X-320,Y-320),200),235,16)':cb=128:cr=128", "-pix_fmt", "yuv420p", "-c:v", "libx264", "disc.mp4")
 install("one.mp4", "two.mp4", "three.mp4", "disc.mp4")
-adb("shell", f"am start -W -n {APP}/.MainActivity")
+adb("shell", f"am start -W -n {APP}/com.example.kineo_studio.MainActivity")
 tap("New Video", 40); choose("one.mp4", "two.mp4", "three.mp4")
 row = wait(r"^Clip 3", 90)[0][1]; time.sleep(5); y = row[1] + 25
 
@@ -202,7 +202,7 @@ tap("^Back to editor$"); time.sleep(3)
 if [q for q, _ in nodes() if "This phone cannot draw" in q]: failures.append("an effect does not work"); crashes()
 tap("^Close project$"); wait("Recent projects"); time.sleep(2)
 adb("shell", f"am force-stop {APP}")
-adb("shell", f"am start -W -n {APP}/.MainActivity --es refuseShaders blur.frag,look.frag,smart.frag,motion.frag,transition.frag,layer.frag,video.frag")
+adb("shell", f"am start -W -n {APP}/com.example.kineo_studio.MainActivity --es refuseShaders blur.frag,look.frag,smart.frag,motion.frag,transition.frag,layer.frag,video.frag")
 tap("^Open project", 40); wait("^Clip "); time.sleep(14)
 for k in range(4): seen(f"refused-{k}"); scroll(size[0] * .45)
 if not [q for q, _ in nodes() if "This phone cannot draw" in q]: failures.append("nothing says that effects are missing")

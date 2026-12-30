@@ -11,7 +11,7 @@ ffmpeg("-f", "lavfi", "-i", "gradients=s=1280x720:r=30:d=7:c0=orange:c1=navy:c2=
 ffmpeg("-f", "lavfi", "-i", "testsrc2=s=1920x1080:r=30:d=6", "-pix_fmt", "yuv420p", "-c:v", "libx264", "-g", "60", "bars.mp4")
 sh("cp", person, "person.jpg")
 install("talk.mp4", "sea.mp4", "bars.mp4", "person.jpg")
-adb("shell", f"am start -W -n {APP}/.MainActivity"); time.sleep(1); shot("splash")
+adb("shell", f"am start -W -n {APP}/com.example.kineo_studio.MainActivity"); time.sleep(1); shot("splash")
 tap("New Video", 60); shot("gallery"); choose("talk.mp4", "sea.mp4", "bars.mp4")
 row = wait(r"^Clip 3", 90)[0][1]; time.sleep(6); y = row[1] + 25
 

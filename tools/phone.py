@@ -2,7 +2,7 @@
 import json, os, re, subprocess, sys, time
 import xml.etree.ElementTree as ET
 
-APK, OUT, APP = sys.argv[1], "phone-test", "com.example.kineo_studio"
+APK, OUT, APP = sys.argv[1], "phone-test", os.environ.get("APP_ID", "com.example.kineo_studio")
 os.makedirs(OUT, exist_ok=True)
 
 
@@ -289,9 +289,9 @@ def begin(*files):
     """Makes a project with these files from the gallery, closes the app and returns the project as it was saved."""
     global home, base
     adb("root", check=False); time.sleep(4); install(*files); adb("root"); time.sleep(4)
-    adb("shell", f"am start -W -n {APP}/.MainActivity"); tap("New Video", 90); choose(*[f for f in files if not f.endswith((".ttf", ".wav"))]); line_up("^Clip 1"); time.sleep(6)
+    adb("shell", f"am start -W -n {APP}/com.example.kineo_studio.MainActivity"); tap("New Video", 90); choose(*[f for f in files if not f.endswith((".ttf", ".wav"))]); line_up("^Clip 1"); time.sleep(6)
     tap("^Close project$"); time.sleep(4); adb("shell", f"am force-stop {APP}")
-    base = f"/data/data/{APP}/app_flutter/projects"; home = f"{base}/{adb('shell', f'ls {base}').split()[0]}"
+    base = f"/data/data/{APP}/app_flutter/projects"; home = sys.modules["__main__"].home = f"{base}/{adb('shell', f'ls {base}').split()[0]}"; sys.modules["__main__"].base = base
     return draft()
 
 
@@ -305,7 +305,7 @@ def reopen(j=None, *files):
     if j is not None:
         j["playheadUs"] = 0; open("draft.json", "w").write(json.dumps(j)); adb("push", "draft.json", f"{home}/draft.json"); adb("shell", f"rm -f {home}/draft.json.bak")
     adb("shell", f"chown -R $(stat -c %u:%g {base}) {home}; restorecon -R {home}; chcon -R $(stat -c %C {base}) {home}")
-    adb("shell", f"am start -W -n {APP}/.MainActivity"); time.sleep(5); tap("^Open project", 60); line_up("^Clip 1"); time.sleep(8)
+    adb("shell", f"am start -W -n {APP}/com.example.kineo_studio.MainActivity"); time.sleep(5); tap("^Open project", 60); line_up("^Clip "); time.sleep(8)
 
 
 def played(name, seconds):

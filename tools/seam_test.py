@@ -15,7 +15,7 @@ for name, gop, src in (("camera", 30, "face-demographics-walking"), ("edited", 2
 adb("root", check=False); time.sleep(4)
 install("camera.mp4"); adb("root"); time.sleep(4)
 data = f"/data/data/{APP}"; S = 1000000
-adb("shell", f"am start -W -n {APP}/.MainActivity"); tap("New Video", 90); choose("camera.mp4"); line_up("^Clip 1"); time.sleep(6)
+adb("shell", f"am start -W -n {APP}/com.example.kineo_studio.MainActivity"); tap("New Video", 90); choose("camera.mp4"); line_up("^Clip 1"); time.sleep(6)
 tap("^Close project$"); time.sleep(4); adb("shell", f"am force-stop {APP}")
 base = f"{data}/app_flutter/projects"; pid = adb("shell", f"ls {base}").split()[0]; home = f"{base}/{pid}"
 first = json.loads(adb("shell", f"cat {home}/draft.json"))
@@ -66,7 +66,7 @@ for video, second, chip, mix in (("phone", "phone", 0, True), ("camera", "camera
     adb("shell", f"rm -f {data}/files/one-chip; mkdir -p {data}/files" + (f"; echo {chip} > {data}/files/one-chip" if chip else "")); own(f"{data}/files")
     name = f"{video}-{'twice' if video == second else second}{'-chip' if chip else ''}"
     project(video, second, mix); adb("shell", f"am force-stop {APP}; rm -rf {data}/cache/light"); time.sleep(2)
-    adb("shell", f"am start -W -n {APP}/.MainActivity"); time.sleep(6)
+    adb("shell", f"am start -W -n {APP}/com.example.kineo_studio.MainActivity"); time.sleep(6)
     # At once, before anything could be prepared.
     tap("^Open project", 60); mark(f"{name}-opened"); play(); first_time = told(f"{name}-opened")
     if mix:

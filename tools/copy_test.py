@@ -9,7 +9,7 @@ for name, gop, src in (("a", 250, "face-demographics-walking"), ("b", 30, "car-d
            "-c:v", "libx264", "-preset", "veryfast", "-b:v", "5M", "-g", str(gop), "-keyint_min", str(gop), "-sc_threshold", "0", "-pix_fmt", "yuv420p", "-c:a", "aac", f"{name}.mp4")
 adb("root", check=False); time.sleep(4); install("a.mp4"); adb("root"); time.sleep(4)
 data = f"/data/data/{APP}"; S = 1000000
-adb("shell", f"am start -W -n {APP}/.MainActivity"); tap("New Video", 90); choose("a.mp4"); line_up("^Clip 1"); time.sleep(4)
+adb("shell", f"am start -W -n {APP}/com.example.kineo_studio.MainActivity"); tap("New Video", 90); choose("a.mp4"); line_up("^Clip 1"); time.sleep(4)
 tap("^Close project$"); time.sleep(4); adb("shell", f"am force-stop {APP}")
 base = f"{data}/app_flutter/projects"; pid = adb("shell", f"ls {base}").split()[0]; home = f"{base}/{pid}"
 j = json.loads(adb("shell", f"cat {home}/draft.json")); one = j["tracks"][0]["clips"][0]; clips = []; at = 0
@@ -33,9 +33,9 @@ def told(name):
     return worst
 
 
-adb("shell", f"am start -W -n {APP}/.MainActivity"); time.sleep(6); tap("^Open project", 60); mark("opened"); tap("^Play$"); time.sleep(32); told("opened"); shot("opened")
+adb("shell", f"am start -W -n {APP}/com.example.kineo_studio.MainActivity"); time.sleep(6); tap("^Open project", 60); mark("opened"); seen = {t for t, _ in nodes() if "Preparing" in t}; tap("^Play$"); time.sleep(32); told("opened"); shot("opened")
 # A finger that never rests for long.
-mark("busy"); began = time.time(); seen = set(); line = [b for t, b in nodes() if t.startswith("Clip ")]; y = (line[0][1] + line[0][3]) // 2 if line else 1700
+mark("busy"); began = time.time(); line = [b for t, b in nodes() if t.startswith("Clip ")]; y = (line[0][1] + line[0][3]) // 2 if line else 1700
 for k in range(12):
     adb("shell", f"input swipe 500 {y} {500 + (120 if k % 2 else -120)} {y} 900"); time.sleep(.6)
     seen |= {t for t, _ in nodes() if "Preparing" in t}
