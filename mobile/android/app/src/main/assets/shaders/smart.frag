@@ -76,7 +76,9 @@ void main() {
     float gx = dot(texture(image, uv + vec2(texel.x * 3.0, 0.0)).rgb - texture(image, uv - vec2(texel.x * 3.0, 0.0)).rgb, vec3(0.333));
     float gy = dot(texture(image, uv + vec2(0.0, texel.y * 3.0)).rgb - texture(image, uv - vec2(0.0, texel.y * 3.0)).rgb, vec3(0.333));
     float facing = 1.0 + clamp(dot(vec2(gx, gy), normalize(light.xy - uv + 1e-4)) * 2.0, -0.4, 0.6);
-    c.rgb = c.rgb * (1.0 + light.z * (glow * 1.5 * facing) * lightColor - max(light.z, 0.0) * 0.25 * (1.0 - glow));
+    vec3 k = 1.0 + light.z * (glow * 1.5 * facing) * lightColor - max(light.z, 0.0) * 0.25 * (1.0 - glow);
+    // Bright places keep their drawing instead of burning out to white.
+    c.rgb = mix(c.rgb * k, 1.0 - pow(max(1.0 - c.rgb, 0.0), max(k, 1.0)), step(1.0, k));
   }
   if (cutout > 0.0) {
     float m = texture(person, uv).r;

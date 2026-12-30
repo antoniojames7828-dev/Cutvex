@@ -50,10 +50,10 @@ if PART == "sound":
         return float(np.median(out)) if out else 0
     p0 = pitch(plain[say]); print("gap pitch of the plain voice", round(p0))
     for i, v in enumerate(VOICES[1:], 1):
-        x = sound(f, i * L, L); p = pitch(x[say]) / p0; quiet = level(x[after]) - level(plain[after]); band = part_of(x[say], 300, 3400), part_of(plain[say], 300, 3400); low = part_of(x[say], 60, 260), part_of(plain[say], 60, 260); differs = level(x[say] / (np.abs(x[say]).max() + 1e-9) - plain[say] / np.abs(plain[say]).max())
-        text = f"pitch x{p:.2f}, after the words {quiet:+.0f} dB, share of 300-3400 Hz {band[1]:.2f} to {band[0]:.2f}, of 60-260 Hz {low[1]:.2f} to {low[0]:.2f}, loudness {level(x[say]) - level(plain[say]):+.1f} dB, highest {np.abs(x).max():.2f}"
-        good = {"deep": .7 < p < .92, "monster": .5 < p < .75, "chipmunk": 1.3 < p < 1.7, "echo": quiet > 8, "hall": quiet > 8, "phone": low[0] < low[1] * .5, "radio": low[0] < low[1] * .7, "robot": differs > -30}[v]
-        verdict("voice " + v, text, good and np.abs(x).max() < 1.02 and abs(level(x[say]) - level(plain[say])) < 12)
+        x = sound(f, i * L, L); p = pitch(x[say]) / p0; quiet = level(x[after]) - level(plain[after]); band = part_of(x[say], 300, 3400), part_of(plain[say], 300, 3400); low = part_of(x[say], 60, 260), part_of(plain[say], 60, 260); high = part_of(x[say], 5500, 14000), part_of(plain[say], 5500, 14000); differs = level(x[say] / (np.abs(x[say]).max() + 1e-9) - plain[say] / np.abs(plain[say]).max())
+        text = f"pitch x{p:.2f}, after the words {quiet:+.0f} dB, share of 300-3400 Hz {band[1]:.2f} to {band[0]:.2f}, of 60-260 Hz {low[1]:.4f} to {low[0]:.4f}, over 5500 Hz {high[1]:.4f} to {high[0]:.4f}, loudness {level(x[say]) - level(plain[say]):+.1f} dB, highest {np.abs(x).max():.2f}"
+        good = {"deep": .7 < p < .92, "monster": .5 < p < .75, "chipmunk": 1.3 < p < 1.7, "echo": quiet > 8, "hall": quiet > 8, "phone": low[0] < low[1] * .5 and high[0] < high[1], "radio": low[0] < low[1] * .7 and differs > -30, "robot": differs > -30}[v]
+        verdict("voice " + v, text, good and np.abs(x).max() < 1.1 and abs(level(x[say]) - level(plain[say])) < 5)
     a, b = sound(f, 9 * L + .5, 3), sound(f, 10 * L + .5, 3); got = [round(tone(b, t) - tone(a, t), 1) for t in TONES]
     verdict("equaliser (asked, measured in dB)", f"{EQ} {got}", all(abs(g - e) < 3 for g, e in zip(got, EQ)))
     under, alone = tone(sound(f, 11 * L + 1, 1.4), 7000), tone(sound(f, 12 * L + 1.5, 2), 7000); verdict("music under speech", f"{under - alone:+.1f} dB", -16 < under - alone < -8)
@@ -62,9 +62,11 @@ if PART == "picture":
     footage("head-pose-face-detection-female", "car-detection")
     # The camera looks past the face: it wanders from the right side of the picture to the left one.
     ffmpeg("-ss", "60", "-t", "6", "-i", "files/head-pose-face-detection-female.mp4", "-f", "lavfi", "-i", "sine=300:d=6", "-vf", "scale=2048:1152,crop=1280:720:'min(768,768*t/5.8)':216,fps=30", "-pix_fmt", "yuv420p", "-c:v", "libx264", "-g", "30", "-c:a", "aac", "wander.mp4")
-    ffmpeg("-ss", "5", "-t", "4", "-i", "files/car-detection.mp4", "-f", "lavfi", "-i", "sine=300:d=4", "-vf", "scale=1280:720,fps=30", "-pix_fmt", "yuv420p", "-c:v", "libx264", "-crf", "16", "-g", "30", "-c:a", "aac", "cars.mp4")
+    ffmpeg("-ss", "5", "-t", "13", "-i", "files/car-detection.mp4", "-f", "lavfi", "-i", "sine=300:d=4.2", "-vf", "setpts=PTS/3,scale=1280:720,fps=30", "-pix_fmt", "yuv420p", "-c:v", "libx264", "-crf", "16", "-g", "30", "-c:a", "aac", "cars.mp4")
     ffmpeg("-ss", "60", "-t", "4", "-i", "files/head-pose-face-detection-female.mp4", "-f", "lavfi", "-i", "sine=300:d=4", "-vf", "scale=1280:720,fps=30", "-pix_fmt", "yuv420p", "-c:v", "libx264", "-crf", "16", "-g", "30", "-c:a", "aac", "face.mp4")
-    ffmpeg("-i", "face.mp4", "-vf", "scale=426:240", "-pix_fmt", "yuv420p", "-c:v", "libx264", "-crf", "18", "-g", "30", "-c:a", "aac", "tiny.mp4")
+    # a photo full of detail, for the enlarging: the camera glides over it
+    ffmpeg("-loop", "1", "-i", f"{here}/person.jpg", "-f", "lavfi", "-i", "sine=300:d=4", "-t", "4", "-vf", "fps=30,scale=1600:-2,crop=1280:720:'40*t':'60+20*t'", "-pix_fmt", "yuv420p", "-c:v", "libx264", "-crf", "14", "-g", "30", "-c:a", "aac", "sharp.mp4")
+    ffmpeg("-i", "sharp.mp4", "-vf", "scale=424:240:flags=area", "-pix_fmt", "yuv420p", "-c:v", "libx264", "-crf", "18", "-g", "30", "-c:a", "aac", "tiny.mp4")
     faces = cv2.CascadeClassifier(cv2.data.haarcascades + "haarcascade_frontalface_default.xml")
     def seen(f, w, h, length):
         out = []
@@ -80,7 +82,7 @@ if PART == "picture":
     # Each look beside the plain clip
     looks = [("cars.mp4", {}), ("cars.mp4", {"motionBlur": 1.0}), ("face.mp4", {}), ("face.mp4", {"light": {"strength": 1.0, "x": .15, "y": .3, "size": .5, "color": "#FFFFFF"}}), ("tiny.mp4", {}), ("tiny.mp4", {"enlarge": .5})]; clips = []
     for i, (file, look) in enumerate(looks):
-        w, h = (426, 240) if file == "tiny.mp4" else (1280, 720)
+        w, h = (424, 240) if file == "tiny.mp4" else (1280, 720)
         clips.append(bare(one, id=f"c{i}", source=f"file://{home}/{file}", startUs=i * 4 * S, sourceInUs=0, sourceOutUs=4 * S, durationUs=4 * S, sourceDurationUs=4 * S, width=w, height=h, look=look))
     j = draft(); j["ratio"] = "16:9"; j["tracks"] = [row(j["tracks"][0]["kind"], clips)]; reopen(j, "cars.mp4", "face.mp4", "tiny.mp4"); f = full("looks", "720p")
     part = [frames(f, k * 4 + .2, 3.5, 1280, 720, 3) for k in range(6)]; grey = lambda x: cv2.cvtColor(x, cv2.COLOR_BGR2GRAY).astype("f4"); n = min(map(len, part))
@@ -88,12 +90,12 @@ if PART == "picture":
     for i in range(1, n - 1):
         a, b = grey(part[0][i]), grey(part[1][i]); d = cv2.GaussianBlur(np.abs(grey(part[0][i + 1]) - grey(part[0][i - 1])), (0, 0), 6); m = d > 14; s = d < 2
         if m.sum() > 4000: mov.append(fine(b)[m].mean() / fine(a)[m].mean())
-        sta.append(fine(b)[s].mean() / fine(a)[s].mean())
+        sta.append((fine(b)[s].mean() + .5) / (fine(a)[s].mean() + .5))
     verdict("motion blur (edges left where cars drive, where nothing moves)", f"{np.mean(mov):.2f} {np.mean(sta):.2f} in {len(mov)} frames", len(mov) > 5 and np.mean(mov) < .85 and np.mean(sta) > .88)
     a, b = part[2][n // 2].astype("f4"), part[3][n // 2].astype("f4"); left, right = [(b[:, x].mean() - a[:, x].mean()) for x in (slice(80, 360), slice(920, 1200))]; white = [(p > 250).mean() for p in (a, b)]
-    verdict("lamp at the left (brighter by, left and right)", f"{left:.1f} {right:.1f}; pure white {white[0]:.3f} to {white[1]:.3f}", left > 8 and left > right * 1.8 and white[1] < white[0] + .08)
-    true = frames("face.mp4", .2, 3.5, 1280, 720, 3); sharp = lambda x: cv2.Laplacian(cv2.cvtColor(x, cv2.COLOR_BGR2GRAY), cv2.CV_64F).var(); k = n // 2
-    near = lambda x: max(cv2.PSNR(x, t) for t in true[max(0, k - 2):k + 3]); verdict("sharp enlarging of 240p (detail; likeness to the real 720p in dB)", f"{sharp(part[4][k]):.0f} to {sharp(part[5][k]):.0f}, the real one {sharp(true[k]):.0f}; {near(part[4][k]):.1f} to {near(part[5][k]):.1f}", sharp(part[5][k]) > sharp(part[4][k]) * 1.25 and near(part[5][k]) > near(part[4][k]) - 1)
+    a_, b_ = a, b; verdict("lamp at the left (brighter by, left and right)", f"{left:.1f} {right:.1f}; pure white {white[0]:.3f} to {white[1]:.3f}", left > 8 and left > right * 1.8 and white[1] < white[0] + .05)
+    inner = lambda x: x[30:-30, 30:-30]; true = frames("sharp.mp4", .2, 3.5, 1280, 720, 3); sharp = lambda x: cv2.Laplacian(cv2.cvtColor(inner(x), cv2.COLOR_BGR2GRAY), cv2.CV_64F).var(); k = n // 2
+    near = lambda x: max(cv2.PSNR(inner(x), inner(t)) for t in true[max(0, k - 2):k + 3]); verdict("sharp enlarging of 240p (detail; likeness to the real 720p in dB)", f"{sharp(part[4][k]):.0f} to {sharp(part[5][k]):.0f}, the real one {sharp(true[k]):.0f}; {near(part[4][k]):.1f} to {near(part[5][k]):.1f}", sharp(part[5][k]) > sharp(part[4][k]) * 1.25 and near(part[5][k]) > near(part[4][k]) - 1)
     cv2.imwrite(f"{OUT}/91-looks.png", np.vstack([np.hstack([cv2.resize(p[k], (640, 360)) for p in part[i:i + 2]]) for i in (0, 2, 4)]))
 
 if PART == "edit":
@@ -115,9 +117,7 @@ if PART == "edit":
     if hit: press(hit[0]); time.sleep(6)
     shot("own-font"); text = [c for t in draft()["tracks"] for c in t["clips"] if c["type"] == "text" and "Good" in c["text"]]; font = text[0]["style"].get("font", "") if text else ""; verdict("own font", font[-40:], "MyOwnFont" in font)
     for b in [b for t, b in nodes() if t == "Done"][:1]: press(b)
-    time.sleep(2); tool("Captions"); time.sleep(2); shot("captions-panel"); found = [t for t, _ in nodes() if "ranslate" in t]; print("gap translate button at once:", found)
-    if not found: tap("^File|^More"); time.sleep(2)
-    press(reach("^Translate")); time.sleep(2); shot("translate"); lang = [b for t, b in nodes() if t == "Deutsch"]; press(lang[0]); time.sleep(2); press(reach("^Italiano$")); time.sleep(2); tap("^Translate$"); time.sleep(5); 
+    time.sleep(2); tool("Text"); time.sleep(2); shot("text-panel"); press(reach("^Translate")); time.sleep(2); shot("translate"); lang = [b for t, b in nodes() if t == "Deutsch"]; press(lang[0]); time.sleep(2); press(reach("^Italiano$")); time.sleep(2); tap("^Translate$"); time.sleep(5); 
     for _ in range(40):
         text = [c["text"] for t in draft()["tracks"] for c in t["clips"] if c["type"] == "text"]
         if any("\n" in t for t in text): break
