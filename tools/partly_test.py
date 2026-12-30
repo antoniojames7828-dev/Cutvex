@@ -127,9 +127,7 @@ if PART == "edit":
     go(0); tool("Audio"); time.sleep(1); tap("^Record"); time.sleep(1.5); press([b for t, b in nodes() if t.startswith("Record") and b[1] > size[1] * .8][-1]); time.sleep(3)
     # While it records the screen never rests, and Android then cannot list what is on it: the button is pressed by its place, in the middle below.
     yes = [b for t, b in wait("^While using the app$|^Allow$", 20)]; press(yes[0]); time.sleep(3); shot("after-permission")
-    level = lambda: sh("ffmpeg", "-v", "error", "-i", f"{OUT}/{shots_now():02d}-after-permission.png", "-vf", f"crop=20:20:{int(size[0]*.36)}:{int(size[1]*.927)},scale=1:1,format=rgb24", "-f", "rawvideo", "-", binary=True)
     middle = lambda: adb("shell", f"input tap {size[0] // 2} {int(size[1] * .927)}")
-    if min(level()) < 200: middle(); time.sleep(1)   # still the red button: recording has not begun
     time.sleep(6); shot("recording"); middle(); time.sleep(5); shot("recorded"); a = [c for t in draft()["tracks"] for c in t["clips"] if c["type"] == "audio" and "voice_" in c["source"]]
     verdict("voiceover is recorded and added", str([round(c["durationUs"] / S, 1) for c in a]), len(a) == 1 and 3 < a[0]["durationUs"] / S < 20)
 crashed = crashes(); print("crashes:", crashed)
