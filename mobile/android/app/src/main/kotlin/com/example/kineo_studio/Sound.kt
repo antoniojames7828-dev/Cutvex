@@ -357,7 +357,7 @@ class SoundChain private constructor(private val eq: List<Biquad>, private val v
         clock++
         if (shift != 1f) pitch(p)
         when (voice) {
-            "robot" -> { phase += 2 * Math.PI * 70 / RATE; val m = kotlin.math.sin(phase).toFloat(); echo(p, RATE / 90, .5f); p[0] *= .3f + .9f * m; p[1] *= .3f + .9f * m }
+            "robot" -> { phase += 2 * Math.PI * 70 / RATE; val m = kotlin.math.sin(phase).toFloat(); echo(p, RATE / 90, .4f); p[0] *= .3f + .8f * m; p[1] *= .3f + .8f * m }
             "monster" -> { p[0] = tanh(p[0] * 2.2f) * .7f; p[1] = tanh(p[1] * 2.2f) * .7f }
             "echo" -> echo(p, RATE * 3 / 10, .45f)
             "hall" -> hall(p)
@@ -379,8 +379,9 @@ class SoundChain private constructor(private val eq: List<Biquad>, private val v
         for (c in 0..1) {
             var wet = 0f
             for ((i, d) in tail.withIndex()) wet += delay[c][(at - d - c * 37 + RATE) % RATE] * (if (i % 2 == 0) 1 else -1)
-            delay[c][at] = p[c] * .5f + wet * .42f
-            p[c] = p[c] * .5f + wet * .31f
+            // Four echoes feed each other: together they must give back less than they get, or the sound grows without end.
+            delay[c][at] = p[c] * .5f + wet * .215f
+            p[c] = p[c] * .75f + wet * .5f
         }
         at = (at + 1) % RATE
     }

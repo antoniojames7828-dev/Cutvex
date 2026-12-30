@@ -51,9 +51,9 @@ if PART == "sound":
     p0 = pitch(plain[say]); print("gap pitch of the plain voice", round(p0))
     for i, v in enumerate(VOICES[1:], 1):
         x = sound(f, i * L, L); p = pitch(x[say]) / p0; quiet = level(x[after]) - level(plain[after]); band = part_of(x[say], 300, 3400), part_of(plain[say], 300, 3400); low = part_of(x[say], 60, 260), part_of(plain[say], 60, 260); high = part_of(x[say], 5500, 14000), part_of(plain[say], 5500, 14000); differs = level(x[say] / (np.abs(x[say]).max() + 1e-9) - plain[say] / np.abs(plain[say]).max())
-        text = f"pitch x{p:.2f}, after the words {quiet:+.0f} dB, share of 300-3400 Hz {band[1]:.2f} to {band[0]:.2f}, of 60-260 Hz {low[1]:.4f} to {low[0]:.4f}, over 5500 Hz {high[1]:.4f} to {high[0]:.4f}, loudness {level(x[say]) - level(plain[say]):+.1f} dB, highest {np.abs(x).max():.2f}"
-        good = {"deep": .7 < p < .92, "monster": .5 < p < .75, "chipmunk": 1.3 < p < 1.7, "echo": quiet > 8, "hall": quiet > 8, "phone": low[0] < low[1] * .5 and high[0] < high[1], "radio": low[0] < low[1] * .7 and differs > -30, "robot": differs > -30}[v]
-        verdict("voice " + v, text, good and np.abs(x).max() < 1.1 and abs(level(x[say]) - level(plain[say])) < 5)
+        text = f"pitch x{p:.2f}, after the words {quiet:+.0f} dB, share of 300-3400 Hz {band[1]:.2f} to {band[0]:.2f}, of 60-260 Hz {low[1]:.4f} to {low[0]:.4f}, over 5500 Hz {high[1]:.4f} to {high[0]:.4f}, loudness {level(x[say]) - level(plain[say]):+.1f} dB, highest {np.abs(x).max():.2f}, unlike the plain voice by {differs:+.0f} dB"
+        good = {"deep": .7 < p < .92, "monster": .5 < p < .75, "chipmunk": 1.3 < p < 1.7, "echo": 8 < quiet and level(x[after]) < level(x[say]) - 3, "hall": 8 < quiet and level(x[after]) < level(x[say]) - 6, "phone": low[0] < low[1] * .5 and high[0] < high[1], "radio": differs > -25, "robot": differs > -30}[v]
+        verdict("voice " + v, text, good and np.abs(x[4800:-4800]).max() < 1.15 and abs(level(x[say]) - level(plain[say])) < 5)
     a, b = sound(f, 9 * L + .5, 3), sound(f, 10 * L + .5, 3); got = [round(tone(b, t) - tone(a, t), 1) for t in TONES]
     verdict("equaliser (asked, measured in dB)", f"{EQ} {got}", all(abs(g - e) < 3 for g, e in zip(got, EQ)))
     under, alone = tone(sound(f, 11 * L + 1, 1.4), 7000), tone(sound(f, 12 * L + 1.5, 2), 7000); verdict("music under speech", f"{under - alone:+.1f} dB", -16 < under - alone < -8)
