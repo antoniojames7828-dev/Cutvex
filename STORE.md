@@ -7,7 +7,7 @@ Nothing here has been published. This list was checked on 30 December 2026; shop
 | What | State |
 |---|---|
 | Permanent signing key | The page `/signing-key` on your server makes it in your browser. The build uses it from the GitHub secrets `STORE_KEY` and `STORE_KEY_PASSWORD`. It is never in the repository |
-| Shop version (.aab) | Built when a commit message says `[store]`. Name `com.cutvex.editor`, made for Android 16. **The name can never be changed after the first upload.** Say so now if you want another one |
+| Shop version (.aab) | Built when a commit message says `[store]`. Name `com.cutvex.editor`, made for Android 16. The owner confirmed this name on 30 December 2026. It can never be changed after the first upload |
 | Signing in and limits for the AI | On the server, with a share for each account and a limit for all together. Accounts can be deleted in the app |
 | Privacy page and page for deleting an account | `/privacy` and `/delete-account` on your server. They appear when `OWNER_NAME` and `CONTACT_EMAIL` are set there. Let somebody who knows the law read them |
 
