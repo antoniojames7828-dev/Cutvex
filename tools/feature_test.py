@@ -180,7 +180,10 @@ if min(max(f) for f in film) < 60: failures.append("the export has black frames"
 for k, (s, view) in final.items():
     d = min(far(view, f) for f in film[max(0, (s - 1) * fps):(s + 2) * fps])
     print("gap preview", k, "at", s, "s differs from the export by", round(d, 1))
-    if d > 14: failures.append(f"preview and export differ at {s} s: {d:.0f}")
+    # The playhead may stand between two frames of the export: in a quick transition these two differ a lot from each other.
+    near = min(range(max(0, (s - 1) * fps), min(len(film), (s + 2) * fps)), key=lambda i: far(view, film[i]))
+    step = max(far(film[near], film[i]) for i in (max(0, near - 1), min(len(film) - 1, near + 1)))
+    if d > 14 + step / 2: failures.append(f"preview and export differ at {s} s: {d:.0f}, one frame is {step:.0f}")
 
 
 def loud(a, b):
