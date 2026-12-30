@@ -125,12 +125,12 @@ if PART == "edit":
     print("gap texts now:", text); shot("two-languages"); verdict("two languages", repr(text), any("Good" in t and re.search("[Bb]uon", t) for t in text))
     # the microphone of the emulated phone hears nothing or a tone; only that a file of the right length is made and added can be seen here
     go(0); tool("Audio"); time.sleep(1); tap("^Record"); time.sleep(1.5); press([b for t, b in nodes() if t.startswith("Record") and b[1] > size[1] * .8][-1]); time.sleep(3)
-    for _ in range(8):   # Android asks for the microphone first
-        seen = nodes(); yes = [b for t, b in seen if t in ("While using the app", "Allow")]; go_ = [b for t, b in seen if t.startswith("Record") and b[1] > size[1] * .8]
-        if [1 for t, _ in seen if t.startswith("Stop and add")]: break
-        if yes or go_: press((yes or go_)[-1])
-        time.sleep(4)
-    time.sleep(5); shot("recording"); tap("^Stop and add"); time.sleep(5); shot("recorded"); a = [c for t in draft()["tracks"] for c in t["clips"] if c["type"] == "audio" and "voice_" in c["source"]]
+    # While it records the screen never rests, and Android then cannot list what is on it: the button is pressed by its place, in the middle below.
+    yes = [b for t, b in wait("^While using the app$|^Allow$", 20)]; press(yes[0]); time.sleep(3); shot("after-permission")
+    level = lambda: sh("ffmpeg", "-v", "error", "-i", f"{OUT}/{shots_now():02d}-after-permission.png", "-vf", f"crop=20:20:{int(size[0]*.36)}:{int(size[1]*.927)},scale=1:1,format=rgb24", "-f", "rawvideo", "-", binary=True)
+    middle = lambda: adb("shell", f"input tap {size[0] // 2} {int(size[1] * .927)}")
+    if min(level()) < 200: middle(); time.sleep(1)   # still the red button: recording has not begun
+    time.sleep(6); shot("recording"); middle(); time.sleep(5); shot("recorded"); a = [c for t in draft()["tracks"] for c in t["clips"] if c["type"] == "audio" and "voice_" in c["source"]]
     verdict("voiceover is recorded and added", str([round(c["durationUs"] / S, 1) for c in a]), len(a) == 1 and 3 < a[0]["durationUs"] / S < 20)
 crashed = crashes(); print("crashes:", crashed)
 if crashed: failures.append("a crash")
