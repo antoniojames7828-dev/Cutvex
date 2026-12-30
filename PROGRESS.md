@@ -4,7 +4,16 @@ To continue in a new session: read this file, PLAN.md and `engine/README.md`, th
 After changing a status, edit `tools/status.txt` and run `python3 tools/progress.py`.
 
 - **Branches:** one per phase, `phase-1` to `phase-6`; each contains the ones before it. Nothing is merged into `main`.
-- **Next step:** the user tests cutvex-209 on the ZTE A7040 and the Redmi 14C and sends the Speed report (it now lists every stop over 0.2 s with its cause). Photos still needed: city skylines at dusk and portraits of people who agreed, then `python3 scripts/build_preview_thumbnails.py` (needs opencv, moderngl, ai-edge-litert). Still open with him: steps 4 and 5 of the server setup (connect the app to https://cutvex-server.onrender.com, Test connection, then try the Agent), and the reference videos for the captions
+- **Next step:** the user tests NEWEST on the ZTE A7040 and sends the Speed report, listens to the sound tools, and adds the free keys one at a time (`backend/README.md`: Cloudflare, Pixabay, Backblaze B2). Before publishing: `STORE.md`. Photos still needed: city skylines at dusk and portraits of people who agreed, then `python3 scripts/build_preview_thumbnails.py` (needs opencv, moderngl, ai-edge-litert). The reference videos for the captions never arrived
+
+## KNOWN ISSUES
+
+1. **Freezing on the ZTE A7040 is not proven fixed.** On an emulated phone with 3 GB, Android 11 and a video chip that serves one video at a time the cause was found and repaired: light copies were never made (0 of 3 after 151 s), now 3 of 3 in 17 to 34 s although a finger keeps moving. Playing with them: no stop over 0.2 s, 358 to 414 new pictures in 22 s. Right after opening, before the copies are ready, stops of 0.2 to 0.6 s are left. Only the real phone can confirm it.
+2. **Caption times:** a word at the end of a sentence can light up up to 0.4 s late.
+3. **2K and 4K export** is not tested: the emulated phones cannot write such files.
+4. **The free server sleeps:** the first request after 15 minutes takes about a minute.
+5. **The AI tools, B-roll, cloud backup and signing in** were tested with stand-ins, never with the real companies.
+
 - **Update of 26 December, section by section:**
 
    | Section | State |
@@ -46,11 +55,14 @@ something is missing, or it has not been checked with real footage. The preview 
    | `GEMINI_API_KEY` | AI Agent, scripts, scene lists (16, 20) | yes, daily limit set by Google; in Europe for own use only |
    | `GROQ_API_KEY`, `SAMBANOVA_API_KEY`, `OPENROUTER_API_KEY` | Stand in when Google's limit is used up | 100, 20 and 50 requests a day |
    | `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_API_TOKEN` | AI pictures and stickers (15, 80), moving pictures (94) | about 170 pictures a day |
+   | `PIXABAY_API_KEY` | B-roll (24) | 100 searches a minute |
+   | `CLOUD_ENDPOINT`, `CLOUD_BUCKET`, `CLOUD_KEY_ID`, `CLOUD_KEY` | Cloud backup (96), Backblaze B2 | 10 GB |
+   | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `SESSION_SECRET`, `TESTERS` | Signing in, before other people use the app | yes |
 
-3. **Paid models and services are locked** (13, 14, 22, 23, 25). The list is in `backend/models.json`. Tools 24 (Pexels, free key) and 96 (Cloudflare R2, free up to 10 GB) wait for your yes.
-4. **A permanent signing key** before the app goes into a shop. Test APKs from now on share one signature, so they install over each other.
+3. **Paid models and services are locked** (13, 14, 22, 23, 25). The list is in `backend/models.json`.
+4. **A permanent signing key** before the app goes into a shop: open `/signing-key` on your server. The rest is in `STORE.md`. Test APKs from now on share one signature, so they install over each other.
 
-**Totals:** Done: 70, Not done (waiting for you): 12, Partly done: 18
+**Totals:** Done: 79, Not done (waiting for you): 12, Partly done: 9
 
 | # | Feature | Phase | Status | Notes |
 |---|---|---|---|---|
@@ -68,16 +80,16 @@ something is missing, or it has not been checked with real footage. The preview 
 | 12 | Multi-step Undo/Redo command history stack | 2 | Done | 100 steps, until the project is closed |
 | 13 | AI Text-to-Video generator (inserts directly to timeline) | 5 | Not done (waiting for you) | Paid models are locked for now (coming soon). Free instead: moving pictures |
 | 14 | AI Image-to-Video animator | 5 | Not done (waiting for you) | Paid models are locked for now (coming soon) |
-| 15 | AI Text-to-Image generator | 5 | Not done (waiting for you) | Works in tests with a stand-in service. Your server needs the free Cloudflare keys |
-| 16 | AI Auto-Sequencer & story arranger | 5 | Not done (waiting for you) | The agent changes the order on request; needs your server and your free Google key. It cannot see what is in the pictures |
+| 15 | AI Text-to-Image generator | 5 | Not done (waiting for you) | Built and tested with a stand-in service. Your server needs the two free Cloudflare keys, no bank card |
+| 16 | AI Auto-Sequencer & story arranger | 5 | Not done (waiting for you) | Built and tested with a stand-in service. Your Google key is on the server; press Test connection in the app to confirm it. It cannot see what is in the pictures |
 | 17 | AI Smart Rough-Cut (auto-silence & bad-take remover) | 5 | Done | Silence, repeated sentences and shaky or dark parts are found on the phone |
-| 18 | AI Auto-Transition placer on `clip|clip` seams | 5 | Partly done | Looks at movement, light and colour on both sides of a cut. Rules, not an AI model |
-| 19 | AI Auto-Effect & color matcher | 5 | Partly done | Matches light, warmth and colour, and picks a filter from the picture. Rules, not an AI model |
-| 20 | AI Scriptwriter | 5 | Not done (waiting for you) | Works in tests with a stand-in service. Needs your server and your free Google key |
+| 18 | AI Auto-Transition placer on `clip|clip` seams | 5 | Done | Works by rules, not an AI model: movement, light and colour on both sides of a cut. Tested with four different videos |
+| 19 | AI Auto-Effect & color matcher | 5 | Done | Works by rules, not an AI model: light, warmth and colour are matched, a filter is picked. Measured: clips lie 10 instead of 25 steps from the first one |
+| 20 | AI Scriptwriter | 5 | Not done (waiting for you) | Built and tested with a stand-in service. Your Google key is on the server; press Test connection in the app to confirm it |
 | 21 | AI Voiceover & Text-to-Speech (TTS) inserter | 5 | Done | Uses the phone's own voices; quality depends on the phone |
 | 22 | AI Voice cloning | 5 | Not done (waiting for you) | Locked for now: a paid service |
 | 23 | AI Background music composer | 5 | Not done (waiting for you) | Locked for now: a paid service |
-| 24 | AI Auto-B-Roll overlay inserter | 5 | Not done (waiting for you) | Waiting for your yes: Pexels, free key |
+| 24 | AI Auto-B-Roll overlay inserter | 5 | Not done (waiting for you) | Built and tested with a stand-in service: reads the captions, you choose, clips lie silent under the captions. Your server needs a free Pixabay key, no bank card |
 | 25 | AI Digital Avatar presenter | 5 | Not done (waiting for you) | Locked for now: a paid service |
 | 26 | AI One-Click "Make It Viral" full-timeline polish | 5 | Done | Cuts silence, matches colours, adds transitions, a filter, captions and music |
 | 27 | Tappable `clip|clip` seam trigger | 2 | Done |  |
@@ -96,18 +108,18 @@ something is missing, or it has not been checked with real footage. The preview 
 | 40 | Auto-Zoom / Ken Burns motion for images | 4 | Done | Zoom and drift, chosen per clip |
 | 41 | On-device AI Motion tracking (pin text/stickers to moving objects) | 5 | Partly done | Position, size and turn. Tried on a moving car; it can slip when the thing leaves the picture or is covered |
 | 42 | AI Camera stabilization | 5 | Done | Measured on a real shaky video: jumps 8.5 pixels before, 1.6 after; also corrects tilt |
-| 43 | Auto-Reframe (smart subject tracking across aspect ratios) | 5 | Partly done | Built, not checked on real footage. Follows faces only |
+| 43 | Auto-Reframe (smart subject tracking across aspect ratios) | 5 | Done | Measured on a real face that wanders through the picture: seen in 27 of 27 moments, a fixed middle keeps it in 14. Follows faces only |
 | 44 | Pitch-locked audio time-stretching (`libswresample` / SoundTouch) | 4 | Done |  |
 | 45 | On-device AI Auto-background removal (`Core ML` / `TFLite` segmentation) | 5 | Done | Around people, in photos and videos. Checked on one photo and one video of a person. While playing, the cut can trail a fast movement by a moment; the export is exact |
 | 46 | Custom brush & smart lasso cutout | 4 | Done | Brush, lasso, pen and eraser. The lasso can snap to edges |
 | 47 | GPU Chroma key shader (green/blue screen with spill suppression) | 4 | Done |  |
-| 48 | AI Video upscaler & detail enhancer | 5 | Partly done | Sharper enlarging on the phone, not an AI model: an AI upscaler needs many seconds for each frame, hours for a video |
+| 48 | AI Video upscaler & detail enhancer | 5 | Partly done | Clearer edges, not an AI model. Measured on a photo made small: more detail, but not closer to the real large picture. An AI upscaler needs many seconds for each frame |
 | 49 | AI Low-light & video denoiser | 5 | Partly done | Noise filter, not an AI model. Measured on a real video: 27.7 dB before, 29.9 after |
 | 50 | On-device AI Face & skin retouching | 5 | Done | Measured on a real face; keeps eyes, brows and lips |
 | 51 | AI Body & posture reshape | 5 | Done | Waist, shoulders, legs and height for one person whose shoulders and hips are in the picture. Lines right behind the person can bend a little |
-| 52 | AI Relight studio (virtual 3D directional lighting) | 5 | Partly done | One virtual lamp that follows brightness, not true 3D |
-| 53 | AI Motion blur generator | 5 | Partly done | Built on the phone and measured on test pictures; not checked on real footage. Seen when paused and in the export |
-| 54 | AI Flicker remover | 5 | Partly done | Measured on a real video: change of light 26.7 before, 0.25 after. Evens out the whole picture, not rolling bands |
+| 52 | AI Relight studio (virtual 3D directional lighting) | 5 | Partly done | One virtual lamp that follows brightness, not true 3D. Measured; bright places no longer burn out to white |
+| 53 | AI Motion blur generator | 5 | Done | Measured on real driving cars: softer where they drive, the same where nothing moves. Seen when paused and in the export |
+| 54 | AI Flicker remover | 5 | Done | Measured on a real video: change of light 26.7 before, 0.25 after. Evens out the whole picture, not rolling bands |
 | 55 | Curated GPU shader filter library | 4 | Done | 16 filters with moving previews, strength and Apply to all; 38 video effects in the same kind of panel |
 | 56 | Basic exposure suite (brightness, contrast, saturation, vibrance, highlights, shadows) | 4 | Done |  |
 | 57 | Temperature & tint white balance | 4 | Done |  |
@@ -126,31 +138,31 @@ something is missing, or it has not been checked with real footage. The preview 
 | 70 | Custom Pen/Bezier keyframeable masking | 4 | Done | Pen outline; position, size and turn can be animated |
 | 71 | Picture-in-Picture (PiP) presets with rounded borders & drop shadows | 4 | Done |  |
 | 72 | Opacity & fade-in/out controls | 4 | Done |  |
-| 73 | AI Auto-Captions with word-level karaoke highlighting | 5 | Done | On the phone, no server: finds the speech by itself in videos and added voices, 27 languages, corrections, 10 looks, 5 kinds of word highlight, position. Checked with English and Italian speech |
-| 74 | Bilingual subtitle translator | 5 | Partly done | Built, on the phone; not checked yet |
+| 73 | AI Auto-Captions with word-level karaoke highlighting | 5 | Done | On the phone, no server: finds the speech by itself in videos and added voices, 27 languages, corrections, 36 looks. Measured against speech with known word times: half of the words within 0.1 s, nine of ten within 0.3 s |
+| 74 | Bilingual subtitle translator | 5 | Done | On the phone; each language is downloaded once. Tried from English to Italian |
 | 75 | `.srt` / `.vtt` subtitle import & export | 3 | Done | Captions panel, File |
-| 76 | Rich text renderer (Skia / Core Text / FreeType) & custom .ttf/.otf font importer | 3 | Partly done | 45 fonts, 38 of them packed inside the app in four groups; adding your own font is not tried on a phone |
+| 76 | Rich text renderer (Skia / Core Text / FreeType) & custom .ttf/.otf font importer | 3 | Done | 45 fonts, 38 of them packed inside the app in four groups; your own .ttf file was added on the emulated phone |
 | 77 | Dynamic text animations (In, Out, Loop) | 3 | Done |  |
 | 78 | Text templates & social lower-thirds | 3 | Done | 10 text templates, and 45 whole-video templates in 6 groups with your own clips |
 | 79 | Animated stickers & emojis | 3 | Done | About 120 emoji stickers |
-| 80 | AI Custom sticker generator | 5 | Not done (waiting for you) | Works in tests with a stand-in service. Your server needs the free Cloudflare keys |
+| 80 | AI Custom sticker generator | 5 | Not done (waiting for you) | Built and tested with a stand-in service. Your server needs the two free Cloudflare keys, no bank card |
 | 81 | Doodle & animated freehand brush | 3 | Done |  |
 | 82 | Auto-tracking privacy mosaic & Gaussian face blur | 5 | Done | Mosaic and blur that follow every face; a face finder found no face any more. Look the export through: a face seen from the side or half hidden can be missed |
 | 83 | Royalty-free music & SFX library | 3 | Done | 6 songs and 10 effects made for Cutvex |
 | 84 | Demux & extract audio from video | 3 | Done |  |
-| 85 | In-app low-latency voiceover recorder with live waveform | 3 | Partly done | Built, not checked with a real microphone |
+| 85 | In-app low-latency voiceover recorder with live waveform | 3 | Partly done | Recording, stopping and adding work on the emulated phone. Its microphone is silent: please try it with your voice |
 | 86 | AI Vocal isolation (separate voice from music) | 5 | Partly done | Splits by stereo position: 92% of the voice before, 13% after in a test song. Mono songs cannot be split |
 | 87 | AI Audio denoise & dialogue enhancer | 5 | Partly done | Noise filter, not an AI model. Measured on real speech: voice stands 24 dB above the noise before, 42 dB after |
 | 88 | Auto beat-sync & timeline beat markers | 3 | Done |  |
-| 89 | Volume keyframes & auto-ducking under speech | 3 | Partly done | Lowering under speech is built, not checked by ear. Volume points were taken out on 28 December as asked: one volume for a clip |
+| 89 | Volume keyframes & auto-ducking under speech | 3 | Done | Measured: music is 11 dB quieter while somebody speaks. One volume for a clip |
 | 90 | Logarithmic audio fade-in / fade-out | 3 | Done |  |
-| 91 | Real-time DSP voice changers & mic filters | 3 | Partly done | Eight effects built, not checked by ear |
-| 92 | 5-Band parametric audio equalizer (EQ) | 3 | Partly done | Built, not checked by ear |
+| 91 | Real-time DSP voice changers & mic filters | 3 | Partly done | Eight effects, each measured. Hall grew louder without end and Radio was too loud: repaired. Please listen to them once |
+| 92 | 5-Band parametric audio equalizer (EQ) | 3 | Done | Measured at all five sliders: what is asked is reached within 2 dB |
 | 93 | 3-second brand splash & background C++/GPU warm-up | 1 | Done |  |
-| 94 | Dual-entry front page (AI Agent Studio + Manual Gallery Edit + Saved Drafts) | 1 | Not done (waiting for you) | Whole flow works in tests with a stand-in service. Needs your server and free Cloudflare keys; makes moving pictures, not real video |
+| 94 | Dual-entry front page (AI Agent Studio + Manual Gallery Edit + Saved Drafts) | 1 | Not done (waiting for you) | Built and tested with a stand-in service. Your server needs the two free Cloudflare keys; makes moving pictures, not real video |
 | 95 | Real-time auto-save & crash recovery | 2 | Done | Saved after every edit, with a backup copy |
-| 96 | Optional cloud draft backup & sync (Cloudflare R2 / AWS S3) | 6 | Not done (waiting for you) | Waiting for your yes: Cloudflare R2, free up to 10 GB |
+| 96 | Optional cloud draft backup & sync (Cloudflare R2 / AWS S3) | 6 | Not done (waiting for you) | Built and tested with a stand-in storage: project and all its files go up, come back as a new project. Your server needs a free Backblaze B2 bucket (10 GB, no bank card) |
 | 97 | Custom video cover & thumbnail designer | 6 | Done |  |
-| 98 | Hardware-accelerated export (720p/750p up to 1080p, 2K, 4K at 24/30/60fps) | 1 | Partly done | Sharper since cutvex-98: more data per second and High profile. 2K and 4K depend on the phone and are not tested; 1080p is |
+| 98 | Hardware-accelerated export (720p/750p up to 1080p, 2K, 4K at 24/30/60fps) | 1 | Partly done | 1080p from a 4K video tested on 3 GB of memory. 2K and 4K are offered only where the phone can do them; the test phone cannot, so they are not tested |
 | 99 | Bitrate, H.264/HEVC codec, MP3 audio-only & GIF export | 6 | Done | GIF up to 30 seconds |
 | 100 | Glowing rounded-box perimeter progress display & direct gallery/social sharing | 6 | Done |  |

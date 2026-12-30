@@ -4,7 +4,16 @@ To continue in a new session: read this file, PLAN.md and `engine/README.md`, th
 After changing a status, edit `tools/status.txt` and run `python3 tools/progress.py`.
 
 - **Branches:** one per phase, `phase-1` to `phase-6`; each contains the ones before it. Nothing is merged into `main`.
-- **Next step:** the user tests cutvex-209 on the ZTE A7040 and the Redmi 14C and sends the Speed report (it now lists every stop over 0.2 s with its cause). Photos still needed: city skylines at dusk and portraits of people who agreed, then `python3 scripts/build_preview_thumbnails.py` (needs opencv, moderngl, ai-edge-litert). Still open with him: steps 4 and 5 of the server setup (connect the app to https://cutvex-server.onrender.com, Test connection, then try the Agent), and the reference videos for the captions
+- **Next step:** the user tests NEWEST on the ZTE A7040 and sends the Speed report, listens to the sound tools, and adds the free keys one at a time (`backend/README.md`: Cloudflare, Pixabay, Backblaze B2). Before publishing: `STORE.md`. Photos still needed: city skylines at dusk and portraits of people who agreed, then `python3 scripts/build_preview_thumbnails.py` (needs opencv, moderngl, ai-edge-litert). The reference videos for the captions never arrived
+
+## KNOWN ISSUES
+
+1. **Freezing on the ZTE A7040 is not proven fixed.** On an emulated phone with 3 GB, Android 11 and a video chip that serves one video at a time the cause was found and repaired: light copies were never made (0 of 3 after 151 s), now 3 of 3 in 17 to 34 s although a finger keeps moving. Playing with them: no stop over 0.2 s, 358 to 414 new pictures in 22 s. Right after opening, before the copies are ready, stops of 0.2 to 0.6 s are left. Only the real phone can confirm it.
+2. **Caption times:** a word at the end of a sentence can light up up to 0.4 s late.
+3. **2K and 4K export** is not tested: the emulated phones cannot write such files.
+4. **The free server sleeps:** the first request after 15 minutes takes about a minute.
+5. **The AI tools, B-roll, cloud backup and signing in** were tested with stand-ins, never with the real companies.
+
 - **Update of 26 December, section by section:**
 
    | Section | State |
@@ -46,6 +55,9 @@ something is missing, or it has not been checked with real footage. The preview 
    | `GEMINI_API_KEY` | AI Agent, scripts, scene lists (16, 20) | yes, daily limit set by Google; in Europe for own use only |
    | `GROQ_API_KEY`, `SAMBANOVA_API_KEY`, `OPENROUTER_API_KEY` | Stand in when Google's limit is used up | 100, 20 and 50 requests a day |
    | `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_API_TOKEN` | AI pictures and stickers (15, 80), moving pictures (94) | about 170 pictures a day |
+   | `PIXABAY_API_KEY` | B-roll (24) | 100 searches a minute |
+   | `CLOUD_ENDPOINT`, `CLOUD_BUCKET`, `CLOUD_KEY_ID`, `CLOUD_KEY` | Cloud backup (96), Backblaze B2 | 10 GB |
+   | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `SESSION_SECRET`, `TESTERS` | Signing in, before other people use the app | yes |
 
-3. **Paid models and services are locked** (13, 14, 22, 23, 25). The list is in `backend/models.json`. Tools 24 (Pexels, free key) and 96 (Cloudflare R2, free up to 10 GB) wait for your yes.
-4. **A permanent signing key** before the app goes into a shop. Test APKs from now on share one signature, so they install over each other.
+3. **Paid models and services are locked** (13, 14, 22, 23, 25). The list is in `backend/models.json`.
+4. **A permanent signing key** before the app goes into a shop: open `/signing-key` on your server. The rest is in `STORE.md`. Test APKs from now on share one signature, so they install over each other.
