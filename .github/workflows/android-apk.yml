@@ -113,7 +113,7 @@ jobs:
           cp app-armeabi-v7a-release.apk $TO/cutvex-$N-32bit.apk
           cp app-x86_64-release.apk $TO/cutvex-$N-emulator.apk
           ls -la $TO/*.apk; unzip -lv $TO/cutvex-$N.apk | sort -k3 -n -r | head -25
-      # The key file alone proves nothing: what counts is the signature inside the finished APKs.
+      # Looking at the key file alone once hid a mistake for days: what counts is the signature inside the finished APKs.
       - name: Is it really the one signature of all test APKs
         working-directory: .
         env:
