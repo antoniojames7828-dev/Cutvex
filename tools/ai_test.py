@@ -33,7 +33,7 @@ def newest():
 
 
 # --- edit my video: no video is open, so one is chosen; then it is seen
-tap("^Make with AI"); wait("What do you want to make"); time.sleep(2); shot("ai-screen"); write("Put the last clip first"); tap("^Edit my video"); wait("Choose the video to edit"); shot("choose-title"); choose("walk.mp4")
+tap("^Make with AI"); wait("What do you want to make"); time.sleep(2); shot("ai-screen"); write("Add effects"); tap("^Edit my video"); wait("Choose the video to edit"); shot("choose-title"); choose("walk.mp4")
 time.sleep(6); settle(); view("video-under-the-ai"); wait("^Undo this$", 120); time.sleep(6); settle(); a = view("video-after-the-change")
 press(wait("^Play$")[0][1]); time.sleep(1.5); b = view("playing-1"); time.sleep(1.5); c = view("playing-2"); print("gap the preview moves by", round(far(b, c), 1)); (failures.append("the preview stands still") if far(b, c) < 1 else None)
 [press(q) for t, q in nodes() if t == "Pause"]; time.sleep(1); tap("^Done$"); time.sleep(3); view("editor"); tap("^Close project$"); wait("Recent projects"); time.sleep(3)

@@ -82,7 +82,7 @@ if PART == "editing":
 # 4 --- the server and the agent
 if PART == "agent":
     def clips(): return [t for t, _ in nodes() if re.match("Clip|Layer", t)]
-    b = wait("^Cutvex$")[0][1]; x, y = b[0] // 2, (b[1] + b[3]) // 2   # seven taps on the logo: the owner's page
+    b = wait("^Cutvex$")[0][1]; x, y = (b[0] + b[2]) // 2, (b[1] + b[3]) // 2   # seven taps on the logo: the owner's page
     adb("shell", ";".join([f"input tap {x} {y}"] * 7)); wait("^Owner setup$"); time.sleep(1); press(reach("^Show the setup steps$", 16)); time.sleep(2); shot("guide-cost"); tap("^Start$"); time.sleep(1)
     for _ in range(3): tap("^Next"); time.sleep(1)
     shot("guide-connect")

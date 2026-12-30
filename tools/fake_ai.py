@@ -16,7 +16,7 @@ def agent(body):
         return "I will put the last clip first, add a title, transitions and music.", [
             ("moveClip", {"clipId": last, "index": 0}), ("setTransitionAll", {"type": "zoom", "durationSec": .6}),
             ("appAddText", {"text": "MY DAY", "atSec": .5, "seconds": 2.5, "look": "headline", "size": .16}), ("appSetFilter", {"filter": "warm", "strength": .5}), ("appAddMusic", {"song": "sunny_walk"})]
-    if "effects" in wish:   # some models write their commands down instead of calling the tools
+    if "effects" in wish.lower():   # some models write their commands down instead of calling the tools
         return 'Sure!\n```json\n[{"command":"appSetEffect","params":{"effect":"vhs","strength":1}}]\n```', []
     if "impossible" in wish or "Automatic check" in wish: return "I will do it.", [("deleteClip", {"clipId": "c999"})]
     return "I cannot do that here.", []
