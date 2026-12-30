@@ -1,0 +1,38 @@
+name: Install check
+on:
+  push:
+    branches: [ wip-install ]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - name: Get the real APKs
+        env: { GH_TOKEN: '${{ github.token }}' }
+        run: |
+          get() { curl -sfL -H "Authorization: Bearer $GH_TOKEN" -o $2.part "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/artifacts/$1/zip" && { unzip -l $2.part | grep -q AndroidManifest.xml && mv $2.part $2 || { unzip -oq $2.part && rm $2.part; }; }; ls -la $2; }
+          get 18207570856 cutvex-209-32bit.apk; get 18206537588 cutvex-209.apk; get 18264461366 cutvex-229-32bit.apk; get 18262459909 cutvex-229.apk; get 18248155384 cutvex-217.apk || true
+      - name: What is inside
+        run: |
+          B=$(ls -d $ANDROID_HOME/build-tools/* | sort -V | tail -1)
+          for f in cutvex-*.apk; do echo "FOUND $f"; $B/apksigner verify --print-certs $f 2>&1 | grep -E "DN|SHA-256|ERROR|DOES NOT" | sed 's/^/FOUND   /'; $B/aapt2 dump badging $f | grep -E "^package|native-code|^sdkV|^targetSdk" | sed 's/^/FOUND   /'; done
+          echo "FOUND environment:"; env | grep -iE "XDG|ANDROID" | sed 's/^/FOUND   /'
+      - run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 30
+          target: google_apis
+          arch: x86
+          ram-size: 3072M
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
+          script: |
+            echo "FOUND phone understands $(adb shell getprop ro.product.cpu.abilist)"
+            echo "FOUND first 209-32bit $(adb install cutvex-209-32bit.apk 2>&1 | tail -2 | tr '\n' ' ')"
+            echo "FOUND then 229 normal $(adb install -r cutvex-229.apk 2>&1 | tail -2 | tr '\n' ' ')"
+            echo "FOUND then 229-32bit $(adb install -r cutvex-229-32bit.apk 2>&1 | tail -2 | tr '\n' ' ')"
+            echo "FOUND after deleting $(adb uninstall com.example.kineo_studio) $(adb install cutvex-229-32bit.apk 2>&1 | tail -1)"
