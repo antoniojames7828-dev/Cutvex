@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:ui' as ui;
@@ -15,6 +16,7 @@ import 'package:kineo_studio/main.dart';
 /// Any text that is cut off, on any page, fails the test.
 void main() {
   late Directory dir;
+  Completer<void>? cleaning; // holds the work back for a picture of it
   final out = Directory(Platform.environment['SHOTS'] ?? '/tmp/shots')..createSync(recursive: true);
   final photos = Directory('assets/photos').listSync().whereType<File>().where((f) => f.path.endsWith('.jpg') || f.path.endsWith('.webp')).toList()
     ..sort((a, b) => a.path.compareTo(b.path));
@@ -44,7 +46,7 @@ void main() {
           'capabilities' => {'maxShortSide': 1440, 'hevc': true},
           'probe' => {'type': 'video', 'name': 'a', 'durationUs': 9000000, 'width': 1080, 'height': 1920, 'hasAudio': true},
           'peaks' => Uint8List(200),
-          'clean' => (c.arguments as Map)['path'],
+          'clean' => await (cleaning?.future ?? Future<void>.value()).then((_) => (c.arguments as Map)['path']),
           _ => true,
         });
     m.setMockMethodCallHandler(const MethodChannel('cutvex/player'), (c) async => c.method == 'create' ? 1 : null);
@@ -158,14 +160,22 @@ void main() {
       await settle(t);
       await t.tap(volume);
       await settle(t);
-      await shot(t, '$tag-D-volume');
-      await t.tap(find.text('Clean'));
+      await shot(t, '$tag-D-1-off');
+      cleaning = Completer<void>();
+      await t.tap(find.text('Reduce noise')); // without scrolling, like a thumb
+      await shot(t, '$tag-D-2-working');
+      cleaning!.complete();
+      cleaning = null;
       await settle(t);
-      await shot(t, '$tag-D-clean');
-      await t.tap(find.text('Remove background noise'));
+      await shot(t, '$tag-D-3-done');
+      final panel = find.descendant(of: find.byType(TabBarView), matching: find.byType(Scrollable)).at(1);
+      await t.scrollUntilVisible(find.text('More'), 40, scrollable: panel);
+      await t.ensureVisible(find.text('More'));
       await settle(t);
-      await shot(t, '$tag-D-clean-on');
-      expect(cut.where((c) => c.startsWith('$tag-D-clean')), isEmpty);
+      await t.tap(find.text('More'));
+      await settle(t);
+      await shot(t, '$tag-D-4-more');
+      expect(cut.where((c) => c.startsWith('$tag-D')), isEmpty);
       await t.pumpWidget(const SizedBox());
       await t.pump(const Duration(seconds: 5));
     });

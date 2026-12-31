@@ -243,22 +243,47 @@ class _SoundSheetState extends State<SoundSheet> {
     if (error != null) toast(context, error, above: 340);
   }
 
-  static const _cleaning = [
-    ('noise', 'Remove background noise', 'Makes speaking easier to hear', Icons.noise_aware_rounded),
+  static const _keeping = [
     ('vocals', 'Keep only the voice', 'Takes the music away. Only for stereo songs', Icons.mic_external_on_rounded),
     ('music', 'Keep only the music', 'Takes the voice away. Only for stereo songs', Icons.library_music_rounded),
   ];
-  String? _cleans;
+  String? _cleans, _cleaned;
+  bool _more = false;
+
+  /// What was made since the panel opened, so that switching on and off to compare takes no time.
+  final _made = <String, String>{};
+
   Future<void> _clean(p.Clip c, String mode) async {
-    setState(() => _cleans = mode);
-    final error = await _c.cleanSound(c, mode);
+    setState(() {
+      _cleans = mode;
+      _cleaned = null;
+    });
+    final ready = _made[mode];
+    final error = ready != null ? _c.edit('setSound', {'clipId': c.id, 'file': ready}) : await _c.cleanSound(c, mode);
     if (!mounted) return;
-    setState(() => _cleans = null);
+    if (error == null && mode.isNotEmpty) _made[mode] = _c.clip(c.id)?.sound['file'] as String? ?? '';
+    setState(() {
+      _cleans = null;
+      _cleaned = error == null && mode.isNotEmpty ? mode : null;
+    });
     if (error != null) toast(context, error, above: 340);
   }
 
-  /// A name that never loses a letter, however narrow the phone is.
-  static Widget _tab(String name) => Tab(child: FittedBox(fit: BoxFit.scaleDown, child: Text(name)));
+  /// One line of what it does, and under it how far it is.
+  Widget _about(String mode, String about) => Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text(about),
+        if (_cleans == mode || _cleaned == mode)
+          Padding(
+            padding: const EdgeInsets.only(top: 4),
+            child: Row(children: [
+              _cleans == mode
+                  ? const SizedBox.square(dimension: 14, child: CircularProgressIndicator(strokeWidth: 2))
+                  : const Icon(Icons.check_circle_rounded, size: 16, color: kBlue),
+              const SizedBox(width: 8),
+              Text(_cleans == mode ? 'Working...' : 'Done', style: const TextStyle(color: kBlue, fontWeight: FontWeight.w700)),
+            ]),
+          ),
+      ]);
 
   @override
   Widget build(BuildContext context) {
@@ -267,13 +292,41 @@ class _SoundSheetState extends State<SoundSheet> {
     final file = (c.sound['file'] as String? ?? '').split('/').last;
     final eq = [for (final v in (c.sound['eq'] as List?) ?? [0, 0, 0, 0, 0]) (v as num).toDouble()];
     return DefaultTabController(
-      length: 4,
+      length: 3,
       child: SheetFrame(
-        tabs: TabBar(labelPadding: const EdgeInsets.symmetric(horizontal: 5), tabs: [for (final name in const ['Volume', 'Voice', 'Equaliser', 'Clean']) _tab(name)]),
+        tabs: TabBar(labelPadding: const EdgeInsets.symmetric(horizontal: 8), tabs: [
+          for (final name in const ['Volume', 'Voice', 'Equaliser']) Tab(child: FittedBox(fit: BoxFit.scaleDown, child: Text(name))), // never cut off
+        ]),
         child: TabBarView(children: [
           ListView(padding: const EdgeInsets.fromLTRB(16, 4, 16, 16), children: [
             Setting('Volume', volumeToPlace(c.prop('volume')), 0, 1, (at) => _do('setClipProperties', {'volume': placeToVolume(at)}),
                 show: (at) => '${(placeToVolume(at) * 100).round()}%'),
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              title: const Text('Reduce noise'),
+              subtitle: _about('noise', 'Makes fan and street sounds quieter'),
+              value: _cleans == 'noise' || file.startsWith('noise'),
+              onChanged: _cleans != null ? null : (v) => _clean(c, v ? 'noise' : ''),
+            ),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: TextButton.icon(
+                onPressed: () => setState(() => _more = !_more),
+                style: TextButton.styleFrom(padding: const EdgeInsets.only(right: 12)),
+                icon: Icon(_more ? Icons.expand_less_rounded : Icons.expand_more_rounded, size: 20),
+                label: Text(_more ? 'Less' : 'More'),
+              ),
+            ),
+            if (_more)
+              for (final (mode, name, about, icon) in _keeping)
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  leading: Icon(icon, color: kBlue),
+                  title: Text(name),
+                  subtitle: _about(mode, about),
+                  trailing: file.startsWith(mode) ? TextButton(onPressed: _cleans != null ? null : () => _clean(c, ''), child: const Text('Turn off')) : null,
+                  onTap: _cleans != null || file.startsWith(mode) ? null : () => _clean(c, mode),
+                ),
             Wrap(spacing: 8, children: [
               ActionChip(
                   avatar: _balancing ? const SizedBox.square(dimension: 14, child: CircularProgressIndicator(strokeWidth: 2)) : const Icon(Icons.balance_rounded, size: 16),
@@ -306,19 +359,6 @@ class _SoundSheetState extends State<SoundSheet> {
             for (final (i, name) in _bands.indexed)
               Setting(name, eq[i], -15, 15, (v) => _do('setSound', {'eq': [...eq]..[i] = v}), unit: ' dB'),
             TextButton(onPressed: () => _do('setSound', {'eq': [0, 0, 0, 0, 0]}), child: const Text('Reset')),
-          ]),
-          ListView(key: const ValueKey('clean'), padding: const EdgeInsets.fromLTRB(16, 4, 16, 16), children: [
-            for (final (mode, name, about, icon) in _cleaning)
-              ListTile(
-                contentPadding: EdgeInsets.zero,
-                leading: _cleans == mode
-                    ? const SizedBox.square(dimension: 24, child: CircularProgressIndicator(strokeWidth: 2.5))
-                    : Icon(file.startsWith(mode) ? Icons.check_circle_rounded : icon, color: kBlue),
-                title: Text(name),
-                subtitle: Text(_cleans == mode ? 'Working. Please wait...' : about),
-                trailing: file.startsWith(mode) ? TextButton(onPressed: _cleans != null ? null : () => _clean(c, ''), child: const Text('Turn off')) : null,
-                onTap: _cleans != null || file.startsWith(mode) ? null : () => _clean(c, mode),
-              ),
           ]),
         ]),
       ),

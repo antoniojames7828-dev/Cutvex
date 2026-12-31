@@ -441,20 +441,36 @@ void main() {
     expect((c.markers.length, c.sound['duck'], c.sound['voice']), (5, true, 'robot'));
     // Cleaning: one at a time, and the original comes back.
     String file() => (saved().all.singleWhere((x) => x.isAudio).sound['file'] as String? ?? '').split('/').last;
-    await t.tap(find.text('Clean'));
+    expect(find.text('Clean'), findsNothing);
+    await t.tap(find.text('Volume').last);
     await settle(t);
-    for (final (name, mode) in const [('Remove background noise', 'noise'), ('Keep only the voice', 'vocals'), ('Keep only the music', 'music')]) {
-      await t.ensureVisible(find.text(name));
+    Finder noise() => find.widgetWithText(SwitchListTile, 'Reduce noise');
+    Future<void> press(Finder f) async {
+      if (f.evaluate().isEmpty) await t.scrollUntilVisible(f, -60, scrollable: find.descendant(of: find.byType(TabBarView), matching: find.byType(Scrollable)).at(1));
+      await t.ensureVisible(f);
       await settle(t);
-      await t.tap(find.text(name));
+      await t.tap(f);
       await settle(t);
-      expect(file(), startsWith(mode));
-      expect(find.text('Turn off'), findsOneWidget);
     }
-    await t.tap(find.text('Turn off'));
-    await settle(t);
+
+    expect(find.text('Keep only the voice'), findsNothing);
+    await press(noise());
+    expect(file(), startsWith('noise'));
+    expect(t.widget<SwitchListTile>(noise()).value, true);
+    expect(find.text('Done'), findsOneWidget);
+    final first = file();
+    await press(noise());
+    expect((file(), t.widget<SwitchListTile>(noise()).value), ('', false)); // the old sound is back
+    expect(find.text('Done'), findsNothing);
+    await press(noise());
+    expect(file(), first); // on again without waiting
+    await press(find.text('More'));
+    for (final (name, mode) in const [('Keep only the voice', 'vocals'), ('Keep only the music', 'music')]) {
+      await press(find.text(name));
+      expect(file(), startsWith(mode));
+    }
+    await press(find.text('Turn off'));
     expect(file(), '');
-    expect(find.text('Turn off'), findsNothing);
 
     // The music is longer than the pictures: the whole of it by default, or an end with the last picture.
     int length() => (jsonDecode(exports.last['json'] as String) as Map)['durationUs'] as int;

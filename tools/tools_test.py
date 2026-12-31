@@ -133,8 +133,8 @@ ffmpeg("-loop", "1", "-i", f"{here}/person.jpg", "-i", "speech.wav", "-f", "lavf
 for f_ in ("speak.mp4", "song.mp4"): adb("push", f_, "/sdcard/DCIM/Camera/")
 adb("shell", "content call --method scan_volume --uri content://media --arg external_primary"); time.sleep(3)
 tap("^Close project$"); wait("Recent projects"); time.sleep(1); tap("New Video"); choose("speak.mp4", "song.mp4"); line_up("^Clip 2"); time.sleep(4)
-for second, name in ((3, "^Remove background noise"), (11, "^Keep only the music")):   # the tab "Clean" beside the volume
-    go(second); tool("Volume"); time.sleep(1); tap("^Clean"); time.sleep(1.5); shot("clean-tab"); press(reach(name)); wait("^Turn off$", 180); time.sleep(1); shot("clean" + re.sub(r"\W+", "-", name)); tap("^Done$"); time.sleep(1.5)
+go(3); tool("Volume"); time.sleep(1); press(reach("^Reduce noise")); wait("^Reduce noise[^~]*Done", 180); time.sleep(1); shot("reduce-noise"); tap("^Done$"); time.sleep(1.5)
+go(11); tool("Volume"); time.sleep(1); press(reach("^More$")); time.sleep(1); press(reach("^Keep only the music")); wait("^Turn off$", 180); time.sleep(1); shot("only-music"); tap("^Done$"); time.sleep(1.5)
 film = export("sound")
 def sound(f, start, length, rate=16000): return np.frombuffer(sh("ffmpeg", "-v", "error", "-ss", str(start), "-t", str(length), "-i", f, "-ac", "1", "-ar", str(rate), "-f", "f32le", "-", binary=True), "f4")
 quiet = lambda x: 20 * math.log10(np.percentile([np.sqrt((x[i:i + 800] ** 2).mean()) for i in range(0, len(x) - 800, 800)], 8) + 1e-7); loud = lambda x: 20 * math.log10(np.percentile([np.sqrt((x[i:i + 800] ** 2).mean()) for i in range(0, len(x) - 800, 800)], 90) + 1e-7)
