@@ -100,7 +100,7 @@ def signin():
     from models import MODELS, locked, missing
     has = {m["kind"] for m in MODELS if not locked(m) and not missing(m)}
     works = [n for n, needs in (("idea", {"text", "video"}), ("picture", {"image"}), ("voice", {"text"})) if needs <= has]
-    return {"google": not _ready() and len(key("APP_TOKEN")) >= 10, "works": works}
+    return {"google": not _ready() and len(key("APP_TOKEN")) >= 10, "works": works, "build": os.getenv("RENDER_GIT_COMMIT", "")[:7]}
 
 
 @router.get("/signin/start")

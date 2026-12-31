@@ -50,7 +50,7 @@ def session(who, **change): return {"Authorization": "Bearer " + client.post("/v
 
 
 def test_sign_in(google):
-    assert client.get("/v1/signin").json() == {"google": True, "works": []}
+    assert client.get("/v1/signin").json() == {"google": True, "works": [], "build": ""}
     code = code_of(sign_in(google))
     assert client.post("/v1/signin/token", json={"code": code, "verifier": "w" * 50}).status_code == 401
     r = client.post("/v1/signin/token", json={"code": code, "verifier": VERIFIER}).json(); me = {"Authorization": "Bearer " + r["session"]}
@@ -91,7 +91,7 @@ def test_only_what_works_is_named(monkeypatch):
 
 
 def test_not_set_up():
-    assert client.get("/v1/signin").json() == {"google": False, "works": []}
+    assert client.get("/v1/signin").json() == {"google": False, "works": [], "build": ""}
     assert client.get(f"/v1/signin/start?challenge={CHALLENGE}").status_code == 503
     assert client.post("/v1/footage", headers=OWNER, json={"words": "sea"}).status_code == 503
     r = client.get("/v1/cloud", headers=OWNER).json(); assert not r["ready"] and "CLOUD_KEY" in r["missing"]

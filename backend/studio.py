@@ -16,6 +16,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field, ValidationError
 
 import cloud
+import cloudflare
 import limits
 from accounts import signed_in
 from models import MODELS, awake, chain, find, key, locked, missing, public, rest, resting, until_reset, wake, wake_all
@@ -30,7 +31,6 @@ TEXT_URLS = {
     "SAMBANOVA_URL": os.getenv("SAMBANOVA_URL", "https://api.sambanova.ai/v1"),
     "OPENROUTER_URL": os.getenv("OPENROUTER_URL", "https://openrouter.ai/api/v1"),
 }
-CLOUDFLARE_URL = os.getenv("CLOUDFLARE_URL", "https://api.cloudflare.com/client/v4")
 FAL_URL = os.getenv("FAL_URL", "https://fal.run")
 FAL_QUEUE_URL = os.getenv("FAL_QUEUE_URL", "https://queue.fal.run")
 
@@ -209,10 +209,8 @@ async def test():
                 await ask(m, [{"role": "user", "content": "Answer with the single word OK."}], {}, 40)
             else:
                 # Checks the key and the account without using up the free pictures.
-                r = await http.get(f"{CLOUDFLARE_URL}/accounts/{key('CLOUDFLARE_ACCOUNT_ID')}/ai/models/search", params={"per_page": 1},
-                                   headers={"Authorization": f"Bearer {key('CLOUDFLARE_API_TOKEN')}"}, timeout=30)
-                if r.status_code >= 400:
-                    raise Refused("it does not accept the token or the account ID", 0)
+                if wrong := await cloudflare.problem(http):
+                    raise Refused(wrong, 0)
             line["works"] = True
         except Refused as e:
             line["problem"] = e.why
@@ -384,8 +382,8 @@ async def image(req: PictureRequest):
     if m["company"].startswith("Cloudflare"):
         if not awake(m):
             raise HTTPException(429, USED_UP)
-        data = await call("POST", f"{CLOUDFLARE_URL}/accounts/{key('CLOUDFLARE_ACCOUNT_ID')}/ai/run/{m['model']}", m,
-                          headers={"Authorization": f"Bearer {key('CLOUDFLARE_API_TOKEN')}"}, json={"prompt": req.prompt[:2048], "steps": 6})
+        data = await call("POST", f"{cloudflare.URL}/accounts/{cloudflare.account()}/ai/run/{m['model']}", m,
+                          headers=cloudflare.headers(), json={"prompt": req.prompt[:2048], "steps": 6})
         picture = (data.get("result") or data).get("image")
         try:
             base64.b64decode(picture, validate=True)

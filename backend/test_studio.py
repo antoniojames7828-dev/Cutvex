@@ -158,6 +158,40 @@ def test_connection_test(monkeypatch):
     assert r["openrouter"]["missing"] == ["OPENROUTER_API_KEY"]
 
 
+GOOD_ID, GOOD = "0123456789abcdef" * 2, "Zq7" * 13 + "x"
+
+
+@pytest.mark.parametrize("token,account,world,says", [
+    (GOOD, GOOD_ID, {}, ""),
+    (f' "{GOOD}"\n', f"https://dash.cloudflare.com/{GOOD_ID}/workers-and-pages", {}, ""),     # what a phone copies along
+    (f"Bearer {GOOD}\u200b", GOOD_ID.upper(), {}, ""),
+    (GOOD_ID, GOOD, {}, "swapped"), (GOOD_ID, GOOD_ID, {}, "same text"), ("f" * 32, GOOD_ID, {}, "holds an ID"),
+    ("a1" * 19, GOOD_ID, {}, "Global API Key"), (GOOD[:25], GOOD_ID, {}, "has 25 characters, so a part is missing"),
+    (GOOD * 3, GOOD_ID, {}, "too long. It has 120"), ("cfut_" + GOOD, GOOD_ID, {}, "too short"), (GOOD[:-1] + "\u00e9", GOOD_ID, {}, "never belong"),
+    (GOOD, GOOD_ID[:30], {}, "CLOUDFLARE_ACCOUNT_ID is wrong: it has 30"), (GOOD, "g" * 32, {}, "letters a to f"), (GOOD, "me@example.com", {}, "exactly 32"),
+    ("Xy1" * 13 + "z", GOOD_ID, {}, "does not know it"), ("cfat_" + "Xy1" * 16, GOOD_ID, {}, "for this account"),
+    ("cfut_" + "Xy1" * 16, GOOD_ID, {"broken": True}, "not a complete token"),
+    (GOOD, "f" * 32, {}, "CLOUDFLARE_ACCOUNT_ID is wrong: the token is good"), (GOOD, "f" * 32, {"list": []}, "refuses it for this account"),
+    (GOOD, GOOD_ID, {"allowed": False}, "no permission for Workers AI"), (GOOD, GOOD_ID, {"allowed": False, "status": "expired"}, "expired"),
+    (GOOD, GOOD_ID, {"down": 503}, "Cloudflare is busy"), (GOOD, GOOD_ID, {"down": 429}, "Cloudflare is busy"),
+])
+def test_cloudflare_says_which_value_is_wrong(monkeypatch, token, account, world, says):
+    """The stand-in answers like the real one did on 31 December to made-up values."""
+    monkeypatch.setenv("CLOUDFLARE_API_TOKEN", token); monkeypatch.setenv("CLOUDFLARE_ACCOUNT_ID", account)
+    no = lambda code, n, **more: httpx.Response(code, json={"success": False, "errors": [{"code": n, "message": f"secret {token}", **more}], "result": None})
+    def handler(q):
+        path, good = q.url.path.removeprefix("/client/v4/"), q.headers["authorization"] == f"Bearer {GOOD}"
+        if world.get("down"): return httpx.Response(world["down"])
+        if world.get("broken"): return no(400, 6003)
+        if path == "user/tokens/verify" or path.endswith("/tokens/verify"): return httpx.Response(200, json={"result": {"status": world.get("status", "active")}}) if good and path.startswith("user") else no(401, 1000)
+        if path == "accounts": return httpx.Response(200, json={"result": [{"id": i} for i in world.get("list", [GOOD_ID])]})
+        return httpx.Response(200, json={"result": []}) if good and path == f"accounts/{GOOD_ID}/ai/models/search" and world.get("allowed", True) else no(401, 10000)
+    fake(monkeypatch, handler)
+    r = post("test"); line = next(x for x in r.json()["results"] if x["id"] == "cloudflare")
+    assert line["works"] == (says == "") and says in line["problem"], line
+    for value in (token.strip(), account.strip(), GOOD, GOOD_ID): assert value not in r.text   # never a value
+
+
 def test_one_person_cannot_use_up_everything(monkeypatch):
     monkeypatch.setenv("GEMINI_API_KEY", "k"); monkeypatch.setenv("USER_REQUESTS_A_DAY", "3")
     fake(monkeypatch, lambda q: answer("ok"))

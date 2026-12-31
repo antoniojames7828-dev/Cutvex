@@ -34,6 +34,7 @@ After the reset it asks Google again.
 3. Choose **Create a Workers AI API Token**, then **Create API Token**, then **Copy API Token**.
 4. In Render: your service, **Environment**, add `CLOUDFLARE_API_TOKEN` and paste it.
 5. On the same Cloudflare page copy the **Account ID**. In Render add `CLOUDFLARE_ACCOUNT_ID` and paste it. Save.
+6. **Test connection** on the owner page says which of the two is wrong and why. It never shows a value.
 
 ## B-roll: Pixabay (free, no bank card)
 
