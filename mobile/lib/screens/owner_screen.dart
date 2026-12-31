@@ -20,6 +20,7 @@ class _OwnerScreenState extends State<OwnerScreen> {
   AppState get app => widget.app;
   late final _address = TextEditingController(text: app.server), _password = TextEditingController(text: app.studio.account ? '' : app.password);
   bool _busy = false, _guide = false;
+  final _open = Stopwatch()..start();
   String? _said;
   List<ModelCheck>? _checks;
 
@@ -112,7 +113,10 @@ class _OwnerScreenState extends State<OwnerScreen> {
         body: SafeArea(
           child: Column(children: [
             Row(children: [
-              IconButton(onPressed: () => Navigator.pop(context), icon: const Icon(Icons.close_rounded, semanticLabel: 'Close owner setup')),
+              IconButton(onPressed: () {
+                    // An eighth tap on the logo lands here and must not close the page again.
+                    if (_open.elapsedMilliseconds > 1500) Navigator.pop(context);
+                  }, icon: const Icon(Icons.close_rounded, semanticLabel: 'Close owner setup')),
               const Expanded(child: Text('Owner setup', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700))),
             ]),
             Expanded(child: ListenableBuilder(listenable: app, builder: (context, _) => _page())),
