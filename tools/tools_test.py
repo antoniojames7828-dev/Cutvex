@@ -133,7 +133,12 @@ ffmpeg("-loop", "1", "-i", f"{here}/person.jpg", "-i", "speech.wav", "-f", "lavf
 for f_ in ("speak.mp4", "song.mp4"): adb("push", f_, "/sdcard/DCIM/Camera/")
 adb("shell", "content call --method scan_volume --uri content://media --arg external_primary"); time.sleep(3)
 tap("^Close project$"); wait("Recent projects"); time.sleep(1); tap("New Video"); choose("speak.mp4", "song.mp4"); line_up("^Clip 2"); time.sleep(4)
-go(3); tool("Volume"); time.sleep(1); press(reach("^Reduce noise")); wait("^Reduce noise[^~]*Done", 180); time.sleep(1); shot("reduce-noise"); tap("^Done$"); time.sleep(1.5)
+go(3); tool("Volume"); time.sleep(1); press(reach("^Reduce noise")); wait("^Reduce noise[^~]*Done", 180); time.sleep(1); shot("reduce-noise")
+def cleaned():   # what the project says about the sound, straight from the phone
+    time.sleep(3); return len(re.findall(r'"file":\s*"[^"]*/noise\d+', adb("shell", f"cat $(ls -t /data/data/{APP}/app_flutter/projects/*/draft.json | head -1)")))
+on = cleaned(); press(reach("^Reduce noise")); off = cleaned(); shot("reduce-noise-off"); press(reach("^Reduce noise")); again = cleaned()
+print("gap MEASURED the switch: on, off, on =", on, off, again, "GOOD" if (on, off, again) == (1, 0, 1) else "BAD"); (failures.append("the noise switch does not go back") if (on, off, again) != (1, 0, 1) else None)
+tap("^Done$"); time.sleep(1.5)
 go(11); tool("Volume"); time.sleep(1); press(reach("^More$")); time.sleep(1); press(reach("^Keep only the music")); wait("^Turn off$", 180); time.sleep(1); shot("only-music"); tap("^Done$"); time.sleep(1.5)
 film = export("sound")
 def sound(f, start, length, rate=16000): return np.frombuffer(sh("ffmpeg", "-v", "error", "-ss", str(start), "-t", str(length), "-i", f, "-ac", "1", "-ar", str(rate), "-f", "f32le", "-", binary=True), "f4")
