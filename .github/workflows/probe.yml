@@ -1,0 +1,20 @@
+name: Probe
+on: push
+permissions: { contents: read }
+jobs:
+  look:
+    runs-on: ubuntu-latest
+    steps:
+      - name: made-up values only
+        run: |
+          B=https://api.cloudflare.com/client/v4; T=$(printf 'aB3%.0s' {1..13})x; I=0123456789abcdef0123456789abcdef
+          go() { echo "PROBE $1 | $(curl -s -o /tmp/r -w '%{http_code}' -H "Authorization: Bearer $2" "$B/$3") $(head -c 400 /tmp/r | tr -d '\n')"; sleep 1; }
+          go "user verify, 40 letters" $T user/tokens/verify
+          go "user verify, short" abc user/tokens/verify
+          go "user verify, account id as token" $I user/tokens/verify
+          go "user verify, cfut" cfut_$T$T user/tokens/verify
+          go "account verify" $T accounts/$I/tokens/verify
+          go "account verify, bad id" $T accounts/xyz/tokens/verify
+          go "search" $T "accounts/$I/ai/models/search?per_page=1"
+          go "search, bad id" $T "accounts/xyz/ai/models/search?per_page=1"
+          go "accounts" $T accounts
