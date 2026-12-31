@@ -8,6 +8,7 @@ import '../core/items.dart';
 import '../core/look.dart';
 import '../core/media.dart';
 import '../core/project.dart' as p;
+import '../core/smart.dart';
 import 'gallery.dart';
 import 'parts.dart';
 import 'smart_sheet.dart';
@@ -242,15 +243,33 @@ class _SoundSheetState extends State<SoundSheet> {
     if (error != null) toast(context, error, above: 340);
   }
 
+  static const _cleaning = [
+    ('noise', 'Remove background noise', 'Makes speaking easier to hear', Icons.noise_aware_rounded),
+    ('vocals', 'Keep only the voice', 'Takes the music away. Only for stereo songs', Icons.mic_external_on_rounded),
+    ('music', 'Keep only the music', 'Takes the voice away. Only for stereo songs', Icons.library_music_rounded),
+  ];
+  String? _cleans;
+  Future<void> _clean(p.Clip c, String mode) async {
+    setState(() => _cleans = mode);
+    final error = await _c.cleanSound(c, mode);
+    if (!mounted) return;
+    setState(() => _cleans = null);
+    if (error != null) toast(context, error, above: 340);
+  }
+
+  /// A name that never loses a letter, however narrow the phone is.
+  static Widget _tab(String name) => Tab(child: FittedBox(fit: BoxFit.scaleDown, child: Text(name)));
+
   @override
   Widget build(BuildContext context) {
     final c = _c.clip(widget.clipId);
     if (c == null) return const SizedBox(height: 40);
+    final file = (c.sound['file'] as String? ?? '').split('/').last;
     final eq = [for (final v in (c.sound['eq'] as List?) ?? [0, 0, 0, 0, 0]) (v as num).toDouble()];
     return DefaultTabController(
-      length: 3,
+      length: 4,
       child: SheetFrame(
-        tabs: const TabBar(tabs: [Tab(text: 'Volume'), Tab(text: 'Voice'), Tab(text: 'Equaliser')]),
+        tabs: TabBar(labelPadding: const EdgeInsets.symmetric(horizontal: 5), tabs: [for (final name in const ['Volume', 'Voice', 'Equaliser', 'Clean']) _tab(name)]),
         child: TabBarView(children: [
           ListView(padding: const EdgeInsets.fromLTRB(16, 4, 16, 16), children: [
             Setting('Volume', volumeToPlace(c.prop('volume')), 0, 1, (at) => _do('setClipProperties', {'volume': placeToVolume(at)}),
@@ -287,6 +306,19 @@ class _SoundSheetState extends State<SoundSheet> {
             for (final (i, name) in _bands.indexed)
               Setting(name, eq[i], -15, 15, (v) => _do('setSound', {'eq': [...eq]..[i] = v}), unit: ' dB'),
             TextButton(onPressed: () => _do('setSound', {'eq': [0, 0, 0, 0, 0]}), child: const Text('Reset')),
+          ]),
+          ListView(key: const ValueKey('clean'), padding: const EdgeInsets.fromLTRB(16, 4, 16, 16), children: [
+            for (final (mode, name, about, icon) in _cleaning)
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                leading: _cleans == mode
+                    ? const SizedBox.square(dimension: 24, child: CircularProgressIndicator(strokeWidth: 2.5))
+                    : Icon(file.startsWith(mode) ? Icons.check_circle_rounded : icon, color: kBlue),
+                title: Text(name),
+                subtitle: Text(_cleans == mode ? 'Working. Please wait...' : about),
+                trailing: file.startsWith(mode) ? TextButton(onPressed: _cleans != null ? null : () => _clean(c, ''), child: const Text('Turn off')) : null,
+                onTap: _cleans != null || file.startsWith(mode) ? null : () => _clean(c, mode),
+              ),
           ]),
         ]),
       ),

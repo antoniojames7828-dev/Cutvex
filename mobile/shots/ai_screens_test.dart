@@ -44,6 +44,7 @@ void main() {
           'capabilities' => {'maxShortSide': 1440, 'hevc': true},
           'probe' => {'type': 'video', 'name': 'a', 'durationUs': 9000000, 'width': 1080, 'height': 1920, 'hasAudio': true},
           'peaks' => Uint8List(200),
+          'clean' => (c.arguments as Map)['path'],
           _ => true,
         });
     m.setMockMethodCallHandler(const MethodChannel('cutvex/player'), (c) async => c.method == 'create' ? 1 : null);
@@ -137,6 +138,37 @@ void main() {
   Future<void> down(WidgetTester t) async {
     await t.drag(find.byType(ListView).last, const Offset(0, -3000));
     await settle(t);
+  }
+
+  for (final (tag, size, text) in [('zte', const Size(360, 780), 1.0), ('small', const Size(320, 568), 1.0), ('large-text', const Size(320, 568), 1.3)]) {
+    testWidgets('$tag: clean sound', (t) async {
+      await launch(t, size, text, open: false);
+      await tap(t, find.text('New Video'));
+      await t.tap(find.bySemanticsLabel(RegExp('^Video .*a.mp4')));
+      await settle(t);
+      await t.tap(find.text('Add (1)'));
+      await settle(t);
+      await settle(t);
+      final tools = find.byKey(const ValueKey('toolbar'));
+      await t.tap(find.descendant(of: tools, matching: find.text('Edit')));
+      await settle(t);
+      final volume = find.descendant(of: tools, matching: find.text('Volume'));
+      await t.scrollUntilVisible(volume, 60, scrollable: find.descendant(of: tools, matching: find.byType(Scrollable)).first);
+      await t.ensureVisible(volume);
+      await settle(t);
+      await t.tap(volume);
+      await settle(t);
+      await shot(t, '$tag-D-volume');
+      await t.tap(find.text('Clean'));
+      await settle(t);
+      await shot(t, '$tag-D-clean');
+      await t.tap(find.text('Remove background noise'));
+      await settle(t);
+      await shot(t, '$tag-D-clean-on');
+      expect(cut.where((c) => c.startsWith('$tag-D-clean')), isEmpty);
+      await t.pumpWidget(const SizedBox());
+      await t.pump(const Duration(seconds: 5));
+    });
   }
 
   for (final (tag, size, text) in [('zte', const Size(360, 780), 1.0), ('small', const Size(320, 568), 1.0), ('large-text', const Size(320, 568), 1.3)]) {

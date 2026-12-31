@@ -87,6 +87,7 @@ void main() {
       if (c.method == 'colors') return <double>[.4, .4, .4, .2, .2];
       if (c.method == 'faces') return '[{"t":0,"b":[[0.5,0.4,0.1,0.1]]}]';
       if (c.method == 'peaks') return Uint8List(200);
+      if (c.method == 'clean') return (c.arguments as Map)['path'];
       if (c.method == 'speak' && noVoice) throw PlatformException(code: 'VOICE', message: 'the voice of this phone does not answer');
       if (c.method == 'speak') return <int>[0, 3, 100000, 4, 8, 500000];
       if (c.method == 'beats') return <double>[1, 1.5, 2, 2.5, 3];
@@ -438,6 +439,22 @@ void main() {
     await settle(t);
     c = saved().all.singleWhere((x) => x.isAudio);
     expect((c.markers.length, c.sound['duck'], c.sound['voice']), (5, true, 'robot'));
+    // Cleaning: one at a time, and the original comes back.
+    String file() => (saved().all.singleWhere((x) => x.isAudio).sound['file'] as String? ?? '').split('/').last;
+    await t.tap(find.text('Clean'));
+    await settle(t);
+    for (final (name, mode) in const [('Remove background noise', 'noise'), ('Keep only the voice', 'vocals'), ('Keep only the music', 'music')]) {
+      await t.ensureVisible(find.text(name));
+      await settle(t);
+      await t.tap(find.text(name));
+      await settle(t);
+      expect(file(), startsWith(mode));
+      expect(find.text('Turn off'), findsOneWidget);
+    }
+    await t.tap(find.text('Turn off'));
+    await settle(t);
+    expect(file(), '');
+    expect(find.text('Turn off'), findsNothing);
 
     // The music is longer than the pictures: the whole of it by default, or an end with the last picture.
     int length() => (jsonDecode(exports.last['json'] as String) as Map)['durationUs'] as int;
