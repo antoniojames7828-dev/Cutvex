@@ -248,7 +248,9 @@ class _SoundSheetState extends State<SoundSheet> {
     ('music', 'Keep only the music', 'Takes the voice away. Only for stereo songs', Icons.library_music_rounded),
   ];
   String? _cleans, _cleaned;
-  bool _more = false;
+
+  /// Open from the start when one of the tools in it is on: nobody should have to look for it.
+  late bool _more = _keeping.any((k) => (_c.clip(widget.clipId)?.sound['file'] as String? ?? '').split('/').last.startsWith(k.$1));
 
   /// What was made since the panel opened, so that switching on and off to compare takes no time.
   final _made = <String, String>{};
