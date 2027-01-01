@@ -98,6 +98,13 @@ class AppState extends ChangeNotifier {
   /// The address built into a version for the app store, so that nobody has to type one.
   static const homeServer = String.fromEnvironment('CUTVEX_SERVER');
 
+  /// Signing in with Google is switched off: for now the AI is only for the owner, whose phone knows the password of the server.
+  /// Phones without it never ask the server for anything. Build with CUTVEX_SIGN_IN=yes to open it again; the tests do so here.
+  static bool signIn = const String.fromEnvironment('CUTVEX_SIGN_IN') == 'yes';
+
+  /// Whether the AI is for this phone at all.
+  bool get hasAi => studio.isSet || signIn;
+
   /// The account that is signed in, or empty.
   String account = '';
   String _verifier = '';
@@ -120,6 +127,7 @@ class AppState extends ChangeNotifier {
   /// Called whenever the app comes to the front. Returns what to tell, or null when nobody was signing in.
   Future<String?> finishSignIn() async {
     final link = await Media.takeLink();
+    if (!signIn) return null;
     final code = link == null ? null : Uri.tryParse(link)?.queryParameters['code'];
     if (code == null || _verifier.isEmpty) return null;
     final secret = _verifier;
@@ -144,7 +152,7 @@ class AppState extends ChangeNotifier {
   /// Asks quietly what the AI can do, so that only that is shown.
   Future<void> lookAround() async {
     if (studio.isSet) return models == null ? loadModels() : null;
-    if (server.isEmpty) {
+    if (server.isEmpty || !signIn) {
       signInOpen = false;
       return;
     }
@@ -165,6 +173,7 @@ class AppState extends ChangeNotifier {
       bool has(String kind) => models!.any((m) => m.kind == kind && m.ready && !m.locked);
       return switch (tool) { 'idea' => has('text') && has('video'), 'picture' => has('image'), _ => has('text') };
     }
+    if (!signIn) return false;
     if (signInOpen == null) return null;
     return signInOpen! && (works?.contains(tool) ?? true);
   }

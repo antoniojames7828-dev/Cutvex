@@ -596,19 +596,25 @@ void main() {
     plain(t);
     await t.tap(find.text('Make with AI'));
     await settle(t);
-    expect(find.text('What do you want to make?'), findsOneWidget);
+    expect(find.text('AI is coming soon'), findsOneWidget);
     expect(find.text('Export'), findsNothing);
     expect(find.byType(Texture), findsNothing);
-    expect(find.text('Picture'), findsNothing); // signing in is not open: a card would promise too much
-    expect(find.textContaining('Coming soon: video from an idea, pictures, voiceover texts'), findsOneWidget);
+    expect(find.byType(TextField), findsNothing); // nothing to type where nobody answers
+    expect(find.text('Coming soon'), findsNWidgets(4)); // idea, picture, voiceover text, real AI video
+    expect(find.text('AI editing is coming soon. You can use Polish the whole video now.'), findsOneWidget);
+    expect(find.bySemanticsLabel('Your account'), findsNothing);
+    await t.tap(find.text('Picture')); // grey: nothing happens
+    await settle(t);
+    expect(find.text('AI is coming soon'), findsOneWidget);
     plain(t);
     await t.tap(find.text('Edit my video'));
     await settle(t);
     await choose(t);
     await settle(t);
-    expect(find.textContaining('Soon you can tell the AI'), findsOneWidget);
+    expect(find.text('AI editing is coming soon. You can use Polish the whole video now.'), findsOneWidget);
+    expect(find.byType(TextField), findsNothing);
     plain(t);
-    await t.tap(find.textContaining('Polish the whole video'));
+    await t.tap(find.text('Polish the whole video'));
     await settle(t);
     expect(saved().clips.first.transition, isNotNull);
     expect(saved().all.where((c) => c.isAudio), hasLength(1));
@@ -621,6 +627,30 @@ void main() {
     await t.tap(find.text('Projects').last);
     await settle(t);
     expect(jsonDecode(File('${dir.path}/settings.json').readAsStringSync()), {'white': true});
+    await close(t);
+  });
+
+  testWidgets('a phone without the owner setup never asks the server, whatever it remembers, and shows no error', (t) async {
+    final asked = <String>[];
+    File('${dir.path}/settings.json').writeAsStringSync('{"white":false,"server":"https://x.example","signInOpen":true,"works":["idea","picture","voice"],"signingIn":"abc"}');
+    StudioServer.stand = (method, path, json) async {
+      asked.add(path);
+      throw const ServerException('Your server cannot be reached.');
+    };
+    link = 'cutvex://signin?code=abc.def';
+    await launch(t);
+    expect(find.text('AI video'), findsNothing);
+    await start(t);
+    await t.tap(find.bySemanticsLabel('AI Agent'));
+    await settle(t);
+    expect(find.text('Coming soon'), findsNWidgets(4));
+    await t.tap(find.text('Edit my video'));
+    await settle(t);
+    expect(find.text('AI editing is coming soon. You can use Polish the whole video now.'), findsOneWidget);
+    expect(find.text('Sign in'), findsNothing);
+    expect(find.textContaining('Polish the whole video'), findsWidgets);
+    expect(asked, isEmpty);
+    plain(t);
     await close(t);
   });
 
@@ -690,7 +720,7 @@ void main() {
     await settle(t);
     await t.tap(find.text('Edit my video'));
     await settle(t);
-    expect(find.textContaining('Polish the whole video'), findsOneWidget);
+    expect(find.text('Polish the whole video'), findsOneWidget);
     await t.tap(find.bySemanticsLabel('Done'));
     await settle(t);
     await t.tap(find.bySemanticsLabel('Full screen'));
@@ -1322,19 +1352,11 @@ Object? fx(Clip c) => (c.look['effect'] as Map?)?['id'];
     expect(asked.last, 'test');
     await t.scrollUntilVisible(find.textContaining('it does not accept the key'), 60, scrollable: page);
     expect(find.textContaining('Gemini 3.8 Flash (Google): works, 1.2 s'), findsOneWidget);
-    // Paid models can be looked at, not chosen.
-    await t.scrollUntilVisible(find.text('For videos'), 200, scrollable: page, maxScrolls: 80);
+    // Nothing that costs money is offered anywhere.
+    await t.scrollUntilVisible(find.text('Real AI video is coming soon.'), 200, scrollable: page, maxScrolls: 80);
     await settle(t);
-    await t.scrollUntilVisible(find.text('Paid').last, 40, scrollable: page);
-    await settle(t);
-    await t.tap(find.text('Paid').last);
-    await settle(t);
-    await t.scrollUntilVisible(find.textContaining('Seedance 2.5'), 60, scrollable: page, maxScrolls: 80);
-    await settle(t);
-    expect(find.text('Coming soon'), findsWidgets);
-    await t.tap(find.textContaining('Seedance 2.5'));
-    await settle(t);
-    expect(File('${dir.path}/settings.json').readAsStringSync(), isNot(contains('seedance')));
+    expect(find.text('Paid'), findsNothing);
+    expect(find.textContaining('Seedance'), findsNothing);
     expect(File('${dir.path}/settings.json').readAsStringSync(), contains('"shares":true'));
     await close(t);
   });
@@ -1552,7 +1574,7 @@ Object? fx(Clip c) => (c.look['effect'] as Map?)?['id'];
     await t.tap(find.text('Templates'));
     await settle(t);
     expect(find.bySemanticsLabel('Birthday'), findsOneWidget);
-    expect(find.bySemanticsLabel('Wedding, Premium'), findsOneWidget);
+    expect(find.bySemanticsLabel('Wedding'), findsOneWidget);
     await t.tap(find.bySemanticsLabel('Birthday'));
     await settle(t);
     await t.tap(find.text('Choose photos and videos'));
@@ -1699,7 +1721,9 @@ Object? fx(Clip c) => (c.look['effect'] as Map?)?['id'];
     await close(t);
   });
 
-  testWidgets('signing in happens in the browser; only the phone that began can finish it', (t) async {
+  testWidgets('signing in, once it is switched on, happens in the browser; only the phone that began can finish it', (t) async {
+    AppState.signIn = true;
+    addTearDown(() => AppState.signIn = false);
     var asked = const <String, dynamic>{};
     connected((path, body) async {
       if (path == 'signin') return {'google': true};

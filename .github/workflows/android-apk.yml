@@ -123,6 +123,10 @@ jobs:
           for f in cutvex-*.apk; do
             GOT=$($B/apksigner verify --print-certs $f | sed -n 's/.*certificate SHA-256 digest: //p' | head -1); echo "$f $GOT"
             test "$GOT" = "$WANT" || { echo "::error::$f has another signature and would not install over the last APK"; exit 1; }
+            ID=$($B/aapt2 dump packagename $f); test "$ID" = com.cutvex.editor.test || { echo "::error::$f is $ID"; exit 1; }
+            # No ads for now (Antonio, 1 January 2027): neither the code nor the permission may slip in with a library.
+            if $B/aapt2 dump permissions $f | grep -i "AD_ID\|BILLING" || unzip -p $f '*.dex' | grep -aoc "com/google/android/gms/ads\|com/android/billingclient"; then echo "::error::$f holds ad or payment code"; exit 1; fi
+            echo "$f $ID without ads"
           done
       - name: Upload APK
         id: upload

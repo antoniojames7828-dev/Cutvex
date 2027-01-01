@@ -6,6 +6,12 @@ After changing a status, edit `tools/status.txt` and run `python3 tools/progress
 - **Branches:** one per phase, `phase-1` to `phase-6`; each contains the ones before it. Nothing is merged into `main`.
 - **Next step:** the user tests cutvex-242-32bit on the ZTE A7040 and sends the Speed report, listens to the sound tools, and adds the free keys one at a time (`backend/README.md`: Cloudflare, Pixabay, Backblaze B2). Before publishing: `STORE.md`. Photos still needed: city skylines at dusk and portraits of people who agreed, then `python3 scripts/build_preview_thumbnails.py` (needs opencv, moderngl, ai-edge-litert). The reference videos for the captions never arrived
 
+## MONEY AND AI, decided by Antonio on 1 January 2027
+
+- **Ads and subscription later, after Partita IVA.** Until then the app is completely free: no ads, no subscription, no paid buttons, no ad code in the APK. All editing tools are free.
+- **AI only for the owner** (hidden Owner setup). Signing in with Google stays off (`AppState.signIn`; a build with `CUTVEX_SIGN_IN=yes` opens it again). Phones without the setup show "Coming soon" and never ask the server.
+- **Real AI video** stays "Coming soon"; every paid model is locked on the server.
+
 ## KNOWN ISSUES
 
 0. **Test APKs up to 229 cannot be updated.** Each was signed with another key, because the build tools ignored the kept one; found on 30 December when 229 did not install over 209 on the ZTE. Those keys are lost. The test app since then (first called "Cutvex Test", since 30 December "Cutvex Editor") has its own app ID (`com.cutvex.editor.test`) and stands beside the old app, whose projects stay. Tried with the real 32-bit APKs on an emulated Android 11 phone: 232 installs over 231, 209 stays beside it, the files of both stay. The build now checks the signature inside every APK and stops if it is not the usual one. That key lies only in GitHub's build cache, which is emptied after a week without builds. The ZTE A7040 runs 32-bit Android and always needs the 32-bit APK
@@ -27,7 +33,7 @@ After changing a status, edit `tools/status.txt` and run `python3 tools/progress
    | 5 Captions | 36 looks (22 one line, 14 that stack up), 38 packed fonts, 8 word animations, 7 text effects, 6 backgrounds. Built from the written description: the reference videos did not arrive |
    | 6 Transitions | 92 in 9 groups, `tools/transitions_check.py` |
    | 7 Filters | 91 in 12 groups, `tools/filters_check.py`, own looks can be saved, hold to compare |
-   | 8 Templates | 45 in 6 groups (36 free, 9 marked Premium, nothing costs money yet) |
+   | 8 Templates | 45 in 6 groups (all free) |
    | 9 AI | Built and tested with a stand-in service; not yet tried with a real Google key |
 
 - **How styles work:** `assets/shaders/effects.txt`, `transitions.txt` and `filters.txt` are data; `effect.glsl` and `transition.glsl` are the building blocks. After a change run the three checks and `python3 tools/make_styles.py`, which draws the previews and writes `styles.g.dart` and `styles.g.hpp`. The preview pictures come from `tools/make_scenes.py`

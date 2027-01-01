@@ -10,7 +10,7 @@ import '../core/look.dart';
 import '../core/media.dart';
 import '../core/project.dart' show clock;
 import '../core/server.dart';
-import 'agent_panel.dart' show Notice, mayShare;
+import 'agent_panel.dart' show Notice, kEditSoon, mayShare;
 import 'parts.dart';
 import 'smart_sheet.dart' show kLanguages;
 
@@ -56,7 +56,11 @@ class _AiScreenState extends State<AiScreen> {
     app.lookAround();
     app.addListener(_goOn);
     // A direct way in, too, begins with signing in.
-    if (_page == AiPage.idea && k.shots.isEmpty) _page = _via(AiPage.idea);
+    if (!app.hasAi) {
+      _page = AiPage.home;
+    } else if (_page == AiPage.idea && k.shots.isEmpty) {
+      _page = _via(AiPage.idea);
+    }
   }
 
   @override
@@ -137,12 +141,12 @@ class _AiScreenState extends State<AiScreen> {
                         onPressed: _back,
                         icon: Icon(_page == AiPage.home ? Icons.close_rounded : Icons.arrow_back_rounded, semanticLabel: _page == AiPage.home ? 'Close AI' : 'Back to all AI tools')),
                     Expanded(child: Text(_names[_page]!, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700))),
-                    if (_page != AiPage.account)
+                    if (_page != AiPage.account && app.hasAi)
                       IconButton(onPressed: () => _to(AiPage.account), icon: Icon(Icons.account_circle_outlined, color: Look.black.dim, semanticLabel: 'Your account')),
                   ]),
                   Expanded(
                     child: switch (_page) {
-                      AiPage.home => _home(),
+                      AiPage.home => app.hasAi ? _home() : _soon(),
                       AiPage.idea => _Idea(c, k, _wish, widget.onVideo),
                       AiPage.picture => _Picture(c, _wish, widget.onVideo),
                       AiPage.voice => _Voice(c, _wish, widget.onVoice),
@@ -155,6 +159,33 @@ class _AiScreenState extends State<AiScreen> {
           ),
         ),
       );
+
+  /// For phones where the AI is not open yet: what works now, and the rest in grey.
+  Widget _soon() => ListView(key: const ValueKey('ai soon'), padding: const EdgeInsets.fromLTRB(16, 6, 16, 20), children: [
+        const Text('AI is coming soon', style: TextStyle(fontSize: 25, height: 1.2, fontWeight: FontWeight.w800)),
+        const SizedBox(height: 16),
+        _Card('Edit my video', kEditSoon, Icons.auto_fix_high_rounded, const [Color(0xFF3D7BFF), Color(0xFF2752C9)], () => widget.onEdit('')),
+        const SizedBox(height: 4),
+        for (final (name, icon) in const [
+          ('Video from an idea', Icons.movie_creation_rounded), ('Picture', Icons.image_rounded), ('Voiceover text', Icons.mic_rounded), ('Real AI video', Icons.videocam_rounded),
+        ])
+          Container(
+            margin: const EdgeInsets.only(top: 10),
+            padding: const EdgeInsets.all(15),
+            decoration: BoxDecoration(color: Look.black.card, borderRadius: BorderRadius.circular(18)),
+            child: Row(children: [
+              Icon(icon, size: 26, color: Look.black.dim),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text(name, style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: Look.black.dim)),
+                  const SizedBox(height: 2),
+                  Text('Coming soon', style: TextStyle(fontSize: 13, color: Look.black.dim)),
+                ]),
+              ),
+            ]),
+          ),
+      ]);
 
   Widget _home() {
     final cards = [

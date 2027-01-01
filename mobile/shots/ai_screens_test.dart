@@ -225,23 +225,27 @@ void main() {
       await t.pumpWidget(const SizedBox());
       await t.pump(const Duration(seconds: 5));
     });
-    testWidgets('$tag: not signed in', (t) async {
-      await launch(t, size, text, open: true);
+    testWidgets('$tag: without the owner setup', (t) async {
+      await launch(t, size, text, open: false);
+      await shot(t, '$tag-C-1-front', keep: keep);
       await tap(t, find.text('Make with AI'));
-      await tap(t, find.text('Picture'));
-      await shot(t, '$tag-B-sign-in', keep: keep);
+      await shot(t, '$tag-C-2-ai');
+      await t.tap(find.text('Edit my video'));
+      await settle(t);
+      await t.tap(find.bySemanticsLabel(RegExp('^Video .*a.mp4')));
+      await settle(t);
+      await t.tap(find.text('Add (1)'));
+      await settle(t);
+      await settle(t);
+      await shot(t, '$tag-C-3-edit');
       expect(cut.where((c) => c.startsWith(tag)), isEmpty);
       await t.pumpWidget(const SizedBox());
       await t.pump(const Duration(seconds: 5));
     });
-    testWidgets('$tag: signing in is not open yet', (t) async {
+    testWidgets('$tag: templates', (t) async {
       await launch(t, size, text, open: false);
-      await shot(t, '$tag-C-front-today', keep: keep);
-      await tap(t, find.text('Make with AI'));
-      await shot(t, '$tag-C-today', keep: keep);
-      await tap(t, find.bySemanticsLabel('Your account'));
-      await shot(t, '$tag-C-account-today', keep: keep);
-      expect(cut.where((c) => c.startsWith(tag)), isEmpty);
+      await tap(t, find.text('Templates').first);
+      await shot(t, '$tag-C-4-templates', keep: keep);
       await t.pumpWidget(const SizedBox());
       await t.pump(const Duration(seconds: 5));
     });

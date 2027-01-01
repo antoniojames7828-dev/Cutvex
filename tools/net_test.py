@@ -46,22 +46,24 @@ phone.home = f"{base}/{adb('shell', f'ls {base}').split()[0]}"; again = draft();
 if same(again) != same(first): failures.append("the restored project is another one")
 tap("^Open project"); line_up("^Clip 1"); time.sleep(6); go(1); time.sleep(3); c = view("restored-moment"); print("gap restored picture differs by", round(far(a, c), 1)); (failures.append("the restored project looks different") if far(a, c) > 8 else None)
 
-# --- signing in: the part in Google's page is played by the test
-tap("^AI Agent$"); time.sleep(3); tap("^Your account$"); time.sleep(2); tap("^Sign out$"); time.sleep(4); shot("ai-account"); tap("^Sign in with Google$"); time.sleep(8); shot("browser"); secret = json.loads(adb("shell", f"cat {where_}")).get("signingIn", ""); print("gap the app began to sign in:", len(secret), "letters kept")
-class Stay(urllib.request.HTTPRedirectHandler):
-    def redirect_request(self, *a): return None
-sum_ = base64.urlsafe_b64encode(hashlib.sha256(secret.encode()).digest()).decode().rstrip("=")
-try: urllib.request.build_opener(Stay).open(f"http://127.0.0.1:8000/v1/signin/start?challenge={sum_}"); to = ""
-except urllib.error.HTTPError as e: to = e.headers["location"]
-ask = {k: v[0] for k, v in urllib.parse.parse_qs(urllib.parse.urlsplit(to).query).items()}; page = urllib.request.urlopen("http://127.0.0.1:8000/v1/signin/done?" + urllib.parse.urlencode({"state": ask["state"], "code": ask["nonce"]})).read().decode(); link = page.split('href="')[1].split('"')[0]
-adb("shell", f"am start -W -a android.intent.action.VIEW -d '{link}'"); time.sleep(8); shot("signed-in"); m = json.loads(adb("shell", f"cat {where_}")); print("gap account:", m.get("account"), m.get("password", "")[:2])
-if m.get("account") != "ann@example.com" or not m.get("password", "").startswith("s."): failures.append("signing in did not work")
-wait("Signed in as ann"); ask_ = urllib.request.Request("http://127.0.0.1:8000/v1/image", json.dumps({"prompt": "x"}).encode(), {"Authorization": "Bearer " + m["password"], "Content-Type": "application/json"}); got = []
-for _ in range(2):
-    try: got.append(urllib.request.urlopen(ask_).status)
-    except urllib.error.HTTPError as e: got.append((e.code, e.read().decode()[:160]))
-print("gap one picture a day for this account:", got); (None if got[0] == 200 and got[1][0] == 429 else failures.append("the share of an account is not kept"))
-tap("^Delete my account$"); time.sleep(1); tap("^Delete$"); wait("account data is deleted", 30); shot("account-gone"); m = json.loads(adb("shell", f"cat {where_}")); (failures.append("the phone still has the session") if m.get("password") else None)
+# Signing in is switched off since 1 January 2027; this part needs an app built with CUTVEX_SIGN_IN=yes
+if os.environ.get("SIGN_IN"):
+    # --- signing in: the part in Google's page is played by the test
+    tap("^AI Agent$"); time.sleep(3); tap("^Your account$"); time.sleep(2); tap("^Sign out$"); time.sleep(4); shot("ai-account"); tap("^Sign in with Google$"); time.sleep(8); shot("browser"); secret = json.loads(adb("shell", f"cat {where_}")).get("signingIn", ""); print("gap the app began to sign in:", len(secret), "letters kept")
+    class Stay(urllib.request.HTTPRedirectHandler):
+        def redirect_request(self, *a): return None
+    sum_ = base64.urlsafe_b64encode(hashlib.sha256(secret.encode()).digest()).decode().rstrip("=")
+    try: urllib.request.build_opener(Stay).open(f"http://127.0.0.1:8000/v1/signin/start?challenge={sum_}"); to = ""
+    except urllib.error.HTTPError as e: to = e.headers["location"]
+    ask = {k: v[0] for k, v in urllib.parse.parse_qs(urllib.parse.urlsplit(to).query).items()}; page = urllib.request.urlopen("http://127.0.0.1:8000/v1/signin/done?" + urllib.parse.urlencode({"state": ask["state"], "code": ask["nonce"]})).read().decode(); link = page.split('href="')[1].split('"')[0]
+    adb("shell", f"am start -W -a android.intent.action.VIEW -d '{link}'"); time.sleep(8); shot("signed-in"); m = json.loads(adb("shell", f"cat {where_}")); print("gap account:", m.get("account"), m.get("password", "")[:2])
+    if m.get("account") != "ann@example.com" or not m.get("password", "").startswith("s."): failures.append("signing in did not work")
+    wait("Signed in as ann"); ask_ = urllib.request.Request("http://127.0.0.1:8000/v1/image", json.dumps({"prompt": "x"}).encode(), {"Authorization": "Bearer " + m["password"], "Content-Type": "application/json"}); got = []
+    for _ in range(2):
+        try: got.append(urllib.request.urlopen(ask_).status)
+        except urllib.error.HTTPError as e: got.append((e.code, e.read().decode()[:160]))
+    print("gap one picture a day for this account:", got); (None if got[0] == 200 and got[1][0] == 429 else failures.append("the share of an account is not kept"))
+    tap("^Delete my account$"); time.sleep(1); tap("^Delete$"); wait("account data is deleted", 30); shot("account-gone"); m = json.loads(adb("shell", f"cat {where_}")); (failures.append("the phone still has the session") if m.get("password") else None)
 crashed = crashes(); print("crashes:", crashed)
 if crashed: failures.append("a crash")
 assert not failures, failures

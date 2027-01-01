@@ -135,7 +135,7 @@ class _OwnerScreenState extends State<OwnerScreen> {
           Label(name),
           ModelSwitch(app, kind),
         ],
-        Text('Prices and free limits were checked on $kModelsChecked. Companies can change them.', style: TextStyle(fontSize: 12, color: Look.black.dim)),
+        Text('Free limits were checked on $kModelsChecked. Companies can change them.', style: TextStyle(fontSize: 12, color: Look.black.dim)),
       ],
       const SizedBox(height: 8),
       TextButton(onPressed: () => setState(() => _guide = true), child: const Text('Show the setup steps')),
@@ -143,81 +143,43 @@ class _OwnerScreenState extends State<OwnerScreen> {
   }
 }
 
-/// Free or paid, clearly told apart, with the price and what each model can do. Locked ones can be looked at, not chosen.
-class ModelSwitch extends StatefulWidget {
+/// The free models and what each can do. Paid ones are locked on the server and not even shown.
+class ModelSwitch extends StatelessWidget {
   final AppState app;
   final String kind;
   const ModelSwitch(this.app, this.kind, {super.key});
-  @override
-  State<ModelSwitch> createState() => _ModelSwitchState();
-}
-
-class _ModelSwitchState extends State<ModelSwitch> {
-  AppState get app => widget.app;
-  late bool _free = app.model(widget.kind).free;
 
   @override
   Widget build(BuildContext context) {
-    final now = app.model(widget.kind), all = [for (final m in app.models ?? kModels) if (m.kind == widget.kind) m];
-    Widget half(bool free) {
-      final on = _free == free, has = all.where((m) => m.free == free), shut = has.every((m) => m.locked);
-      final ink = on ? Colors.black : has.isEmpty ? Look.black.dim : Colors.white;
-      return Expanded(
-        child: Semantics(
-          button: true,
-          selected: on,
-          child: InkWell(
-            borderRadius: BorderRadius.circular(10),
-            onTap: has.isEmpty || on ? null : () => setState(() => _free = free),
-            child: Container(
-              height: 40,
-              alignment: Alignment.center,
-              decoration: BoxDecoration(color: on ? (free ? const Color(0xFF7BE0C3) : const Color(0xFFFFD60A)) : null, borderRadius: BorderRadius.circular(10)),
-              child: Row(mainAxisSize: MainAxisSize.min, children: [
-                if (shut && has.isNotEmpty) Padding(padding: const EdgeInsets.only(right: 6), child: Icon(Icons.lock_rounded, size: 15, color: ink)),
-                Text(free ? 'Free' : 'Paid', style: TextStyle(fontWeight: FontWeight.w700, color: ink)),
-              ]),
-            ),
-          ),
-        ),
-      );
-    }
-
+    final now = app.model(kind);
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      Container(
-        padding: const EdgeInsets.all(3),
-        decoration: BoxDecoration(color: Look.black.line, borderRadius: BorderRadius.circular(13)),
-        child: Row(children: [half(true), half(false)]),
-      ),
-      const SizedBox(height: 6),
-      for (final m in all.where((m) => m.free == _free))
-        Semantics(
-          button: !m.locked,
-          selected: m.id == now.id,
-          child: InkWell(
-            borderRadius: BorderRadius.circular(12),
-            onTap: m.locked ? () => toast(context, '${m.name} is coming soon', above: 340) : () => app.chooseModel(m),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(vertical: 6),
-              child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Icon(m.locked ? Icons.lock_rounded : m.id == now.id ? Icons.radio_button_checked_rounded : Icons.radio_button_off_rounded,
-                    size: 20, color: m.id == now.id && !m.locked ? kBlue : Look.black.dim),
-                const SizedBox(width: 9),
-                Expanded(
-                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                    Text('${m.name}  ·  ${m.price}', style: TextStyle(fontWeight: FontWeight.w600, color: m.locked ? Look.black.dim : Colors.white)),
-                    if (m.locked) const Text('Coming soon', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: Color(0xFFFFD60A))),
-                    Text(m.note, style: TextStyle(fontSize: 12, color: Look.black.dim)),
-                    if (m.resting != null) Text('Taking a rest: ${m.resting}', style: const TextStyle(fontSize: 12, color: Color(0xFFFFB86B))),
-                    if (app.models != null && !m.ready && !m.locked)
-                      Text('Your server still needs ${m.missing.join(' and ')}', style: const TextStyle(fontSize: 12, color: Color(0xFFFFB86B))),
-                  ]),
-                ),
-              ]),
+      for (final m in app.models ?? kModels)
+        if (m.kind == kind && m.free && !m.locked)
+          Semantics(
+            button: true,
+            selected: m.id == now.id,
+            child: InkWell(
+              borderRadius: BorderRadius.circular(12),
+              onTap: () => app.chooseModel(m),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 6),
+                child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Icon(m.id == now.id ? Icons.radio_button_checked_rounded : Icons.radio_button_off_rounded, size: 20, color: m.id == now.id ? kBlue : Look.black.dim),
+                  const SizedBox(width: 9),
+                  Expanded(
+                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      Text('${m.name}  ·  ${m.price}', style: const TextStyle(fontWeight: FontWeight.w600, color: Colors.white)),
+                      Text(m.note, style: TextStyle(fontSize: 12, color: Look.black.dim)),
+                      if (m.resting != null) Text('Taking a rest: ${m.resting}', style: const TextStyle(fontSize: 12, color: Color(0xFFFFB86B))),
+                      if (app.models != null && !m.ready) Text('Your server still needs ${m.missing.join(' and ')}', style: const TextStyle(fontSize: 12, color: Color(0xFFFFB86B))),
+                    ]),
+                  ),
+                ]),
+              ),
             ),
           ),
-        ),
-      if (_free && widget.kind == 'text') Text('The chosen one is asked first. When it is busy or its free limit is used up, the next one answers.', style: TextStyle(fontSize: 12, color: Look.black.dim)),
+      if (kind == 'text') Text('The chosen one is asked first. When it is busy or its free limit is used up, the next one answers.', style: TextStyle(fontSize: 12, color: Look.black.dim)),
+      if (kind == 'video') Text('Real AI video is coming soon.', style: TextStyle(fontSize: 12, color: Look.black.dim)),
     ]);
   }
 }

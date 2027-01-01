@@ -178,7 +178,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           Expanded(
             child: _BigCard(
               title: 'Make with AI',
-              text: 'Say what you want',
+              text: _s.hasAi ? 'Say what you want' : 'Coming soon',
               icon: Icons.auto_awesome_rounded,
               color: k.card,
               border: k.line,

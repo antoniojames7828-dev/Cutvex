@@ -191,11 +191,9 @@ class _TemplatesScreenState extends State<TemplatesScreen> {
             const SizedBox(height: 14),
             Row(mainAxisAlignment: MainAxisAlignment.center, children: [
               Flexible(child: Text(t.name, style: const TextStyle(fontSize: 19, fontWeight: FontWeight.w800))),
-              if (t.premium) const Padding(padding: EdgeInsets.only(left: 8), child: _Premium()),
             ]),
             const SizedBox(height: 4),
             Text('${t.ratio}  ·  best with ${t.best} photos or videos', style: TextStyle(color: Look.black.dim)),
-            if (t.premium) Text('Premium templates are free to try for now.', style: TextStyle(fontSize: 12.5, color: Look.black.dim)),
             const SizedBox(height: 14),
             SizedBox(
               width: double.infinity,
@@ -304,7 +302,7 @@ class _TemplatesScreenState extends State<TemplatesScreen> {
 
   Widget _tile(VideoTemplate t, double wide, bool tall) => Semantics(
         button: true,
-        label: '${t.name}${t.premium ? ', Premium' : ''}',
+        label: t.name,
         excludeSemantics: true,
         onTap: () => _show(t),
         child: GestureDetector(
@@ -320,7 +318,6 @@ class _TemplatesScreenState extends State<TemplatesScreen> {
                       clipBehavior: Clip.antiAlias,
                       decoration: BoxDecoration(color: Look.black.card, borderRadius: BorderRadius.circular(14)),
                       child: TemplateMovie(_previews, t, key: ValueKey(t.id), cover: true)),
-                  Positioned(top: 7, right: 7, child: t.premium ? const _Premium() : const _Free()),
                 ]),
               ),
               const SizedBox(height: 5),
@@ -329,26 +326,6 @@ class _TemplatesScreenState extends State<TemplatesScreen> {
             ]),
           ),
         ),
-      );
-}
-
-class _Free extends StatelessWidget {
-  const _Free();
-  @override
-  Widget build(BuildContext context) => Container(
-        padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
-        decoration: BoxDecoration(color: const Color(0xCC101418), borderRadius: BorderRadius.circular(8)),
-        child: const Text('Free', style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w800, color: Colors.white)),
-      );
-}
-
-class _Premium extends StatelessWidget {
-  const _Premium();
-  @override
-  Widget build(BuildContext context) => Container(
-        padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
-        decoration: BoxDecoration(color: const Color(0xFFFFD60A), borderRadius: BorderRadius.circular(8)),
-        child: const Text('Premium', style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w800, color: Colors.black)),
       );
 }
 

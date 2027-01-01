@@ -70,7 +70,7 @@ class _EditorScreenState extends State<EditorScreen>
       _c = EditorController(widget.state, widget.draftId, this);
       _c!.addListener(() => _thumbs.resting = _c!.playing);
       Speed.place = () => _panel?.kind;
-      _ai = widget.ai ?? (_creation.shots.isNotEmpty && !_creation.placed ? AiPage.idea : null);
+      _ai = widget.ai ?? (widget.state.hasAi && _creation.shots.isNotEmpty && !_creation.placed ? AiPage.idea : null);
       _begin();
     } on EngineException catch (e) {
       _openError = e.message;

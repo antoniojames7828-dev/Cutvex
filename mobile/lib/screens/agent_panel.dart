@@ -12,6 +12,9 @@ import '../core/project.dart' show clock;
 import '../core/smart.dart';
 import 'parts.dart';
 
+/// What phones without the AI read wherever own words would be typed.
+const kEditSoon = 'AI editing is coming soon. You can use Polish the whole video now.';
+
 /// The conversation that edits the video above it, and free clips for what is said.
 class AgentPanel extends StatefulWidget {
   final EditorController controller;
@@ -229,8 +232,8 @@ class _ChatState extends State<_Chat> {
       Expanded(
         child: ListView(controller: _scroll, padding: const EdgeInsets.fromLTRB(14, 2, 14, 10), children: [
           if (!set)
-            c.app.signInOpen == false
-                ? const Notice('Soon you can tell the AI in your own words what to change. This already works:')
+            c.app.signInOpen == false || !c.app.hasAi
+                ? const Notice(kEditSoon)
                 : Notice('Sign in, then tell the AI in your own words what to change.', button: 'Sign in', onTap: widget.onSignIn)
           else if (c.app.models == null && c.app.modelsError == null)
             Padding(padding: const EdgeInsets.only(top: 8), child: Text('Waking up the AI. This can take a minute.', style: TextStyle(color: Look.black.dim)))
