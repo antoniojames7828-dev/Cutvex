@@ -110,14 +110,14 @@ if PART == "edit":
     go(1); tool("Text"); tap("^Add text$"); time.sleep(4); tap("^FIELD"); time.sleep(1); adb("shell", "input keyevent KEYCODE_MOVE_END " + " ".join(["67"] * 24)); adb("shell", "input text 'Good%smorning%smy%sfriends'"); time.sleep(3); tap("^Font$"); time.sleep(3); shot("fonts")
     press(reach("^Your font$", 24)); time.sleep(6); shot("file-chooser"); hit = [b for t, b in nodes() if "MyOwnFont" in t]; print("gap font files seen:", len(hit))
     if hit: press(hit[0]); time.sleep(6)
-    shot("own-font"); text = [c for t in draft()["tracks"] for c in t["clips"] if c["type"] == "text" and "Good" in c["text"]]; font = text[0]["style"].get("font", "") if text else ""; verdict("own font", font[-40:], "MyOwnFont" in font)
+    shot("own-font"); text = [c for t in draft()["tracks"] for c in t["clips"] if c["type"] == "text" and "friends" in c["text"]]; font = text[0]["style"].get("font", "") if text else ""; verdict("own font", font[-40:], "MyOwnFont" in font)
     for b in [b for t, b in nodes() if t == "Done"][:1]: press(b)
     time.sleep(2); tool("Text"); time.sleep(2); shot("text-panel"); press(reach("^Translate")); time.sleep(2); shot("translate"); seen = nodes(); print("gap translate shows", [q for q in seen if q[0]]); lang = [b for t, b in seen if "Deutsch" in t] or [[int(size[0] * .3), int(size[1] * .69), int(size[0] * .8), int(size[1] * .71)]]; press(lang[-1]); time.sleep(2); shot("languages"); press([b for t, b in nodes() if "Italiano" in t][0]); time.sleep(2); tap("^Translate$"); time.sleep(5); 
     for _ in range(40):
         text = [c["text"] for t in draft()["tracks"] for c in t["clips"] if c["type"] == "text"]
         if any("\n" in t for t in text): break
         time.sleep(4)
-    print("gap texts now:", text); shot("two-languages"); verdict("two languages", repr(text), any("Good" in t and re.search("[Bb]uon", t) for t in text))
+    print("gap texts now:", text); shot("two-languages"); verdict("two languages", repr(text), any("friends" in t and re.search("\n.*amici", t) for t in text))
     # the microphone of the emulated phone hears nothing or a tone; only that a file of the right length is made and added can be seen here
     go(0); tool("Audio"); time.sleep(1); tap("^Record"); time.sleep(1.5); press([b for t, b in nodes() if t.startswith("Record") and b[1] > size[1] * .8][-1]); time.sleep(3)
     # While it records the screen never rests, and Android then cannot list what is on it: the button is pressed by its place, in the middle below.
