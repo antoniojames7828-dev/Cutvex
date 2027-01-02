@@ -11,7 +11,7 @@
 20: (W, "Built and tested with a stand-in service. Your Google key is on the server; press Test connection in the app to confirm it"), 21: (D, "Uses the phone's own voices; quality depends on the phone"),
 22: (W, "Locked for now: a paid service"),
 23: (W, "Locked for now: a paid service"), 24: (W, "Built and tested with a stand-in service: reads the captions, you choose, clips lie silent under the captions. Your server needs a free Pixabay key, no bank card"), 25: (W, "Locked for now: a paid service"),
-26: (D, "Cuts silence, matches colours, adds transitions, a filter, captions and music"),
+26: (N, "Taken out on 2 January 2027: on a Redmi 14C the timeline froze after it. Its single steps (cut silence, match colours, transitions, captions) are still there as tools"),
 27: (D, ""), 28: (D, ""), 29: (D, "0.1 to 3 seconds, plus a strength slider"), 30: (D, ""), 31: (D, "92 styles in 9 groups, as data in transitions.txt, with search, Popular, New, Saved and moving previews. Each is checked against all others"), 32: (D, ""), 33: (D, ""), 34: (D, ""),
 35: (D, ""), 36: (D, "Six presets and a curve editor"), 37: (D, "Measured on a real driving video: repeated frames 83% before, 0% after. Seen when paused and in the export"), 38: (D, "Keyframe panel and button; also for masks"), 39: (D, "Six kinds with pictures of the curve; can be changed afterwards"), 40: (D, "Zoom and drift, chosen per clip"),
 41: (P, "Position, size and turn. Tried on a moving car; it can slip when the thing leaves the picture or is covered"), 42: (D, "Measured on a real shaky video: jumps 8.5 pixels before, 1.6 after; also corrects tilt"),

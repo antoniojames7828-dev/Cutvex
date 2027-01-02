@@ -15,7 +15,6 @@ import 'editor.dart';
 import 'gallery.dart';
 import 'owner_screen.dart';
 import 'templates_screen.dart';
-import 'tools_screen.dart';
 
 class HomeScreen extends StatefulWidget {
   final AppState state;
@@ -193,12 +192,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           if (_s.can('idea') != false) ...[const SizedBox(width: 12), Expanded(child: _wide('AI video', 'From an idea', Icons.movie_filter_rounded, k, () => _open(_s.newDraftId(), ai: AiPage.idea)))],
         ])),
         const SizedBox(height: 26),
-        Row(children: [
-          Expanded(child: _title('Quick tools', k)),
-          TextButton(
-              onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => ToolsScreen(File('${widget.state.root.path}/speed.json')))),
-              child: const Text('All 100 tools')),
-        ]),
+        _title('Quick tools', k),
         const SizedBox(height: 12),
         GridView.count(
           crossAxisCount: 3,

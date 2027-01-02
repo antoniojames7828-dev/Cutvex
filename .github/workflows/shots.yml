@@ -1,0 +1,27 @@
+name: Look at the screens
+on: push
+permissions: { contents: read }
+concurrency: { group: shots, cancel-in-progress: true }
+jobs:
+  look:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    defaults: { run: { working-directory: mobile } }
+    steps:
+      - uses: actions/checkout@v7
+      - uses: subosito/flutter-action@v2
+        with: { flutter-version: '3.27.0', channel: stable, cache: true }
+      - run: flutter pub get
+      - run: flutter analyze --no-fatal-infos
+      - run: cmake -S ../engine -B /tmp/engine && cmake --build /tmp/engine -j
+      - name: shots
+        if: ${{ !cancelled() }}
+        run: CUTVEX_LIB=/tmp/engine/libcutvex.so SHOTS=/tmp/shots flutter test shots/ai_screens_test.dart
+      - name: tests
+        if: ${{ !cancelled() }}
+        run: CUTVEX_LIB=/tmp/engine/libcutvex.so flutter test
+      - name: pictures
+        if: ${{ !cancelled() }}
+        run: |
+          cd /tmp/shots; ls -la; sudo apt-get install -yq webp >/dev/null
+          for f in *.png; do cwebp -quiet -q 82 $f -o x.webp; echo "SHOT ${f%.png} $(base64 -w0 x.webp)"; done

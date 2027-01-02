@@ -21,6 +21,7 @@ After changing a status, edit `tools/status.txt` and run `python3 tools/progress
 3. **2K and 4K export** is not tested: the emulated phones cannot write such files.
 4. **The free server sleeps:** the first request after 15 minutes takes about a minute.
 5. **The AI tools, B-roll, cloud backup and signing in** were tested with stand-ins, never with the real companies.
+6. **"Polish the whole video" froze the timeline on the Redmi 14C** (Antonio, 2 January 2027). The button and its code are gone; why it froze was not looked into, and a project that was polished before keeps what was added.
 
 - **Update of 26 December, section by section:**
 
@@ -71,7 +72,7 @@ something is missing, or it has not been checked with real footage. The preview 
 3. **Paid models and services are locked** (13, 14, 22, 23, 25). The list is in `backend/models.json`.
 4. **A permanent signing key** before the app goes into a shop: open `/signing-key` on your server. The rest is in `STORE.md`. The test APKs have a key of their own, see known issues.
 
-**Totals:** Done: 79, Not done (waiting for you): 12, Partly done: 9
+**Totals:** Done: 78, Not done (waiting for you): 12, Not done: 1, Partly done: 9
 
 | # | Feature | Phase | Status | Notes |
 |---|---|---|---|---|
@@ -100,7 +101,7 @@ something is missing, or it has not been checked with real footage. The preview 
 | 23 | AI Background music composer | 5 | Not done (waiting for you) | Locked for now: a paid service |
 | 24 | AI Auto-B-Roll overlay inserter | 5 | Not done (waiting for you) | Built and tested with a stand-in service: reads the captions, you choose, clips lie silent under the captions. Your server needs a free Pixabay key, no bank card |
 | 25 | AI Digital Avatar presenter | 5 | Not done (waiting for you) | Locked for now: a paid service |
-| 26 | AI One-Click "Make It Viral" full-timeline polish | 5 | Done | Cuts silence, matches colours, adds transitions, a filter, captions and music |
+| 26 | AI One-Click "Make It Viral" full-timeline polish | 5 | Not done | Taken out on 2 January 2027: on a Redmi 14C the timeline froze after it. Its single steps (cut silence, match colours, transitions, captions) are still there as tools |
 | 27 | Tappable `clip|clip` seam trigger | 2 | Done |  |
 | 28 | 2-second auto-loop GPU seam preview on tap | 2 | Done |  |
 | 29 | Transition duration slider (`0.1s`–`3.0s`) | 2 | Done | 0.1 to 3 seconds, plus a strength slider |

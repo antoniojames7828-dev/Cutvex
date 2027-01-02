@@ -1,6 +1,6 @@
 """The tools that were only partly done, tried on real footage and sound and measured in the exported film:
 sound: eight voice effects, equaliser, music lower under speech. picture: follow the face into 9:16, lamp, motion blur, sharp enlarging.
-edit: the whole video polished, two languages, an own font, the microphone. Footage: github.com/intel-iot-devkit/sample-videos (CC BY 4.0)."""
+edit: two languages, an own font, the microphone. Footage: github.com/intel-iot-devkit/sample-videos (CC BY 4.0)."""
 import math
 from phone import *
 sh(sys.executable, "-m", "pip", "install", "-q", "--break-system-packages", "opencv-python-headless<5", "numpy", "scipy", check=False)
@@ -105,13 +105,7 @@ if PART == "edit":
     for n, src, at, eq in (("a", "face-demographics-walking", 4, "null"), ("b", "head-pose-face-detection-female", 20, "eq=brightness=-.18"), ("c", "car-detection", 3, "eq=brightness=.14"), ("d", "face-demographics-walking", 9, "colorbalance=bs=.3:bm=.3")):
         ffmpeg("-ss", str(at), "-t", "4", "-i", f"files/{src}.mp4", "-f", "lavfi", "-i", "anullsrc=r=48000", "-t", "4", "-vf", f"scale=1280:720,fps=30,{eq}", "-pix_fmt", "yuv420p", "-c:v", "libx264", "-g", "30", "-c:a", "aac", f"{n}.mp4")
     sh("cp", f"{here}/../mobile/assets/fonts/{[x for x in os.listdir(f'{here}/../mobile/assets/fonts') if 'acifico' in x or 'obster' in x][0]}", "MyOwnFont.ttf")
-    adb("push", "MyOwnFont.ttf", "/sdcard/Download/MyOwnFont.ttf"); j = begin("a.mp4", "b.mp4", "c.mp4", "d.mp4"); reopen(); plain = full("plain", "720p")
-    tap("^AI Agent$"); time.sleep(3); tap("^Edit my video"); time.sleep(3); press(reach("^Polish the whole video")); wait("Added|Matched|Nothing needed|Cut", 240); time.sleep(3); shot("polished"); print("gap polish says:", [t for t, _ in nodes() if re.search("Added|Match|look|music", t)][:4])
-    adb("shell", "input keyevent 4"); time.sleep(2); j = draft(); m = j["tracks"][0]["clips"]; print("gap transitions:", [c.get("transition", {}).get("type") for c in m], "filters:", [c.get("filter") for c in m], "adjusted:", [c.get("adjustments") for c in m])
-    verdict("a transition on every seam", str(len([c for c in m if c.get("transition")])), len([c for c in m if c.get("transition")]) == 3); verdict("colours and filter", "", any(c.get("adjustments") for c in m) and any(c.get("filter") not in ("", "none", None) for c in m))
-    film = full("polished", "720p"); mean = lambda f, at: frames(f, at, .5, 64, 36).reshape(-1, 3).mean(0); mids = [(c["startUs"] + c["durationUs"] / 2) / S for c in m]
-    a, b = [mean(plain, k * 4 + 2) for k in range(4)], [mean(film, x) for x in mids]; spread = lambda v: float(np.mean([np.abs(x - v[0]).mean() for x in v[1:]])); verdict("colours of the clips (how far from the first one)", f"{spread(a):.1f} to {spread(b):.1f}", spread(b) < spread(a) * .8)
-    ffmpeg("-i", film, "-vf", "fps=1.5,scale=-2:260,tile=6x4", "-frames:v", "1", f"{OUT}/92-polished.png")
+    adb("push", "MyOwnFont.ttf", "/sdcard/Download/MyOwnFont.ttf"); j = begin("a.mp4", "b.mp4", "c.mp4", "d.mp4"); reopen()
     # a text in an own font, then in two languages
     go(1); tool("Text"); tap("^Add text$"); time.sleep(4); tap("^FIELD"); time.sleep(1); adb("shell", "input keyevent KEYCODE_MOVE_END " + " ".join(["67"] * 24)); adb("shell", "input text 'Good%smorning%smy%sfriends'"); time.sleep(3); tap("^Font$"); time.sleep(3); shot("fonts")
     press(reach("^Your font$", 24)); time.sleep(6); shot("file-chooser"); hit = [b for t, b in nodes() if "MyOwnFont" in t]; print("gap font files seen:", len(hit))

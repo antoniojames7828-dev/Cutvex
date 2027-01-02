@@ -586,41 +586,4 @@ extension SmartTools on EditorController {
           ]
         });
       });
-
-  /// Silence out, colours matched, a gentle look, transitions, captions when somebody speaks, and music under it.
-  /// Returns what was done. [onStep] hears what is being worked on.
-  Future<List<String>> polish([void Function(String)? onStep]) async {
-    final done = <String>[];
-    onStep?.call('Cutting silence');
-    for (final id in [for (final c in project.clips) if (c.isVideo && c.hasAudio && !c.muted) c.id]) {
-      final c = clip(id);
-      final before = project.durationUs;
-      if (c != null && await removeSilence(c) == null) done.add('Cut ${((before - project.durationUs) / 1e6).toStringAsFixed(1)} s of silence');
-    }
-    onStep?.call('Matching colours');
-    final seen = <String>{};
-    final others = [for (final c in project.clips.skip(1)) if (c.source != project.clips.first.source && seen.add(c.source)) c.id];
-    var matched = 0;
-    for (final id in others) {
-      final c = clip(id);
-      if (c != null && await matchTo(c, project.clips.first) == null) matched++;
-    }
-    if (matched > 0) done.add('Matched the colours of $matched clip${matched == 1 ? '' : 's'}');
-    if (project.clips.every((c) => c.json['filter'] == '') && await chooseLook() == null) done.add('Added a gentle filter');
-    onStep?.call('Choosing transitions');
-    if (await placeTransitions() == null) done.add('Added transitions');
-    if (captions.isEmpty && project.all.any((c) => c.hasAudio && !c.muted)) {
-      onStep?.call('Listening for speech');
-      final r = await hear('auto', (v) => onStep?.call('Listening for speech, ${(v * 100).round()}%'));
-      if (r.words != null && r.words!.length > 3 && addCaptions(r.words!) == null) done.add('Added captions');
-    }
-    if (!project.all.any((c) => c.isAudio)) {
-      if (await addSound(await app.soundFile('music_sunny_walk'), music: true, fit: true) == null) {
-        edit('setSound', {'clipId': selectedId, 'duck': true});
-        edit('setClipProperties', {'clipId': selectedId, 'volume': .5});
-        done.add('Added music that steps back for speech');
-      }
-    }
-    return done;
-  }
 }

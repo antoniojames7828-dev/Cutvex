@@ -160,14 +160,16 @@ class _AiScreenState extends State<AiScreen> {
         ),
       );
 
-  /// For phones where the AI is not open yet: what works now, and the rest in grey.
+  /// For phones where the AI is not open yet: everything in grey, nothing to tap.
   Widget _soon() => ListView(key: const ValueKey('ai soon'), padding: const EdgeInsets.fromLTRB(16, 6, 16, 20), children: [
         const Text('AI is coming soon', style: TextStyle(fontSize: 25, height: 1.2, fontWeight: FontWeight.w800)),
-        const SizedBox(height: 16),
-        _Card('Edit my video', kEditSoon, Icons.auto_fix_high_rounded, const [Color(0xFF3D7BFF), Color(0xFF2752C9)], () => widget.onEdit('')),
-        const SizedBox(height: 4),
-        for (final (name, icon) in const [
-          ('Video from an idea', Icons.movie_creation_rounded), ('Picture', Icons.image_rounded), ('Voiceover text', Icons.mic_rounded), ('Real AI video', Icons.videocam_rounded),
+        const SizedBox(height: 6),
+        for (final (name, about, icon) in const [
+          ('Edit my video', kEditSoon, Icons.auto_fix_high_rounded),
+          ('Video from an idea', 'Coming soon', Icons.movie_creation_rounded),
+          ('Picture', 'Coming soon', Icons.image_rounded),
+          ('Voiceover text', 'Coming soon', Icons.mic_rounded),
+          ('Real AI video', 'Coming soon', Icons.videocam_rounded),
         ])
           Container(
             margin: const EdgeInsets.only(top: 10),
@@ -180,7 +182,7 @@ class _AiScreenState extends State<AiScreen> {
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                   Text(name, style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: Look.black.dim)),
                   const SizedBox(height: 2),
-                  Text('Coming soon', style: TextStyle(fontSize: 13, color: Look.black.dim)),
+                  Text(about, style: TextStyle(fontSize: 13, color: Look.black.dim)),
                 ]),
               ),
             ]),

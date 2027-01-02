@@ -94,10 +94,9 @@ tap("Smooth slow motion"); time.sleep(6); picture("smooth-slow"); time.sleep(25)
 tap("^Done$"); time.sleep(1); tap("^Undo$"); time.sleep(3)
 tap("^AI Agent$"); time.sleep(2); shot("agent")
 if not [n for n in nodes() if "AI is coming soon" in n[0]]: failures.append("the AI screen does not come")
-tap("^Edit my video"); time.sleep(3); shot("agent-chat")
-if not [n for n in nodes() if "AI editing is coming soon. You can use Polish the whole video now." in n[0]]: failures.append("the agent does not say what is coming")
+if not [n for n in nodes() if "AI editing is coming soon." in n[0]] or [n for n in nodes() if "Polish" in n[0]]: failures.append("the words about editing are wrong")
 if [n for n in nodes() if re.search("sign in|server|password|try again|error", n[0], re.I)]: failures.append("words about errors or signing in")
-tap("^Done$"); time.sleep(1)
+tap("^Close AI$"); time.sleep(1)
 tool("Audio"); time.sleep(2)
 for _ in range(5):   # the tab lies past the edge: the row itself is swiped, wherever the panel has it
     if [n for n in nodes() if n[0].startswith("Speech")]: break

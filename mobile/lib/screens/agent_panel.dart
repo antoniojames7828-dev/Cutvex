@@ -9,11 +9,10 @@ import '../core/broll.dart';
 import '../core/editor_controller.dart';
 import '../core/look.dart';
 import '../core/project.dart' show clock;
-import '../core/smart.dart';
 import 'parts.dart';
 
-/// What phones without the AI read wherever own words would be typed.
-const kEditSoon = 'AI editing is coming soon. You can use Polish the whole video now.';
+/// What phones without the AI read about editing with own words.
+const kEditSoon = 'AI editing is coming soon.';
 
 /// The conversation that edits the video above it, and free clips for what is said.
 class AgentPanel extends StatefulWidget {
@@ -117,8 +116,6 @@ class _ChatState extends State<_Chat> {
   late final _wish = TextEditingController(text: widget.wish);
   late bool _first = widget.wish.trim().isNotEmpty;
   final _scroll = ScrollController();
-  String? _polishing;
-  List<String>? _polished;
   (int, bool) _seen = (0, false);
   Timer? _later;
 
@@ -139,22 +136,6 @@ class _ChatState extends State<_Chat> {
     _wish.clear();
     FocusManager.instance.primaryFocus?.unfocus();
     chat.send(wish);
-  }
-
-  Future<void> _polish() async {
-    setState(() => _polishing = 'Starting');
-    final done = <String>[];
-    final error = await c.asOne(() async {
-      done.addAll(await c.polish((s) {
-        if (mounted) setState(() => _polishing = s);
-      }));
-      return null;
-    });
-    if (!mounted) return;
-    setState(() {
-      _polishing = null;
-      _polished = error != null ? [error] : done.isEmpty ? ['Nothing needed changing.'] : done;
-    });
   }
 
   Widget _bubble(String text, {bool mine = false}) => Container(
@@ -247,9 +228,7 @@ class _ChatState extends State<_Chat> {
               _example(Icons.bolt_rounded, 'Make it faster and add music', () => _send('Make it faster and add music')),
               _example(Icons.title_rounded, 'Add a title and captions', () => _send('Add a title and captions')),
             ],
-            _example(Icons.auto_fix_high_rounded, _polishing ?? 'Polish the whole video', _polishing != null || !has ? null : _polish),
             if (ready && has && c.app.footage) _example(Icons.movie_filter_rounded, 'Add free clips that fit what I say', widget.onFilms),
-            if (_polished != null) _bubble(_polished!.join('\n')),
           ],
           for (final l in chat.lines) _line(l),
           if (chat.busy != null)

@@ -601,27 +601,19 @@ void main() {
     expect(find.byType(Texture), findsNothing);
     expect(find.byType(TextField), findsNothing); // nothing to type where nobody answers
     expect(find.text('Coming soon'), findsNWidgets(4)); // idea, picture, voiceover text, real AI video
-    expect(find.text('AI editing is coming soon. You can use Polish the whole video now.'), findsOneWidget);
+    expect(find.text('AI editing is coming soon.'), findsOneWidget);
     expect(find.bySemanticsLabel('Your account'), findsNothing);
-    await t.tap(find.text('Picture')); // grey: nothing happens
-    await settle(t);
+    for (final name in const ['Edit my video', 'Picture']) {
+      await t.tap(find.text(name)); // grey: nothing happens
+      await settle(t);
+    }
     expect(find.text('AI is coming soon'), findsOneWidget);
+    expect(find.textContaining('Polish'), findsNothing);
     plain(t);
-    await t.tap(find.text('Edit my video'));
+    await t.tap(find.bySemanticsLabel('Close AI'));
     await settle(t);
-    await choose(t);
-    await settle(t);
-    expect(find.text('AI editing is coming soon. You can use Polish the whole video now.'), findsOneWidget);
-    expect(find.byType(TextField), findsNothing);
-    plain(t);
-    await t.tap(find.text('Polish the whole video'));
-    await settle(t);
-    expect(saved().clips.first.transition, isNotNull);
-    expect(saved().all.where((c) => c.isAudio), hasLength(1));
-    await t.tap(find.bySemanticsLabel('Done'));
-    await settle(t);
-    await t.tap(find.byTooltip('Close project'));
-    await settle(t);
+    expect(find.text('All 100 tools'), findsNothing);
+    expect(find.text('Speed report'), findsNothing);
     await t.tap(find.text('White'));
     await settle(t);
     await t.tap(find.text('Projects').last);
@@ -644,11 +636,9 @@ void main() {
     await t.tap(find.bySemanticsLabel('AI Agent'));
     await settle(t);
     expect(find.text('Coming soon'), findsNWidgets(4));
-    await t.tap(find.text('Edit my video'));
-    await settle(t);
-    expect(find.text('AI editing is coming soon. You can use Polish the whole video now.'), findsOneWidget);
+    expect(find.text('AI editing is coming soon.'), findsOneWidget);
     expect(find.text('Sign in'), findsNothing);
-    expect(find.textContaining('Polish the whole video'), findsWidgets);
+    expect(find.textContaining('Polish'), findsNothing);
     expect(asked, isEmpty);
     plain(t);
     await close(t);
@@ -718,10 +708,8 @@ void main() {
     expect((ai.left < 40, ai.width >= 48), (true, true));
     await t.tap(find.bySemanticsLabel('AI Agent'));
     await settle(t);
-    await t.tap(find.text('Edit my video'));
-    await settle(t);
-    expect(find.text('Polish the whole video'), findsOneWidget);
-    await t.tap(find.bySemanticsLabel('Done'));
+    expect(find.text('AI editing is coming soon.'), findsOneWidget);
+    await t.tap(find.bySemanticsLabel('Close AI'));
     await settle(t);
     await t.tap(find.bySemanticsLabel('Full screen'));
     await settle(t);
@@ -1773,14 +1761,12 @@ Object? fx(Clip c) => (c.look['effect'] as Map?)?['id'];
     await close(t);
   });
 
-  testWidgets('the list of all tools is complete and nothing is locked', (t) async {
+  testWidgets('the list of all tools is complete, nothing is locked, and the speed report is on the owner page', (t) async {
     expect(kFeatures, hasLength(100));
     expect([for (final f in kFeatures) f.id], [for (var i = 1; i <= 100; i++) i]);
     expect(kFeatures.any((f) => f.isLocked), isFalse);
     await launch(t);
-    await t.tap(find.text('All 100 tools'));
-    await settle(t);
-    expect(find.text('Ready'), findsWidgets);
+    await owner(t);
     await t.tap(find.text('Speed report'));
     await settle(t);
     expect(find.text('Speed on this phone'), findsOneWidget);
