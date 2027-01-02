@@ -8,6 +8,7 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kineo_studio/core/app_state.dart';
+import 'package:kineo_studio/core/look.dart' show CutvexLogo;
 import 'package:kineo_studio/core/server.dart';
 import 'package:kineo_studio/main.dart';
 
@@ -230,14 +231,15 @@ void main() {
       await shot(t, '$tag-C-1-front', keep: keep);
       await tap(t, find.text('Make with AI'));
       await shot(t, '$tag-C-2-ai');
-      await t.tap(find.text('Edit my video'));
+      await tap(t, find.bySemanticsLabel('Close AI'));
+      await t.drag(find.byType(ListView).first, const Offset(0, 3000)); // the logo scrolls away on a small phone
       await settle(t);
-      await t.tap(find.bySemanticsLabel(RegExp('^Video .*a.mp4')));
+      for (var i = 0; i < 7; i++) {
+        await t.tap(find.byType(CutvexLogo));
+        await t.pump(const Duration(milliseconds: 20));
+      }
       await settle(t);
-      await t.tap(find.text('Add (1)'));
-      await settle(t);
-      await settle(t);
-      await shot(t, '$tag-C-3-edit');
+      await shot(t, '$tag-C-3-owner');
       expect(cut.where((c) => c.startsWith(tag)), isEmpty);
       await t.pumpWidget(const SizedBox());
       await t.pump(const Duration(seconds: 5));

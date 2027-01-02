@@ -155,8 +155,7 @@ if now != kept: failures.append(f"the project changed when Android rebuilt the s
 # 6 --- AI agent without a server says what is missing
 tap("^AI Agent$"); time.sleep(3); shot("agent")
 if [q for q, _ in nodes() if re.search("server|password|key", q, re.I)]: failures.append("the AI screen speaks of servers, passwords or keys")
-tap("^Edit my video"); time.sleep(3); shot("agent-chat")
-tap("^Done$"); time.sleep(1)
+tap("^Close AI$"); time.sleep(1)
 
 # 7 --- blurred background and a filter, then export
 tool("Aspect ratio"); tap("^Blurred video$"); time.sleep(4); tap("^Done$"); time.sleep(1); ruler()

@@ -1,9 +1,12 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../core/app_state.dart';
 import '../core/look.dart';
 import '../core/server.dart';
+import '../core/speed.dart';
 import 'parts.dart';
 import 'server_guide.dart';
 
@@ -118,11 +121,38 @@ class _OwnerScreenState extends State<OwnerScreen> {
                     if (_open.elapsedMilliseconds > 1500) Navigator.pop(context);
                   }, icon: const Icon(Icons.close_rounded, semanticLabel: 'Close owner setup')),
               const Expanded(child: Text('Owner setup', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700))),
+              TextButton(onPressed: _speed, child: const Text('Speed report')),
+              const SizedBox(width: 6),
             ]),
             Expanded(child: ListenableBuilder(listenable: app, builder: (context, _) => _page())),
           ]),
         ),
       );
+
+  /// What the last visit to the editor measured.
+  void _speed() {
+    final text = Speed.told(File('${app.root.path}/speed.json'));
+    showDialog<void>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Speed on this phone'),
+        content: SingleChildScrollView(
+          child: Text(text ?? 'Nothing was measured yet. Open a project, play it, scroll the timeline, trim a clip, then close the project and come back here.',
+              style: const TextStyle(fontSize: 12.5, height: 1.4)),
+        ),
+        actions: [
+          if (text != null)
+            FilledButton(
+                onPressed: () {
+                  Clipboard.setData(ClipboardData(text: text));
+                  Navigator.pop(context);
+                },
+                child: const Text('Copy')),
+          TextButton(onPressed: () => Navigator.pop(context), child: const Text('Close')),
+        ],
+      ),
+    );
+  }
 
   Widget _page() {
     if (_guide) return ServerGuide(onPassword: (v) => _password.text = v, connect: _form(), start: 0);

@@ -21,7 +21,7 @@ for _ in range(60):
 PART = sys.argv[2]
 install("walk.mp4", "face.mp4", "cars.mp4", "person.jpg")
 adb("shell", f"am start -W -n {APP}/com.example.kineo_studio.MainActivity"); wait("New Video", 60); shot("home")
-tap("^All 100 tools$"); time.sleep(2); shot("all-tools"); tap("^Close list$"); time.sleep(1)
+if [t for t, _ in nodes() if "100 tools" in t]: failures.append("the list of tools is still on the first screen")
 
 # 1 --- templates: the previews, then one with real footage
 if PART == "templates":
@@ -83,7 +83,7 @@ if PART == "editing":
 if PART == "agent":
     def clips(): return [t for t, _ in nodes() if re.match("Clip|Layer", t)]
     b = min((q for t, q in wait("^Cutvex$")), key=lambda q: q[2] - q[0]); x, y = (b[0] + b[2]) // 2, (b[1] + b[3]) // 2   # seven taps on the logo: the owner's page
-    adb("shell", ";".join([f"input tap {x} {y}"] * 9)); wait("^Owner setup$"); time.sleep(1); press(reach("^Show the setup steps$", 16)); time.sleep(2); shot("guide-cost"); tap("^Start$"); time.sleep(1)
+    adb("shell", ";".join([f"input tap {x} {y}"] * 9)); wait("^Owner setup$"); time.sleep(1); tap("^Speed report$"); wait("Speed on this phone"); shot("speed-report"); tap("^Close$"); time.sleep(1); press(reach("^Show the setup steps$", 16)); time.sleep(2); shot("guide-cost"); tap("^Start$"); time.sleep(1)
     for _ in range(3): tap("^Next"); time.sleep(1)
     shot("guide-connect")
     def fill(k, text):

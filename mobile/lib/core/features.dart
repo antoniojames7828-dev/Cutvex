@@ -47,7 +47,7 @@ const kFeatures = [
   Feature(23, 'AI Background music composer', 'Autonomous AI Agent Studio', FeatureState.server),
   Feature(24, 'AI Auto-B-Roll overlay inserter', 'Autonomous AI Agent Studio', FeatureState.server),
   Feature(25, 'AI Digital Avatar presenter', 'Autonomous AI Agent Studio', FeatureState.server),
-  Feature(26, 'AI One-Click "Make It Viral" full-timeline polish', 'Autonomous AI Agent Studio', FeatureState.ready),
+  Feature(26, 'AI One-Click "Make It Viral" full-timeline polish', 'Autonomous AI Agent Studio', FeatureState.planned),
   Feature(27, 'Tappable clip to clip seam trigger', 'Transitions & clip to clip Seam Controls', FeatureState.ready),
   Feature(28, '2-second auto-loop GPU seam preview on tap', 'Transitions & clip to clip Seam Controls', FeatureState.ready),
   Feature(29, 'Transition duration slider (0.1s–3.0s)', 'Transitions & clip to clip Seam Controls', FeatureState.ready),
